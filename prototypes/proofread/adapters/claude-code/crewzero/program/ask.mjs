@@ -14,7 +14,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { dataDirs, preparePacks, placePacks, listPacks, readJSON, rootId, legacyRootId, SERVER_VERSION, BASE_PORT, NAMES } from './ask-lib.mjs';
+import { dataDirs, preparePacks, listPacks, readJSON, rootId, legacyRootId, SERVER_VERSION, BASE_PORT, NAMES } from './ask-lib.mjs';
+import { placePack } from './store-lib.mjs';
 import { rhythmOf } from './rhythm-lib.mjs';
 import { pipelineOf } from './brain-lib.mjs';
 import { peopleView, resolveActorId } from './people-ops.mjs';
@@ -422,7 +423,10 @@ if (!prep.ok) {
 }
 if (prep.dropped.length) console.log(`有 ${prep.dropped.length} 條題目先前已回答，已移除。`);
 if (!prep.packs.length) { console.log('全部題目先前均已回答，沒有新問題。'); process.exit(0); }
-const placed = placePacks(DIR, prep.packs);
+const placed = prep.packs.map(p => ({
+  id: placePack(DIR, { ...p, type: p.actionConfirm ? 'actionConfirm' : 'general' }),
+  title: p.title, count: p.questions.length
+}));
 const url = await ensureServer();
 for (const p of placed) console.log(`已放上待決事項：${p.title}（共 ${p.count} 條；每次先問最重要的 3 條）`);
 if (!url) { console.log(legacyServer?.busy ? '問題包已放好；沒有通行證功能的舊版正在處理工作，為保護資料瀏覽器未有打開，完成後再試。' : '問題已準備好，但 CrewZero 暫時未能開啟；下次打開 CrewZero 便會看到。'); process.exit(legacyServer?.busy ? 1 : 0); }

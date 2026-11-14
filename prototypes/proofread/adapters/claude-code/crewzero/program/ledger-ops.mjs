@@ -17,6 +17,7 @@ const clip = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n
 
 // 日期先後只接受實在的曆日，避免 2 月 30 日或收件時間混入依據日期。
 const realDay = value => isDay(value) ? String(value) : '';
+export const isRelativeWhy = why => /由(?!於)(?:[『「][^『「』」]+[』」]|[^『「』」，。、；\s]{1,8})換算/.test(String(why || ''));
 
 // 只比較日期，不比較說法內容；呼叫者已先排除內容相同的項目。
 export function compareByDate({ basisDate, basisAssumed, hasCurrent, currentDate, currentAssumed, newestDate } = {}) {
@@ -36,7 +37,7 @@ export function compareByDate({ basisDate, basisAssumed, hasCurrent, currentDate
 // 個別說法的日期必須可由事件日期或引句支持，才可取代事件本身的日期。
 export function checkAsOf(asOf, { eventDate, dateAssumed, quote, why } = {}) {
   const day = realDay(asOf);
-  if (!day || String(why || '').includes('換算')) return '';
+  if (!day || isRelativeWhy(why)) return '';
   const eventDay = realDay(eventDate);
   if (eventDay && dateAssumed !== true) return day <= eventDay ? day : '';
   if (dateAssumed !== true) return day;
@@ -68,6 +69,7 @@ export function recordBasis(state, ref = {}) {
   if (ref.kind === 'task') {
     const task = (Array.isArray(state && state.tasks) ? state.tasks : []).find(row => row && row.id === ref.id);
     if (!task) return { has: false, date: '', assumed: false };
+    if (task.basisAssumed === true) return { has: true, date: '', assumed: true };
     if (task.basisDate != null && task.basisDate !== '') return { has: true, date: realDay(task.basisDate), assumed: task.basisAssumed === true };
     const inputs = Array.isArray(state && state.inputs) ? state.inputs : [];
     const minutesId = task.minutesSource && task.minutesSource.id;
@@ -122,7 +124,7 @@ export function dateGate(state, input = {}, items = []) {
   }
   for (const item of (Array.isArray(items) ? items : [])) {
     // 沒有日期的事件：由相對日期換算的跟進一律丟棄，不論是否對應現有日程（DPF-7）
-    if (item && input.dateAssumed === true && item.kind === 'followUp' && String(item.why || '').includes('換算')) { dropped.push({ item, reason: 'relative' }); continue; }
+    if (item && input.dateAssumed === true && item.kind === 'followUp' && isRelativeWhy(item.why)) { dropped.push({ item, reason: 'relative' }); continue; }
     const dated = item && (item.kind === 'assumption' || item.kind === 'nextAction' || (item.kind === 'followUp' && item.sameAsTask));
     if (!dated) { kept.push(item); continue; }
     const task = item.kind === 'followUp' ? (Array.isArray(state && state.tasks) ? state.tasks : []).find(row => row && row.id === item.sameAsTask) : null;
@@ -182,8 +184,17 @@ export function cleanMeta(raw) {
   return { ...(m.source === 'chat' ? { source: 'chat' } : {}), fileInfo, linkErrors };
 }
 
+// 為新增輸入避開已有編號，不改動帳本。
+export function uniqueInputId(state, id) {
+  const used = new Set((Array.isArray(state?.inputs) ? state.inputs : []).map(input => input?.id));
+  if (!used.has(id)) return id;
+  let n = 2;
+  while (used.has(id + '-' + n)) n++;
+  return id + '-' + n;
+}
+
 // 登記一件輸入（收件後、封存時）。ev：{ id, via, title, file, dir（封存資料夾，相對 data/）, names（封存了的檔名，含文字版）, eventDate?, receivedAt, meta? }
-// 規則：文字版（被 meta.fileInfo[].text 指到的檔）一併封存但不列入 files[]；fileInfo 的路徑改成封存後相對 data/ 的路徑；同編號舊紀錄先移除（重新登記不重複）。
+// 規則：文字版（被 meta.fileInfo[].text 指到的檔）一併封存但不列入 files[]；fileInfo 的路徑改成封存後相對 data/ 的路徑；同編號重新登記時保留舊紀錄並更新附件。
 export function registerInput(state, ev) {
   const s = clone(state) || {};
   const meta = cleanMeta(ev.meta);
@@ -197,8 +208,18 @@ export function registerInput(state, ev) {
     for (const k of ['url', 'readOn', 'kind', 'convert']) if (x[k]) o[k] = x[k];
     return o;
   });
-  const input = { id: ev.id, kind: 'inbox', via: ev.via, title: ev.title, file: ev.file || '', files, ...(ev.eventDate ? { eventDate: ev.eventDate } : {}), ...(ev.dateAssumed === true ? { dateAssumed: true } : {}), receivedAt: ev.receivedAt, status: 'unprocessed', effects: [],
-    ...(meta.source ? { source: meta.source } : {}), ...(fileInfo.length ? { fileInfo } : {}), ...(meta.linkErrors.length ? { linkErrors: meta.linkErrors } : {}) };
+  const previous = (Array.isArray(s.inputs) ? s.inputs : []).find(i => i && i.id === ev.id);
+  if (previous) {
+    const previousFiles = previous.files;
+    previous.files = files;
+    if (fileInfo.length) previous.fileInfo = fileInfo; else delete previous.fileInfo;
+    if (meta.linkErrors.length) previous.linkErrors = meta.linkErrors; else delete previous.linkErrors;
+    previous.corrections = [...(Array.isArray(previous.corrections) ? previous.corrections : []), { at: ev.receivedAt, by: 'system', how: 'reRegister', field: 'files', from: previousFiles, to: files }];
+    return s;
+  }
+  const input = { id: ev.id, kind: ['inbox', 'interview'].includes(ev.kind) ? ev.kind : 'inbox', ...(ev.via !== undefined ? { via: ev.via } : {}), title: ev.title, file: ev.file || '', files, ...(ev.eventDate ? { eventDate: ev.eventDate } : {}), ...(ev.dateAssumed === true ? { dateAssumed: true } : {}), receivedAt: ev.receivedAt, status: ['unprocessed', 'awaitingFounder'].includes(ev.status) ? ev.status : 'unprocessed', effects: [],
+    ...(typeof ev.fromPackId === 'string' ? { fromPackId: ev.fromPackId } : {}), ...(ev.followUpHint && typeof ev.followUpHint === 'object' && !Array.isArray(ev.followUpHint) ? { followUpHint: ev.followUpHint } : {}),
+    ...(typeof ev.channel === 'string' && /^[a-z]{2,12}$/.test(ev.channel) ? { channel: ev.channel } : {}), ...(typeof ev.contentHash === 'string' && ev.contentHash ? { contentHash: ev.contentHash } : {}), ...(typeof ev.typePending === 'boolean' ? { formTypeBy: ev.typePending ? 'zero' : 'founder' } : {}), ...(typeof ev.formType === 'string' ? { formType: ev.formType } : {}), ...(meta.source ? { source: meta.source } : {}), ...(fileInfo.length ? { fileInfo } : {}), ...(meta.linkErrors.length ? { linkErrors: meta.linkErrors } : {}) };
   s.inputs = (Array.isArray(s.inputs) ? s.inputs : []).filter(i => i && i.id !== ev.id);
   s.inputs.push(input);
   return s;
@@ -313,7 +334,7 @@ export function checkFollowUpItem(it, at, { eventDate, milestones = [], styleIss
   if (!isDay(it.date)) errors.push(at + '：followUp 的 date 必須是 YYYY-MM-DD 的真實日期');
   else if (eventDate && it.date < eventDate) errors.push(at + '：followUp 的 date 不可早於事件日期');
   if (typeof it.action !== 'string' || !it.action.trim() || it.action.length > 80) errors.push(at + '：followUp 的 action 必須是一句（最多 80 字）：要做甚麼');
-  if (it.station != null && it.station !== '' && !milestones.some(m => m.id === it.station)) errors.push(at + '：找不到站 ' + it.station);
+  if (it.station != null && it.station !== '' && !milestones.some(m => m.id === it.station)) errors.push(at + '：找不到里程碑 ' + it.station);
   if (typeof it.action === 'string' && styleIssues(it.action).length) errors.push(at + '：followUp 的 action 有內部用語、編號或口語');
   return errors;
 }

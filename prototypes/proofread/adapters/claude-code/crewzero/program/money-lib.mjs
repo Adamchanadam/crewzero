@@ -1,5 +1,6 @@
 // 業績資料的純計算、合併及匯入重複判斷；不讀寫檔案。
 import crypto from 'node:crypto';
+import { isActorId } from './item-ops.mjs';
 
 export const MAX_CENTS = 100000000000;
 export const CATEGORIES = Object.freeze({
@@ -214,6 +215,7 @@ export function validateRecord(record) {
     ['status', '狀態'], ['voidedAt', '作廢時間'], ['voidReason', '作廢原因'], ['replaces', '取代紀錄']
   ];
   for (const [key, label] of textFields) if (typeof record[key] !== 'string') errors.push(`${label}必須是文字`);
+  if (own(record, 'refundOf') && typeof record.refundOf !== 'string') errors.push('退款原紀錄必須是文字');
   if (typeof record.id === 'string' && !/^mn-\d{4}-\d{2}-\d{2}-\d{6}-\d{3}(?:-[LF]\d+)?$/.test(record.id)) errors.push('紀錄編號格式不正確');
   if (typeof record.dir === 'string' && !['in', 'out'].includes(record.dir)) errors.push('方向必須是 in 或 out');
   if (!Number.isSafeInteger(record.amountCents) || record.amountCents <= 0 || record.amountCents > MAX_CENTS) errors.push('金額必須是上限內的大於零整數分');
@@ -229,6 +231,312 @@ export function validateRecord(record) {
   if (typeof record.refund !== 'boolean') errors.push('退款標記必須是布林值');
   if (!Array.isArray(record.evidence)) errors.push('證據必須是陣列');
   return { ok: errors.length === 0, errors };
+}
+
+// 列出清單中各舊版本對應的新版本。
+export function replacedById(records) {
+  const list = asArray(records), ids = new Set(list.map(record => record?.id)), result = new Map();
+  for (const record of list) if (record?.replaces && ids.has(record.replaces)) result.set(record.replaces, record.id);
+  return result;
+}
+
+// 一次整理版本鏈、已確認成員及退款，供同一批計算共用。
+function chainIndex(records) {
+  const list = asArray(records), byId = new Map(list.map(record => [record?.id, record]));
+  const firstById = new Map(), roots = new Map(), members = new Map(), confirmed = new Map(), refunds = new Map(), incomes = new Map(), batches = new Map(), refundMembers = new Map();
+  const rootOf = id => {
+    if (roots.has(id)) return roots.get(id);
+    const path = [], seen = new Map();
+    let current = id, root;
+    while (true) {
+      if (roots.has(current)) { root = roots.get(current); break; }
+      if (seen.has(current)) { root = path.slice(seen.get(current)).sort()[0]; break; }
+      seen.set(current, path.length); path.push(current);
+      const previous = byId.get(current)?.replaces;
+      if (!previous || !byId.has(previous)) { root = current; break; }
+      current = previous;
+    }
+    for (const item of path) roots.set(item, root);
+    return root;
+  };
+  for (const item of list) {
+    if (!firstById.has(item.id)) firstById.set(item.id, item);
+    const root = rootOf(item.id);
+    if (!members.has(root)) members.set(root, []);
+    members.get(root).push(item);
+    if (item.importBatch) {
+      if (!batches.has(item.importBatch)) batches.set(item.importBatch, []);
+      batches.get(item.importBatch).push(item);
+    }
+    if (item.refund === true && item.refundOf) {
+      const incomeRoot = rootOf(item.refundOf);
+      if (!refundMembers.has(incomeRoot)) refundMembers.set(incomeRoot, []);
+      refundMembers.get(incomeRoot).push(item);
+    }
+    if (item.status === 'confirmed' && item.dir === 'in' && !item.refund && !incomes.has(root)) incomes.set(root, item);
+    if (item.status === 'confirmed' && item.refund === true && item.refundOf) {
+      const incomeRoot = rootOf(item.refundOf);
+      if (!refunds.has(incomeRoot)) refunds.set(incomeRoot, { total: 0, ids: [] });
+      const entry = refunds.get(incomeRoot); entry.total += item.amountCents; entry.ids.push(item.id);
+    }
+  }
+  for (const [root, items] of members) {
+    items.sort((a, b) => String(a.confirmedAt || '').localeCompare(String(b.confirmedAt || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+    confirmed.set(root, items.filter(item => item.status === 'confirmed'));
+  }
+  return { rootOf, firstById, members, confirmed, refunds, incomes, batches, refundMembers };
+}
+
+// 僅重播操作涉及的版本鏈，以及相連的收入和退款鏈。
+export function checkTouched(records, ops, { pending = [] } = {}, index = chainIndex(records)) {
+  const additions = asArray(pending), added = new Map(additions.map(item => [item.id, item]));
+  const pendingRoots = new Map(), pendingMembers = new Map(), pendingRefunds = new Map();
+  const rootOf = id => {
+    if (!added.has(id)) return index.rootOf(id);
+    if (pendingRoots.has(id)) return pendingRoots.get(id);
+    const seen = new Set(); let current = id;
+    while (added.has(current) && !seen.has(current)) { seen.add(current); const prev = added.get(current).replaces; if (!prev) break; current = prev; }
+    const root = added.has(current) ? (seen.has(current) && added.get(current).replaces ? [...seen].sort()[0] : current) : index.rootOf(current);
+    for (const item of seen) pendingRoots.set(item, root);
+    return root;
+  };
+  for (const item of additions) {
+    const root = rootOf(item.id);
+    if (!pendingMembers.has(root)) pendingMembers.set(root, []);
+    pendingMembers.get(root).push(item);
+    if (item.refund === true && item.refundOf) {
+      const incomeRoot = rootOf(item.refundOf);
+      if (!pendingRefunds.has(incomeRoot)) pendingRefunds.set(incomeRoot, []);
+      pendingRefunds.get(incomeRoot).push(item);
+    }
+  }
+  const selected = new Map(), visited = new Set(), queue = [];
+  const enqueue = id => { if (id) queue.push(id); };
+  for (const op of asArray(ops)) {
+    if (['moneyVoid', 'moneyUnvoid', 'moneyAdd'].includes(op.op)) enqueue(op.target);
+    if (op.op === 'moneyUndoImport') {
+      for (const item of index.batches.get(op.target) || []) enqueue(item.id);
+      for (const item of additions) if (item.importBatch === op.target) enqueue(item.id);
+    }
+  }
+  for (let i = 0; i < queue.length; i++) {
+    const root = rootOf(queue[i]);
+    if (visited.has(root)) continue;
+    visited.add(root);
+    const members = [...(index.members.get(root) || []), ...(pendingMembers.get(root) || [])];
+    for (const item of members) {
+      selected.set(item.id, item);
+      if (item.refund === true && item.refundOf) enqueue(item.refundOf);
+    }
+    for (const item of [...(index.refundMembers.get(root) || []), ...(pendingRefunds.get(root) || [])]) enqueue(item.id);
+  }
+  const scope = [...selected.values()];
+  let latest = -Infinity;
+  for (const item of scope) for (const value of [item.confirmedAt, item.voidedAt]) {
+    const time = Date.parse(value); if (Number.isFinite(time)) latest = Math.max(latest, time);
+  }
+  const next = Number.isFinite(latest) ? latest + 1 : 0;
+  const at = new Date(next).toISOString();
+  const simulated = asArray(ops).map((op, i) => ({ ...op, id: `fo-${(next + i).toString(36)}-000000`, at }));
+  const merged = mergeMoney({ base: { records: scope.filter(item => !added.has(item.id)) }, pending: scope.filter(item => added.has(item.id)), ops: simulated });
+  const result = chainIndex(merged.records);
+  for (const items of result.confirmed.values()) if (items.length > 1) return { ok: false, rule: 'chain', ids: items.map(item => item.id) };
+  for (const [root, income] of result.incomes) {
+    const refunds = result.refunds.get(root);
+    if (refunds && refunds.total > income.amountCents) return { ok: false, rule: 'refundCap', ids: [income.id, ...refunds.ids] };
+  }
+  for (const [root, refunds] of result.refunds) {
+    const income = (result.confirmed.get(root) || [])[0];
+    if (!income) return { ok: false, rule: 'orphanRefund', ids: refunds.ids.slice() };
+    const linked = (result.refundMembers.get(root) || []).filter(item => item.status === 'confirmed');
+    if (income.dir !== 'in' || income.refund === true || income.category === 'funding' || linked.some(item => item.date < income.date)) return { ok: false, rule: 'refundKind', ids: [income.id, ...refunds.ids] };
+  }
+  return { ok: true };
+}
+
+// 沿版本鏈找最舊紀錄；循環時選用固定編號，確保同鏈結果一致。
+export function chainRootId(id, records, index = chainIndex(records)) {
+  return index.rootOf(id);
+}
+
+// 依確認時間及編號列出同一根的所有分支。
+export function chainMembers(id, records, index = chainIndex(records)) {
+  return (index.members.get(index.rootOf(id)) || []).slice();
+}
+
+// 判斷同一版本鏈是否有另一筆已確認紀錄。
+export function isSuperseded(record, records, index = chainIndex(records)) {
+  return (index.confirmed.get(index.rootOf(record?.id)) || []).some(next => next.id !== record?.id);
+}
+
+// 由舊至新列出版本及指定欄位的差異。
+export function versionChain(record, records) {
+  const list = asArray(records), byId = new Map(list.map(item => [item.id, item]));
+  return chainMembers(record?.id, list).map(current => {
+    const previous = byId.get(current.replaces);
+    const changes = previous ? ['amountCents', 'date', 'counterpartId', 'payer', 'what', 'category']
+      .filter(field => previous[field] !== current[field]).map(field => ({ field, from: previous[field], to: current[field] })) : [];
+    return { id: current.id, status: current.status, confirmedAt: current.confirmedAt, replaces: current.replaces, changes };
+  });
+}
+
+// 計算同一收入版本鏈的已確認退款及餘額。
+export function refundState(record, records, index = chainIndex(records)) {
+  const refunds = index.refunds.get(index.rootOf(record.id)) || { total: 0, ids: [] }, refundedCents = refunds.total;
+  return { refundedCents, remainingCents: record.amountCents - refundedCents, full: refundedCents === record.amountCents, over: refundedCents > record.amountCents, refundIds: refunds.ids.slice() };
+}
+
+// 核對資料並建立一筆連到原收入的退款紀錄。
+export function makeRefund(original, input, { id, confirmedAt }, records, index = chainIndex(records)) {
+  const errors = [], data = plain(input) ? input : {};
+  if (original?.status !== 'confirmed' || isSuperseded(original, records, index)) errors.push('原紀錄不是可退款的已確認版本');
+  if (original?.dir !== 'in' || original?.refund === true || original?.category === 'funding') errors.push('此紀錄不可退款');
+  const amountCents = toCents(data.amount);
+  if (!amountCents || amountCents > refundState(original, records, index).remainingCents) errors.push('退款金額不正確或超過餘額');
+  if (!validDate(data.date) || data.date < original.date) errors.push('退款日期不正確或早於原收入');
+  if (errors.length) return { ok: false, errors, ops: [] };
+  const reason = typeof data.reason === 'string' ? data.reason.trim() : '';
+  const record = { id, confirmedAt, dir: 'in', currency: original.currency, counterpartId: original.counterpartId,
+    payer: original.payer, payerKey: payerKeyOf(original.payer), category: original.category, amountCents, date: data.date,
+    what: Array.from(`退款：${reason || original.what}`).slice(0, 120).join(''), refund: true, refundOf: original.id,
+    evidence: [], source: 'quick', importBatch: '', importKey: '', confirmedBy: 'founder', status: 'confirmed', voidedAt: '', voidReason: '', replaces: '' };
+  const checked = validateRecord(record);
+  if (!checked.ok) return { ...checked, ops: [] };
+  const ops = [{ op: 'moneyAdd', target: id, value: { kind: 'refund', refundOf: original.id } }];
+  const guard = checkTouched(records, ops, { pending: [record] }, index);
+  return guard.ok ? { ok: true, record, ops } : { ok: false, reason: 'ruleBroken', rule: guard.rule, errors: [`收支規則不合：${guard.rule}`], ops: [] };
+}
+
+// 核對修改範圍與退款上限，建立保留來源的新版本。
+export function makeEdit(original, changes, { id, confirmedAt, reason = '' }, records, index = chainIndex(records)) {
+  // 創辦人 2026-11-13 08:07 批准：退款紀錄不可修改，只可作廢後再記
+  if (original?.refund === true) return { ok: false, reason: 'refundNotEditable', errors: ['退款紀錄不可修改，請作廢後再記'], ops: [] };
+  const errors = [], data = plain(changes) ? changes : {};
+  if (original?.status !== 'confirmed' || isSuperseded(original, records, index)) errors.push('原紀錄不是可修改的已確認版本');
+  const record = { ...original, id, confirmedAt, replaces: original.id, confirmedBy: 'founder', status: 'confirmed', voidedAt: '', voidReason: '' };
+  if (own(data, 'amount')) record.amountCents = toCents(data.amount);
+  for (const field of ['date', 'counterpartId', 'payer', 'what', 'category']) if (own(data, field)) record[field] = data[field];
+  record.payerKey = payerKeyOf(record.payer);
+  if (['amountCents', 'date', 'counterpartId', 'payer', 'what', 'category'].every(field => record[field] === original[field])) errors.push('沒有改動');
+  if (original.dir === 'in' && !original.refund && record.amountCents < refundState(original, records, index).refundedCents) errors.push('金額不可少於已退款總額');
+  errors.push(...validateRecord(record).errors);
+  const detail = String(reason || '').trim();
+  const voidReason = Array.from(detail ? `已修改：${detail}` : '已修改').slice(0, 200).join('');
+  if (errors.length) return { ok: false, errors, ops: [] };
+  const ops = [
+    { op: 'moneyAdd', target: id, value: { kind: 'edit' } },
+    { op: 'moneyVoid', target: original.id, value: { reason: voidReason, edit: true } }
+  ];
+  const guard = checkTouched(records, ops, { pending: [record] }, index);
+  return guard.ok ? { ok: true, record, ops } : { ok: false, reason: 'ruleBroken', rule: guard.rule, errors: [`收支規則不合：${guard.rule}`], ops: [] };
+}
+
+// 規劃作廢，並在可安全回復前版時一併產生操作。
+export function planVoid(record, records, { reason = '', undoneBatches = [] } = {}, index = chainIndex(records)) {
+  const fail = reason => ({ ok: false, reason, ops: [] });
+  if (record?.status !== 'confirmed') return fail('notConfirmed');
+  if (record.dir === 'in' && !record.refund && refundState(record, records, index).refundedCents > 0) return fail('hasRefunds');
+  reason = Array.from(String(reason ?? '').trim()).slice(0, 190).join('');
+  if (reason === '撤銷匯入') reason = '手動作廢：撤銷匯入';
+  const ops = [{ op: 'moneyVoid', target: record.id, value: { reason } }];
+  const previous = index.firstById.get(record.replaces);
+  if (previous?.status === 'void' && !asArray(undoneBatches).includes(previous.importBatch) &&
+      !isSuperseded(record, records, index)) {
+    if (previous.refund && previous.refundOf) {
+      const income = index.incomes.get(index.rootOf(previous.refundOf));
+      if (income && refundState(income, records, index).refundedCents - (record.refund ? record.amountCents : 0) + previous.amountCents > income.amountCents) return fail('overRefund');
+    }
+    ops.push({ op: 'moneyUnvoid', target: previous.id, value: { restore: true } });
+  }
+  const guard = checkTouched(records, ops, {}, index);
+  return guard.ok ? { ok: true, reason: '', ops } : { ok: false, reason: 'ruleBroken', rule: guard.rule, ops: [] };
+}
+
+// 規劃取消作廢，重新套用修改時同時作廢前版。
+export function planUnvoid(record, records, { undoneBatches = [] } = {}, index = chainIndex(records)) {
+  const fail = reason => ({ ok: false, reason, ops: [] });
+  if (record?.status !== 'void') return fail('notVoid');
+  if (asArray(undoneBatches).includes(record.importBatch)) return fail('undoneImport');
+  const confirmed = (index.confirmed.get(index.rootOf(record.id)) || []).filter(item => item.id !== record.id);
+  if (confirmed.length && (confirmed.length !== 1 || confirmed[0].id !== record.replaces)) return fail('superseded');
+  if (record.refund && record.refundOf) {
+    const income = index.incomes.get(index.rootOf(record.refundOf));
+    if (!income) return fail('incomeVoid');
+    if (refundState(income, records, index).refundedCents + record.amountCents - (confirmed[0]?.refund ? confirmed[0].amountCents : 0) > income.amountCents) return fail('overRefund');
+  }
+  if (record.dir === 'in' && !record.refund && refundState(record, records, index).refundedCents > record.amountCents) return fail('overRefund');
+  const ops = [{ op: 'moneyUnvoid', target: record.id }];
+  if (confirmed.length) ops.push({ op: 'moneyVoid', target: confirmed[0].id, value: { reason: '已修改', edit: true } });
+  const guard = checkTouched(records, ops, {}, index);
+  return guard.ok ? { ok: true, reason: '', ops } : { ok: false, reason: 'ruleBroken', rule: guard.rule, ops: [] };
+}
+
+// 規劃撤銷匯入；如創辦人不批，改為連帶作廢相關退款，細節另定。
+export function planUndoImport(batchId, records, { undoneBatches = [], refundPolicy = 'reject' } = {}, index = chainIndex(records)) {
+  const fail = reason => ({ ok: false, reason, ops: [] });
+  if (asArray(undoneBatches).includes(batchId)) return fail('undoneImport');
+  const batch = index.batches.get(batchId) || [];
+  if (!batch.length) return fail('notFound');
+  const refundIds = new Set();
+  for (const item of batch) for (const id of (index.refunds.get(index.rootOf(item.id))?.ids || [])) refundIds.add(id);
+  // 其他政策值目前一律按 reject 處理。
+  if (refundIds.size) return { ...fail('hasRefunds'), refundIds: [...refundIds] };
+  const ops = [{ op: 'moneyUndoImport', target: batchId }];
+  const guard = checkTouched(records, ops, {}, index);
+  return guard.ok ? { ok: true, reason: '', ops } : { ok: false, reason: 'ruleBroken', rule: guard.rule, ops: [] };
+}
+
+export function canVoid(record, records) { const { ok, reason } = planVoid(record, records); return { ok, reason }; }
+export function canUnvoid(record, records, opts) { const { ok, reason } = planUnvoid(record, records, opts); return { ok, reason }; }
+
+// 彙總匯入批次中已選主要貨幣行，格式與伺服器一致。
+export function importSummaryOf(batch, mainCurrency) {
+  const rows = asArray(plain(batch) ? batch.rows : []);
+  const picked = rows.filter(row => row.include && ['ok', 'dup'].includes(row.status) && row.draft?.currency === mainCurrency);
+  const inRows = picked.filter(row => row.draft.dir === 'in'), outRows = picked.filter(row => row.draft.dir === 'out');
+  const dates = picked.map(row => row.draft.date).filter(Boolean).sort();
+  return { total: picked.length, inN: inRows.length, inSum: inRows.reduce((sum, row) => sum + row.draft.amountCents, 0), outN: outRows.length, outSum: outRows.reduce((sum, row) => sum + row.draft.amountCents, 0), from: dates[0] || '', to: dates.at(-1) || '', seen: rows.filter(row => row.status === 'seen').length, dup: rows.filter(row => row.status === 'dup').length, incomplete: rows.filter(row => row.status === 'incomplete').length, cancelled: rows.filter(row => row.status === 'cancelled').length };
+}
+
+// 列出未確認的匯入批次及其摘要。
+export function openImportBatches(batches, mainCurrency) {
+  return asArray(batches).filter(batch => batch?.state === 'parsed').slice().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    .map(batch => ({ id: batch.id, createdAt: batch.createdAt, kind: batch.kind, fileName: String(batch.file?.name || '').split(/[\\/]/).at(-1), summary: importSummaryOf(batch, mainCurrency) }));
+}
+
+// 預覽撤銷批次對各月份收支及其他貨幣的影響。
+export function undoImportPreview(batchId, records, mainCurrency) {
+  const picked = liveRecords(records).filter(record => record.importBatch === batchId);
+  const months = [...new Set(picked.filter(record => record.currency === mainCurrency).map(record => record.date.slice(0, 7)))].sort()
+    .map(month => { const result = monthMetrics(picked, month, mainCurrency); return { month, incomeCents: result.income, expenseCents: result.expense, fundingCents: result.funding }; });
+  return { count: picked.length, months, otherCurrencyCount: picked.filter(record => record.currency !== mainCurrency).length };
+}
+
+// 為每筆紀錄整理版本、退款和可用操作標記。
+export function recordFlags(records, { undoneBatches = [] } = {}) {
+  const list = asArray(records), index = chainIndex(list), replacements = replacedById(list), flags = {};
+  const safeRefundScopes = new Map(), unlinkedRoots = new Map();
+  for (const record of list) {
+    const superseded = isSuperseded(record, list, index), eligible = record.status === 'confirmed';
+    const state = record.dir === 'in' && !record.refund ? refundState(record, list, index) : { refundedCents: 0, remainingCents: 0, full: false };
+    const root = index.rootOf(record.id), members = index.members.get(root) || [];
+    if (!unlinkedRoots.has(root)) unlinkedRoots.set(root, !index.refundMembers.has(root) && members.every(item => !item.refund || !item.refundOf));
+    const unvoid = record.status === 'void' && !asArray(undoneBatches).includes(record.importBatch) &&
+      (index.confirmed.get(root) || []).length === 0 && unlinkedRoots.get(root)
+      ? { ok: true, reason: '' } : planUnvoid(record, list, { undoneBatches }, index);
+    let voidOk;
+    if (eligible && record.refund === true && record.refundOf && members.length === 1 && !index.refundMembers.has(root)) {
+      const incomeRoot = index.rootOf(record.refundOf);
+      if (!safeRefundScopes.has(incomeRoot)) safeRefundScopes.set(incomeRoot, checkTouched(list, [{ op: 'moneyAdd', target: record.refundOf }], {}, index).ok);
+      if (safeRefundScopes.get(incomeRoot)) voidOk = true;
+    }
+    if (voidOk === undefined) voidOk = planVoid(record, list, { undoneBatches }, index).ok;
+    flags[record.id] = { superseded, replacedBy: replacements.get(record.id) || '', replaces: record.replaces || '', refundedCents: state.refundedCents,
+      remainingCents: state.remainingCents, fullyRefunded: state.full, canEdit: eligible && record.refund !== true,
+      canRefund: eligible && record.dir === 'in' && !record.refund && record.category !== 'funding' && state.remainingCents > 0,
+      canVoid: voidOk, canUnvoid: unvoid.ok, unvoidReason: unvoid.reason };
+  }
+  return flags;
 }
 
 // 由匯入批次的已選行建立正式紀錄。
@@ -282,33 +590,77 @@ export function mergeMoney({ base = {}, pending = [], batches = [], ops = [] } =
   const links = plain(source.links) ? { ...source.links } : {};
   const mergedBatches = new Set(asArray(source.mergedBatches).filter(Boolean));
   const undoneBatches = new Set(asArray(source.undoneBatches).filter(Boolean));
-  const voidBatchIds = new Set(asArray(batches).filter(batch => plain(batch) && batch.state === 'undone').map(batch => batch.id));
+  const seenOpIds = new Set(), uniqueOps = [];
+  for (const [index, op] of asArray(ops).entries()) {
+    if (!plain(op)) continue;
+    if (op.id && seenOpIds.has(op.id)) continue;
+    if (op.id) seenOpIds.add(op.id);
+    uniqueOps.push({ op, index });
+  }
+  const idMillis = op => {
+    const match = /^fo-([0-9a-z]+)-/.exec(String(op?.id || ''));
+    const value = match ? parseInt(match[1], 36) : NaN;
+    return Number.isFinite(value) ? value : -Infinity;
+  };
+  const atMillis = op => {
+    const time = Date.parse(op?.at);
+    return Number.isFinite(time) ? time : -Infinity;
+  };
+  const millis = op => idMillis(op) !== -Infinity ? idMillis(op) : atMillis(op);
+  const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  const undoEvents = new Map();
+  const addUndo = (id, at, op = null, index = -1) => {
+    if (!id) return;
+    if (!undoEvents.has(id)) undoEvents.set(id, { id, times: [], opTimes: [], op: null, index: -1 });
+    const event = undoEvents.get(id), time = op ? millis(op) : Date.parse(at);
+    if (op) event.opTimes.push({ time, at: atMillis(op), index });
+    else if (Number.isFinite(time)) event.times.push(time);
+    if (op && !event.op) { event.op = op; event.index = index; }
+  };
+  for (const id of undoneBatches) addUndo(id);
+  for (const batch of asArray(batches)) if (plain(batch) && batch.state === 'undone') addUndo(batch.id, batch.undoneAt);
   for (const batch of asArray(batches)) if (plain(batch) && batch.state === 'confirmed' && batch.id) mergedBatches.add(batch.id);
 
-  for (const op of asArray(ops)) {
-    if (!plain(op)) continue;
-    if (op.op === 'moneyUndoImport' && op.target) { voidBatchIds.add(op.target); undoneBatches.add(op.target); }
+  for (const { op, index } of uniqueOps) {
+    if (op.op === 'moneyUndoImport' && op.target) { addUndo(op.target, op.at, op, index); undoneBatches.add(op.target); }
     if (op.op === 'moneyImport' && op.target) mergedBatches.add(op.target);
   }
-  for (const record of byId.values()) if (voidBatchIds.has(record.importBatch)) {
-    record.status = 'void'; record.voidReason = record.voidReason || '撤銷匯入';
+  const events = uniqueOps.filter(({ op }) => ['moneyVoid', 'moneyUnvoid'].includes(op.op)).map(({ op, index }) => {
+    return { op, index, time: idMillis(op), at: atMillis(op) };
+  });
+  for (const event of undoEvents.values()) {
+    const earliest = event.opTimes.sort((a, b) => compare(a.time, b.time) || compare(a.at, b.at) || compare(a.index, b.index))[0];
+    events.push({ undo: event.id, index: earliest?.index ?? event.index,
+      time: earliest?.time ?? (event.times.length ? Math.min(...event.times) : -Infinity), at: earliest?.at ?? -Infinity });
   }
-  for (const op of asArray(ops)) {
-    if (!plain(op)) continue;
-    const value = plain(op.value) ? op.value : {};
-    if (op.op === 'moneyVoid' && byId.has(op.target)) {
-      const record = byId.get(op.target);
-      if (record.status !== 'void') {
-        record.status = 'void'; record.voidReason = String(value.reason || record.voidReason || '');
-        record.voidedAt = String(op.createdAt || op.at || record.voidedAt || '');
+  events.sort((a, b) => compare(a.time, b.time) || compare(a.at, b.at) || compare(a.index, b.index));
+  const undoneAtEvent = new Set();
+  for (const { op, undo } of events) {
+    if (undo) {
+      for (const record of byId.values()) if (record.importBatch === undo && record.status === 'confirmed') {
+        record.status = 'void'; record.voidReason = '撤銷匯入';
       }
-    } else if (op.op === 'moneyEvidence' && byId.has(op.target) && typeof value.file === 'string' && value.file) {
+      undoneAtEvent.add(undo); undoneBatches.add(undo);
+      continue;
+    }
+    const record = byId.get(op.target), value = plain(op.value) ? op.value : {};
+    if (!record) continue;
+    if (op.op === 'moneyVoid' && record.status === 'confirmed') {
+      record.status = 'void'; record.voidReason = Array.from(String(value.reason || '')).slice(0, 200).join('');
+      record.voidedAt = String(op.createdAt || op.at || '');
+    } else if (op.op === 'moneyUnvoid' && record.status === 'void' && !undoneAtEvent.has(record.importBatch)) {
+      record.status = 'confirmed'; record.voidedAt = ''; record.voidReason = '';
+    }
+  }
+  for (const { op } of uniqueOps) {
+    const value = plain(op.value) ? op.value : {};
+    if (op.op === 'moneyEvidence' && byId.has(op.target) && typeof value.file === 'string' && value.file) {
       const record = byId.get(op.target); const evidence = asArray(record.evidence);
       if (!evidence.some(item => plain(item) && item.store === 'money' && item.file === value.file)) evidence.push({ store: 'money', file: value.file });
       record.evidence = evidence;
     }
   }
-  const linkOps = asArray(ops).map((op, index) => ({ op, index, at: Date.parse(op?.at) }))
+  const linkOps = uniqueOps.map(({ op, index }) => ({ op, index, at: Date.parse(op?.at) }))
     .filter(({ op }) => plain(op) && op.op === 'moneyLink')
     .sort((left, right) => Number.isFinite(left.at) && Number.isFinite(right.at) && left.at !== right.at ? left.at - right.at : left.index - right.index);
   for (const { op } of linkOps) {
@@ -322,7 +674,7 @@ export function mergeMoney({ base = {}, pending = [], batches = [], ops = [] } =
     else rejected.push({ id: 'balance', reason: checked.errors.join('；') });
   }
   const seenBalanceOpIds = new Set(), balanceOps = [];
-  for (const [index, op] of asArray(ops).entries()) {
+  for (const { op, index } of uniqueOps) {
     if (!plain(op) || op.op !== 'moneyBalance' || op.target !== 'balance') continue;
     const id = typeof op.id === 'string' && op.id ? op.id : '';
     if (id && seenBalanceOpIds.has(id)) continue;
@@ -360,6 +712,12 @@ export function identityOf(record, links = {}) {
   if (key && plain(links) && typeof links[key] === 'string' && links[key]) return links[key];
   return key || UNATTRIBUTED;
 }
+const linkedToActor = (record, links, actors) => {
+  const key = record?.payerKey || payerKeyOf(record?.payer);
+  const linked = !!((typeof record?.counterpartId === 'string' && record.counterpartId) ||
+    (key && plain(links) && typeof links[key] === 'string' && links[key]));
+  return linked && (!Array.isArray(actors) || isActorId(identityOf(record, links), actors));
+};
 const isIncome = record => record?.dir === 'in' && record?.category !== 'funding';
 const isQualifiedIncome = (record, links) => isIncome(record) && !record.refund && identityOf(record, links) !== UNATTRIBUTED;
 const sumDelta = record => record.refund ? -record.amountCents : record.amountCents;
@@ -488,12 +846,12 @@ export function goalProgress(target, records, endDate, mainCurrency, links = {})
   return { metric, goal, current, ratio: goal > 0 ? Math.max(0, Math.min(1, current / goal)) : 0 };
 }
 
-// 列出尚未連到名單、貢獻最高的付款者。
-export function topUnlistedPayers(records, mainCurrency, links = {}, limit = 5) {
+// 列出尚未連到名單、貢獻最高的付款者；有名單按名單，沒有名單按連結，不看字首。
+export function topUnlistedPayers(records, mainCurrency, links = {}, limit = 5, actors) {
   const groups = new Map();
   for (const record of liveRecords(records)) {
     if (record.currency !== mainCurrency || !isIncome(record)) continue;
-    const identity = identityOf(record, links); if (identity === UNATTRIBUTED || /^pc-/.test(identity)) continue;
+    const identity = identityOf(record, links); if (identity === UNATTRIBUTED || linkedToActor(record, links, actors)) continue;
     const item = groups.get(identity) || { name: '', payerKey: identity, totalCents: 0, date: '' };
     item.totalCents += sumDelta(record);
     if (String(record.date || '') >= item.date) { item.name = String(record.payer || ''); item.date = String(record.date || ''); }
@@ -510,11 +868,11 @@ export function payerStats(records, counterpartId, links = {}, mainCurrency) {
   return { count, totalCents, currency: mainCurrency };
 }
 
-// 找出已有證據的名單付款，供推進格位使用。
-export function pipelinePaidIds(records, links = {}) {
+// 找出已有證據的名單付款；有名單按名單，沒有名單按連結，不看字首。
+export function pipelinePaidIds(records, links = {}, actors) {
   const ids = new Set();
   for (const record of liveRecords(records)) if (isQualifiedIncome(record, links) && hasEvidence(record)) {
-    const id = identityOf(record, links); if (/^pc-/.test(id)) ids.add(id);
+    if (linkedToActor(record, links, actors)) ids.add(identityOf(record, links));
   }
   return ids;
 }
@@ -544,7 +902,15 @@ export function importKeyOf(draft, mapId, occurrence = 1) {
 // 為匯入草稿標示可入帳、重複、已見、缺資料或已取消的狀態。
 export function classifyImportRows(drafts, existing, { mapId } = {}) {
   const all = asArray(existing), seen = new Map();
-  for (const record of all) if (record?.importKey && !(record.status === 'void' && record.voidReason === '撤銷匯入')) seen.set(record.importKey, (seen.get(record.importKey) || 0) + 1);
+  const groups = new Map();
+  for (const record of all) if (record?.importKey) {
+    if (!groups.has(record.importKey)) groups.set(record.importKey, []);
+    groups.get(record.importKey).push(record);
+  }
+  for (const [key, group] of groups) {
+    if (group.some(record => record.status === 'confirmed') || !group.some(record => record.status === 'void' && record.voidReason === '撤銷匯入'))
+      seen.set(key, new Set(group.map(record => chainRootId(record.id, all))).size);
+  }
   const occurrences = new Map();
   return asArray(drafts).map(draft => {
     const fingerprint = `${draft?.date || ''}|${draft?.amountCents || ''}|${draft?.currency || ''}|${draft?.dir || ''}|${payerKeyOf(draft?.payer)}|${payerKeyOf(draft?.what)}`;

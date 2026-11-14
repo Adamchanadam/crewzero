@@ -179,14 +179,14 @@ if (ROLLBACK) {
 
 /* ---------- 更新 ---------- */
 const oldVersion = readVersion(target), newVersion = pluginVersion(ROOT);
-if (!newVersion) { say('CrewZero 插件檔案不完整，今次沒有改動任何檔案。請重新安裝 CrewZero 插件，然後再更新一次。'); process.exit(1); }
+if (!newVersion) { say('CrewZero 插件檔案不完整，今次沒有改動任何檔案。請在 AI 工具的插件設定移除 CrewZero 插件，再按第一次安裝的步驟重新安裝，完成後再說「更新 CrewZero」。'); process.exit(1); }
 const files = programFiles(ROOT, [...INSTALL_SKIP, 'MANIFEST.sha256']);
 const lines = manifestOf(ROOT, files), want = parseManifest(lines.join('\n'));
 // 插件附帶嘅清單（build-plugin.mjs 生成）要同程式檔一致，否則插件已損壞；清單會列開發用檔（INSTALL_SKIP，例如 開始.cmd），嗰啲本來就唔安裝，唔算不符
 if (fs.existsSync(path.join(ROOT, 'MANIFEST.sha256'))) {
   const m = parseManifest(fs.readFileSync(path.join(ROOT, 'MANIFEST.sha256'), 'utf8'));
   const off = [...files.filter(f => m[f] !== want[f]), ...Object.keys(m).filter(f => !want[f] && !INSTALL_SKIP.includes(f))];
-  if (off.length) { say('CrewZero 插件檔案不完整，今次沒有改動任何檔案。請重新安裝 CrewZero 插件，然後再更新一次。'); tech(`插件附帶的程式檔與清單不符：${off.length} 個，例如 ${off[0]}`); process.exit(1); }
+  if (off.length) { say('CrewZero 插件檔案不完整，今次沒有改動任何檔案。請在 AI 工具的插件設定移除 CrewZero 插件，再按第一次安裝的步驟重新安裝，完成後再說「更新 CrewZero」。'); tech(`插件附帶的程式檔與清單不符：${off.length} 個，例如 ${off[0]}`); process.exit(1); }
 }
 const oldManifest = parseManifest(fs.existsSync(path.join(target, 'MANIFEST.sha256')) ? fs.readFileSync(path.join(target, 'MANIFEST.sha256'), 'utf8') : '');
 if (manifestProblem(oldManifest, target)) stopForManifest();
@@ -196,9 +196,8 @@ const changed = files.filter(f => shaOr(at(target, f)) !== want[f]);
 if (!installPathsSafe(target, [...Object.keys(oldManifest), ...files, ...GENERATED])) stopForManifest();
 const cmp = compareVersions(oldVersion, newVersion);
 if (cmp > 0) { say(`已安裝的版本 ${oldVersion} 比插件的版本 ${newVersion} 新，不會改成舊版。今次沒有改動任何檔案。`); process.exit(1); }
-if (cmp === 0) {
+if (cmp === 0 && changed.length + stale.length === 0) {
   say(`CrewZero 已與目前的插件版本（${newVersion}）相同。公司資料沒有改動。`);
-  if (changed.length + stale.length) tech(`有 ${changed.length + stale.length} 個程式檔與插件不同但版本號相同。`);
   process.exit(0);
 }
 const oldLabel = oldVersion || '未知';
@@ -206,7 +205,8 @@ let backup = path.join(target, '.backup-' + oldLabel);
 for (let i = 2; fs.existsSync(backup); i++) backup = path.join(target, `.backup-${oldLabel}-${i}`);
 if (!APPLY) {
   tech(`程式檔數量：${changed.length + stale.length}；備份位置：${backup}`);
-  say(`將把 CrewZero 由版本 ${oldLabel} 更新至 ${newVersion}；舊版會先備份，公司資料不會改動。好嗎？`);
+  if (cmp === 0) say(`有 ${changed.length + stale.length} 個程式檔與插件不同，可以換回插件的版本；會先備份，公司資料不會改動。好嗎？`);
+  else say(`將把 CrewZero 由版本 ${oldLabel} 更新至 ${newVersion}；舊版會先備份，公司資料不會改動。好嗎？`);
   if (servers.length) say(spaced(`${openName(servers)}目前開着（沒有工作進行中）：更新後會把它關閉，下次打開便是新版。`));
   process.exit(3);
 }
@@ -255,7 +255,8 @@ try {
 try { fs.rmSync(stage, { recursive: true, force: true }); } catch { }
 release();
 closeServers();
-say(`CrewZero 已更新至版本 ${newVersion}，公司資料沒有改動。`);
+if (cmp === 0) say(`原有 ${changed.length + stale.length} 個程式檔與插件不同，已換回插件的版本，公司資料沒有改動。`);
+else say(`CrewZero 已更新至版本 ${newVersion}，公司資料沒有改動。`);
 tech(`備份位置：${backup}；程式檔數量：${stageFiles.length}`);
 say('以後在 AI 對話說「打開 CrewZero」，便可再次打開；想先和 Zero 討論，說「和 Zero 討論」。');
 say('如新版有問題，在 AI 對話說「還原上一個版本」。');

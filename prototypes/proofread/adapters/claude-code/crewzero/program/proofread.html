@@ -29,6 +29,7 @@
 .route{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 6px;font-size:var(--fs-sub)}
 .route .stop{border:1px solid var(--line);border-radius:999px;padding:2px 10px;color:var(--text);white-space:nowrap}
 .route .stop.flag{border-color:var(--amber);color:var(--amber)}
+.route .stop.kept{border-style:dashed;border-color:rgba(153,215,188,.6);color:var(--mint)}
 .route .stop.deep{border-style:dashed;border-color:rgba(131,141,158,.8)}
 .route .arrow{color:var(--muted)}
 .pv{display:flex;flex-direction:column;gap:3px;margin:8px 0 4px;font-size:var(--fs-sub);color:var(--muted)}
@@ -201,10 +202,13 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
 .copybox{margin-top:8px}
 .copybox textarea{min-height:120px}
 .decide{margin-top:18px}
+.f06-group{margin:16px 0 6px}.f06-summary,.f06-auto{margin-top:12px;border:1px solid var(--line);border-radius:12px;padding:12px 14px}.f06-summary ol,.f06-auto ul{padding-left:20px}.f06-target{display:block;margin:8px 0 8px 32px}.f06-target select{font:inherit;color:var(--text);background:#17191f;border:1px solid var(--line);border-radius:7px;padding:6px}.f06-auto h3{margin:10px 0 4px}.f06-reason{margin-left:32px;color:var(--muted)}
+@media(max-width:600px){.f06-target,.f06-reason{margin-left:0}}
 .dq-top{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
 .dq > .p-judge{margin:4px 0 2px 32px}
 .dq > .opt,.dq > .chips,.dq > .grade-row,.dq > .dq-foot,.dq > .prepared,.dq > .dq-custom,.dq > .p-free{margin-left:32px}
 .dq > .opt{width:calc(100% - 32px)}
+#f06-merge .opt:disabled{opacity:.5;cursor:not-allowed}
 .dq-custom{font-size:var(--fs-sub);margin-top:8px}
 .dq > .prepared{display:block;font-size:var(--fs-sub);color:var(--muted)}
 .dq > .prepared .ok{margin-right:6px}
@@ -433,7 +437,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
       edits: {}, drafts: {}, order: D.path.milestones.map(function (m) { return m.id; }),
       openedPath: false, pathOpen: false, detailOpen: false, altOpen: false, note: '',
       confirmed: null, shownAt: new Date(), open: null, focus: null, expanded: {}, restored: false, clearArmed: false,
-      sent: null, server: null, srv: /^https?:$/.test(location.protocol) ? 'loading' : 'offline', repaint: false, lost: false, ok: {}, kinds: {}
+      sent: null, server: null, srv: /^https?:$/.test(location.protocol) ? 'loading' : 'offline', repaint: false, lost: false, ok: {}, kinds: {}, merge: {}, mergePage: null, mergeFallback: [], mergeAuto: {}, mergeTargets: {}
     };
     restore();
     DESK.title('company', D.company.name);
@@ -488,7 +492,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   function skey() { return 'sos-proofread:' + D.page.id + ':' + (D.page.revision || 0) + ':' + HASH; }
   function save() {
     try {
-      localStorage.setItem(skey(), JSON.stringify({ edits: S.edits, order: S.order, openedPath: S.openedPath, note: S.note, confirmed: S.confirmed, sent: S.sent, ok: S.ok, kinds: S.kinds }));
+      localStorage.setItem(skey(), JSON.stringify({ edits: S.edits, order: S.order, openedPath: S.openedPath, note: S.note, confirmed: S.confirmed, sent: S.sent, ok: S.ok, kinds: S.kinds, merge: S.merge, mergeFallback: S.mergeFallback, mergeAuto: S.mergeAuto, mergeTargets: S.mergeTargets }));
     } catch (e) { /* 私密視窗等情況：唔存都照用 */ }
   }
   function restore() {
@@ -502,7 +506,11 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
       // 「目前有誰做了甚麼？」（@status）不在 REG 內，原本重新載入後會變回未答；題目代號 @status 與 REG 內的欄位都要恢復
       if (x.ok) for (var qk in x.ok) if (REG[qk] || qk === '@status') S.ok[qk] = true;
       if (x.kinds) for (var mk in x.kinds) if (byId()[mk] && (x.kinds[mk] === 'real' || x.kinds[mk] === 'task')) S.kinds[mk] = x.kinds[mk];
-      S.restored = !S.confirmed && (Object.keys(S.edits).length > 0 || orderChanged() || kindChanged().length > 0);
+      if (x.merge) allMergeItems().forEach(function (item) { var a = x.merge[item.key]; if (validMerge(item, a)) S.merge[item.key] = a.choice === 'merge' ? { choice: a.choice, into: a.into } : { choice: a.choice }; });
+      if (Array.isArray(x.mergeFallback)) S.mergeFallback = x.mergeFallback.filter(function (v) { return v && typeof v.key === 'string' && (v.reason === 'archive' || v.reason === 'target'); });
+      if (x.mergeAuto && typeof x.mergeAuto === 'object') S.mergeAuto = x.mergeAuto;
+      if (x.mergeTargets && typeof x.mergeTargets === 'object') S.mergeTargets = x.mergeTargets;
+      S.restored = !S.confirmed && (Object.keys(S.edits).length > 0 || orderChanged() || kindChanged().length > 0 || Object.keys(S.merge).length > 0);
       // 0.39.0 舊草稿（已送出、沒有摘要）：以載入當刻的內容補作基線並存入。其後才作的修改因此受保護，不會被伺服器內容覆蓋
       if (S.confirmed && S.confirmed.sent && !S.confirmed.digest) { S.confirmed.digest = digestNow(); save(); }
     } catch (e) { /* 草稿壞咗就由頭嚟 */ }
@@ -557,6 +565,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   }
   function gradeText(k) { for (var i = 0; i < GRADES.length; i++) if (GRADES[i].key === k) return GRADES[i].text; return ''; }
   function showVal(e, v) { return e.kind === 'grade' ? gradeText(v) : e.kind === 'date' ? fmtDay(v, e.suffix) : v; }
+  function glanceVal(r, v) { return r.plan === 'G6' && v === '依團隊名單' ? '依團隊成員資料' : v; }
   function all() { return Object.keys(REG).map(function (k) { return REG[k]; }); }
   function proposed() { return D.path.milestones.map(function (m) { return m.id; }); }
   function orderChanged() { return S.order.join('|') !== proposed().join('|'); }
@@ -602,7 +611,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     if (!parseDay(u)) return '';
     return g && g < u ? g : u;
   }
-  // 只有開局答案欄才承諾每週覆核：每個計劃一個欄，概覽內的優先，各站的同計劃欄位（例如各站負責人）不是；
+  // 只有開局答案欄才承諾每週覆核：每個計劃一個欄，概覽內的優先，各里程碑的同計劃欄位（例如各里程碑負責人）不是；
   // 與後台 company-page-check.mjs 的 openingFields() 同一判斷寫法
   function openingIds(page) {
     var out = {};
@@ -659,8 +668,9 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     return isEdited(id) || !!S.ok[id];
   }
   function qStats() {
-    var done = QIDS.filter(answered).length;
-    return { total: QIDS.length, done: done, left: QIDS.length - done };
+    var items = mergeItems(), done = QIDS.filter(answered).length + items.filter(function (item) { return validMerge(item, S.merge[item.key]); }).length;
+    var total = QIDS.length + items.length;
+    return { total: total, done: done, left: total - done };
   }
   function qChip(id) {
     if (!isQ(id)) return null;
@@ -676,6 +686,9 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     announce(T('pendingProgress', { n: st.done, t: st.total }));
   }
   function nextQ() {
+    var first = mergeItems().findIndex(function (item) { return !validMerge(item, S.merge[item.key]); });
+    if (first >= 0) { S.mergePage = Math.floor(first / 3); render(); var card = document.getElementById('f06-card-' + first); if (card) { go(card); card.focus(); } return; }
+    if (S.mergePage !== null) { S.mergePage = null; render(); }
     var id = QIDS.filter(function (q) { return !answered(q); })[0];
     if (!id) { toast('需要你決定的事項已全部作答，可以開始'); return; }
     var el = document.getElementById('dq-' + qDom(id));
@@ -687,9 +700,9 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   }
   /* ---------- 確認之後：大掣指向真正的下一步 ----------
      「已確認」以伺服器為準，不靠這部瀏覽器的紀錄。伺服器的 /api/status 回傳這一頁最近一次確認的內容（company.confirmedSnapshot：
-     值、路線次序、各站真事／工作類別、摘要值）。伺服器每次重新安裝新版公司概覽都會把舊的確認移走，所以快照必定屬於目前這一版。
+     值、路線次序、各里程碑真事／工作類別、摘要值）。伺服器每次重新安裝新版公司概覽都會把舊的確認移走，所以快照必定屬於目前這一版。
 
-     「已交付」及「確認後有未送出的修改」都只按內容比較，不靠任何旗標：把目前有效內容、路線次序、各站真事／工作類別算成一個摘要值，
+     「已交付」及「確認後有未送出的修改」都只按內容比較，不靠任何旗標：把目前有效內容、路線次序、各里程碑真事／工作類別算成一個摘要值，
      與 Zero 已收到的版本的摘要值比較。按「照現狀」、改了又改回已確認的值，內容沒有變，所以不算修改。
      Zero 已收到的版本：
        回覆仍在佇列或處理中（inFlight）→ 這部瀏覽器送出當刻的摘要（S.confirmed.digest；伺服器尚未套用，快照是舊的，不採用）
@@ -756,7 +769,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     return s;
   }
   function isConfirmed() { return !!S.confirmed || (serverHas() && !S.restored); }
-  // 目前有效內容、路線次序、各站真事／工作類別，算出一個摘要值（算法同伺服器 ask-lib.mjs 的 confirmedSnapshot()，站編號一律轉成字串）。
+  // 目前有效內容、路線次序、各里程碑真事／工作類別，算出一個摘要值（算法同伺服器 ask-lib.mjs 的 confirmedSnapshot()，里程碑編號一律轉成字串）。
   // 自動調整的日期（頁面按目前目標期限收窄、創辦人沒有親自改）另算一個「不套用自動調整」的摘要，
   // 任何一個相同都算相同：0.39.0 確認時沒有自動調整，升級後頁面才把檢查日收窄，不可因此當成創辦人的修改。
   function digestOf(valueOf) {
@@ -825,6 +838,8 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   // 「收起」後留在 S.drafts 的字看不見，不算輸入中（採用伺服器的內容時會連同 S.drafts 一併清空）
   function busyInput() {
     if (S.open || document.body.classList.contains('is-dragging')) return true;
+    var give = $('#quick-input'), form = $('#tell-form');
+    if (give && ((form && !form.hidden) || give.contains(document.activeElement))) return true;
     var m = $('#modal-root');
     return !!(m && m.firstChild);
   }
@@ -884,7 +899,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
       var ns = DESK.nextStep(S.server.openAsks);
       return h('a', { class: 'btn primary big', id: id, href: ns.href, 'data-next': ns.n ? 'pending' : 'desk' }, ns.button);
     }
-    return h('button', { type: 'button', class: 'btn primary big', id: id, onclick: openModal }, mainLabel());
+    return h('button', { type: 'button', class: 'btn primary big', id: id, disabled: S.srv === 'loading' && allMergeItems().length > 0, onclick: openModal }, mainLabel());
   }
   function refreshMain() {
     var a = $('#go-main');
@@ -1046,7 +1061,8 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   function render() {
     var app = $('#app');
     S.repaint = false;   // 整頁重畫後不再有待重畫（見 poll() 的輸入中途處理）
-    var parts = [header(), h('div', { id: 'track', 'aria-live': 'polite' }), notices(), hero(), decideBlock()];
+    var mergeLoading = S.srv === 'loading' && allMergeItems().length;
+    var parts = [header(), h('div', { id: 'track', 'aria-live': 'polite' }), notices(), hero(), mergeLoading ? null : mergeConfirmed() && D.merge ? confirmedMergeBlock() : mergeItems().length ? h('div', { class: 'notice' }, N.ui.f06Intro) : null, decideBlock(), mergeLoading || mergeConfirmed() ? null : mergeAutoBlock()];
     if ((D.detail && D.detail.reading && D.detail.reading.length) || isConfirmed()) parts.push(canvasReading());
     parts.push(restBlock());
     if (S.fullOpen) parts.push(layer1(), layer2(), layer3());
@@ -1076,26 +1092,164 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   }
   /* ---------- 第一眼：一個大掣、三張卡、其餘收埋（但直接講內容） ---------- */
   function hero() {
-    var st = qStats(), next = FLAGFIELD ? cur(FLAGFIELD.id) : '', done = delivered();
+    var st = qStats(), next = FLAGFIELD ? cur(FLAGFIELD.id) : '', done = delivered(), redo = mergeItems().length > 0;
     return h('section', { class: 'hero with-scene' },
       h('div', { class: 'scene-bg', 'aria-hidden': 'true' }),
-      h('span', { class: 'eyebrow' }, N.ui.company + ' · ' + (done ? N.ui.confirmed : N.ui.companyReady)),
-      h('h2', { class: 'hero-t' }, done ? N.ui.companyHeroDone : st.total ? T('companyHero', { n: st.total }) : N.ui.companyHeroNone),
-      h('p', { class: 'hero-p' }, done ? N.ui.companyHeroDoneNote : T('companyHeroNext', { next: next ? '「' + clip(next, 30) + '」' : N.ui.companyHeroNextDefault })),
+      h('span', { class: 'eyebrow' }, h('span', { class: 'crumb-seg' }, N.ui.company), ' · ', h('span', { class: 'crumb-seg' }, done ? N.ui.confirmed : redo ? N.ui.r3Ready : N.ui.companyReady)),
+      h('h2', { class: 'hero-t' }, done ? N.ui.companyHeroDone : st.total ? T(redo ? 'r3Hero' : 'companyHero', { n: st.total }) : N.ui.companyHeroNone),
+      h('p', { class: 'hero-p' }, done ? N.ui.companyHeroDoneNote : (redo ? T('r3OldCount', { n: mergeItems().length }) : '') + T('companyHeroNext', { next: next ? '「' + clip(next, 30) + '」' : N.ui.companyHeroNextDefault })),
       h('div', { class: 'hero-act' },
         mainBtn('go-main'),
         st.left && !done ? h('button', { type: 'button', class: 'btn link', onclick: nextQ }, N.ui.oneByOne) : null));
   }
   function decideBlock() {
-    if (!QIDS.length) return null;
+    if (S.srv === 'loading' && allMergeItems().length) return null;
+    if (!QIDS.length && !mergeItems().length) return null;
     var st = qStats();
     var box = h('section', { class: 'decide', 'aria-labelledby': 'dqt' },
       h('div', { class: 'dq-top' },
         h('h2', { class: 'layer-title', id: 'dqt' }, delivered() ? T('pendingTitleDone', { t: st.total }) : T('pendingTitle', { n: st.done, t: st.total })),
-        h('span', { class: 'lt-sum' }, delivered() ? N.ui.pendingSumDone : st.left ? '按一下即可選擇；未作答的將按 Zero 建議' : '✓ 已全部作答，可以開始')));
-    QIDS.forEach(function (id, i) { box.append(id === '@status' ? statusCard(i) : optionCard(id, i)); });
+        h('span', { class: 'lt-sum' }, delivered() ? N.ui.pendingSumDone : st.left ? (mergeItems().length ? N.ui.r3Batch : '按一下即可選擇；未作答的將按 Zero 建議') : '✓ 已全部作答，可以開始')));
+    var items = mergeItems();
+    if (items.length) {
+      box.append(mergeBlock());
+      if (!items.every(function (item) { return validMerge(item, S.merge[item.key]); }) || S.mergePage !== null) { box.append(h('div', { class: 'f06-summary' }, N.ui.f06Wait)); return box; }
+    }
+    QIDS.forEach(function (id, i) { box.append(id === '@status' ? statusCard(i + items.length) : optionCard(id, i + items.length)); });
     return box;
   }
+  // F06：已確認後只讀取快照，不再作答或提交舊內容。
+  function allMergeItems() { return D && D.merge && Array.isArray(D.merge.items) ? D.merge.items : []; }
+  function mergeConfirmed() { return serverHas() || !!(S.confirmed && S.confirmed.sent && !S.confirmed.unapplied); }
+  function mergeItems() { return mergeConfirmed() ? [] : allMergeItems(); }
+  function confirmedMergeBlock() {
+    var snap = snapshot(), answers = snap && snap.merge;
+    var items = allMergeItems().filter(function (item) { return answers && validMerge(item, answers[item.key]); });
+    return h('div', { class: 'notice', id: 'f06-confirmed' }, N.ui.f06Confirmed,
+      items.length ? h('ul', null, items.map(function (item) { return h('li', null, item.title + '：' + mergeChoiceText(item, answers[item.key])); })) : null);
+  }
+  function targets(item) { return Array.isArray(item.targets) ? item.targets.filter(function (t) { return t && typeof t.id === 'string' && (!item.sameIdOnPage || t.id === item.sameIdOnPage); }) : []; }
+  function validMerge(item, a) { return !!a && (a.choice === 'keep' || a.choice === 'archive' || (a.choice === 'merge' && targets(item).some(function (t) { return t.id === a.into; }))); }
+  function targetName(item, id) { var t = targets(item).filter(function (v) { return v.id === id; })[0]; return t ? t.title : ''; }
+  function mergeDone(item) { return item.status === 'done' || !!(item.progress && typeof item.progress === 'object' && item.progress.done); }
+  function progressText(item, hideDone) {
+    var p = item.progress, parts = [];
+    if (typeof p === 'string') return p;
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return '';
+    if (item.kind === 'milestone') {
+      if (p.done && !hideDone) parts.push(N.ui.f06ProgressDone);
+      if (typeof p.tasks === 'number' && p.tasks > 0) parts.push(T('f06ProgressTasks', { n: p.tasks }));
+      if (typeof p.watch === 'number' && p.watch > 0) parts.push(T('f06ProgressWatch', { n: p.watch }));
+      if (p.target) parts.push(N.ui.f06ProgressTarget);
+    } else if (item.kind === 'assumption') {
+      if (N.EV_KEYS.indexOf(p.grade) >= 0) parts.push(N.evName(p.grade));
+      if (typeof p.history === 'number' && p.history > 0) parts.push(T('f06ProgressHistory', { n: p.history }));
+    }
+    return parts.join(' · ');
+  }
+  function hasMergeProgress(item) {
+    var p = item.progress;
+    if (item.kind === 'milestone' && item.status === 'done') return true;
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return true;
+    if (item.kind === 'milestone') {
+      if (typeof p.done !== 'boolean' || typeof p.tasks !== 'number' || !Number.isFinite(p.tasks) || p.tasks < 0 || typeof p.watch !== 'number' || !Number.isFinite(p.watch) || p.watch < 0 || typeof p.target !== 'boolean') return true;
+      return p.done || p.tasks > 0 || p.watch > 0 || p.target;
+    }
+    if (item.kind === 'assumption') {
+      if (N.EV_KEYS.indexOf(p.grade) < 0 || typeof p.history !== 'number' || !Number.isFinite(p.history) || p.history < 0) return true;
+      return p.grade !== 'guess' || p.history > 0;
+    }
+    return true;
+  }
+  function mergeChoiceText(item, a) { return a.choice === 'keep' ? N.ui.f06Keep : a.choice === 'archive' ? N.ui.f06Archive : T('f06Into', { target: targetName(item, a.into) }); }
+  function mergeAnswerText(item, a) { return mergeChoiceText(item, a) + (S.mergeAuto[item.key] && !S.mergeFallback.some(function (v) { return v.key === item.key; }) ? N.ui.f06Suggested : ''); }
+  function setMerge(item, choice, into) {
+    var a = choice === 'merge' ? { choice: choice, into: into } : { choice: choice };
+    if (!validMerge(item, a)) return;
+    var items = mergeItems(), page = S.mergePage;
+    var wasComplete = page !== null && items.slice(page * 3, page * 3 + 3).every(function (v) { return validMerge(v, S.merge[v.key]); });
+    S.merge[item.key] = a; delete S.mergeAuto[item.key];
+    S.mergeFallback = S.mergeFallback.filter(function (v) { return v.key !== item.key; }); save();
+    if (page !== null && !wasComplete && items.slice(page * 3, page * 3 + 3).every(function (v) { return validMerge(v, S.merge[v.key]); })) S.mergePage = null;
+    render();
+  }
+  function mergeBlock() {
+    var items = mergeItems(), first = items.findIndex(function (item) { return !validMerge(item, S.merge[item.key]); });
+    var page = S.mergePage !== null ? S.mergePage : first < 0 ? -1 : Math.floor(first / 3);
+    var box = h('div', { id: 'f06-merge' }, h('p', { class: 'f06-group' }, h('b', null, N.ui.f06Group)), h('p', { class: 'p-judge' }, N.ui.f06Safety));
+    function summary(list, previous) { return h('div', { class: 'f06-summary' }, h('b', null, '✓ ' + N.ui.f06Done),
+      h('button', { type: 'button', class: 'btn small', onclick: function () { S.mergePage = previous; render(); } }, N.ui.f06Edit),
+      h('ol', null, list.map(function (item) { return h('li', null, item.title + '：' + mergeAnswerText(item, S.merge[item.key])); }))); }
+    if (page < 0) box.append(summary(items, 0));
+    else {
+      if (page > 0) box.append(summary(items.slice(0, page * 3).filter(function (item) { return validMerge(item, S.merge[item.key]); }), page - 1));
+      items.slice(page * 3, page * 3 + 3).forEach(function (item, i) { box.append(mergeCard(item, page * 3 + i)); });
+      if (items.slice(page * 3, page * 3 + 3).every(function (item) { return validMerge(item, S.merge[item.key]); })) box.append(h('button', { type: 'button', class: 'btn', onclick: function () { S.mergePage = page + 1 < Math.ceil(items.length / 3) ? page + 1 : null; render(); } }, page + 1 < Math.ceil(items.length / 3) ? N.ui.f06NextGroup : N.ui.f06Finish));
+    }
+    return box;
+  }
+  function mergeCard(item, i) {
+    var isMs = item.kind === 'milestone', opts = targets(item), a = S.merge[item.key], same = !!item.sameIdOnPage || item.recWhy === 'sameName';
+    var target = a && a.choice === 'merge' ? a.into : opts.some(function (t) { return t.id === S.mergeTargets[item.key]; }) ? S.mergeTargets[item.key] : opts.some(function (t) { return t.id === item.recTarget; }) ? item.recTarget : opts.length ? opts[0].id : '';
+    var title = same ? T('f06Same', { kind: isMs ? N.ui.f06Milestone : N.ui.f06Assumption, title: item.title, target: targetName(item, target) }) : isMs && mergeDone(item) ? T('f06DoneQuestion', { title: item.title }) : T('f06Question', { kind: isMs ? N.ui.f06Milestone : N.ui.f06Assumption, title: item.title });
+    var facts = [isMs && mergeDone(item) ? N.ui.f06ProgressDone : isMs && ['active', 'waiting', 'blocked'].indexOf(item.status) >= 0 ? N.ui.f06StatusActive : '', progressText(item, isMs && mergeDone(item))].filter(Boolean).join(' · ');
+    var category = isMs ? N.ui.f06Milestone : N.ui.f06Assumption;
+    var card = h('div', { class: 'dq' + (a ? ' done' : ''), id: 'f06-card-' + i, tabindex: '-1', 'data-merge-key': item.key }, h('div', { class: 'dq-head' }, h('span', { class: 'dq-n' }, String(i + 1)), h('span', { class: 'dq-q' }, title), tag(a ? N.ui.answered : N.ui.unanswered, a ? 'qdone' : 'qn')), h('div', { class: 'p-judge' }, category + (facts && facts !== category ? ' · ' + facts : '')));
+    var recommendedTarget = item.recTarget && Array.isArray(item.targets) ? item.targets.find(function (t) { return t && t.id === item.recTarget; }) : null;
+    if (recommendedTarget) card.append(h('p', { class: 'f06-reason' }, T(isMs ? 'f06Similar' : 'f06SimilarAssumption', { target: recommendedTarget.title })));
+    var sameTarget = targetName(item, target);
+    [['keep', same ? T('f06SameKeep', { target: sameTarget }) : N.ui.f06Keep, isMs ? (mergeDone(item) ? N.ui.f06KeepBefore : N.ui.f06KeepAfter) : N.ui.f06CardKeepAssumption], ['merge', same ? T('f06SameMerge', { target: sameTarget }) : N.ui.f06Merge, isMs ? N.ui.f06CardMergeMilestone : N.ui.f06CardMergeAssumption], ['archive', same ? N.ui.f06SameArchive : N.ui.f06Archive, isMs ? N.ui.f06CardArchiveMilestone : N.ui.f06CardArchiveAssumption]].forEach(function (v) {
+      var recommended = item.rec === v[0] && !(v[0] === 'archive' && hasMergeProgress(item));
+      card.append(h('button', { type: 'button', class: 'opt' + (a && a.choice === v[0] ? ' cur' : ''), 'aria-pressed': a && a.choice === v[0] ? 'true' : 'false', disabled: v[0] === 'merge' && !opts.length, 'data-choice': v[0], onclick: function () { setMerge(item, v[0], target); } }, h('span', { class: 'dot' }), h('span', null, v[1], recommended ? h('span', { class: 'badge-ai' }, '★ ' + N.ui.f06Recommend) : null, h('span', { class: 'o-note' }, v[2]))));
+      if (v[0] === 'merge' && opts.length && !same) {
+        var select = h('select', { 'aria-label': N.ui.f06Target, onchange: function (ev) { target = ev.target.value; S.mergeTargets[item.key] = target; save(); if (a && a.choice === 'merge') setMerge(item, 'merge', target); } }, opts.map(function (t) { return h('option', { value: t.id, selected: t.id === target }, t.title); }));
+        card.append(h('label', { class: 'f06-target' }, N.ui.f06Target + '：', select));
+      }
+    });
+    if (!opts.length) card.append(h('p', { class: 'f06-reason' }, N.ui.f06NoTarget));
+    var reasons = { hasProgress: N.ui.f06WhyProgress, sameId: N.ui.f06WhySameId, sameName: N.ui.f06WhySameName, noProgress: N.ui.f06WhyNoProgress };
+    var why = Object.prototype.hasOwnProperty.call(reasons, item.recWhy) ? reasons[item.recWhy] : '';
+    if (why) card.append(h('p', { class: 'f06-reason' }, h('b', null, N.ui.f06Reason), why));
+    card.append(h('div', { class: 'dq-foot' }, qHelp('f06:' + item.key, title)));
+    return card;
+  }
+  function mergeAutoBlock() {
+    var auto = D.merge && D.merge.auto; if (!auto) return null;
+    var matched = Array.isArray(auto.matched) ? auto.matched : [], archived = Array.isArray(auto.archive) ? auto.archive : [];
+    if (!matched.length && !archived.length) return null;
+    function line(item) { var progress = progressText(item); return h('li', null, (item.kind === 'milestone' ? N.ui.f06Milestone : N.ui.f06Assumption) + '「' + item.title + '」' + (progress ? ' · ' + progress : '')); }
+    return h('section', { class: 'layer f06-auto', id: 'f06-auto' }, h('b', null, N.ui.f06Auto), matched.length ? [h('h3', null, N.ui.f06Matched), h('ul', null, matched.map(line))] : null, archived.length ? [h('h3', null, N.ui.f06AutoArchive), h('ul', null, archived.map(line)), archived.some(function (item) { return item.kind === 'milestone'; }) ? h('p', null, N.ui.f06AutoRestore) : null] : null);
+  }
+  function fillMerge() {
+    mergeItems().forEach(function (item) {
+      if (validMerge(item, S.merge[item.key])) return;
+      var a = { choice: item.rec }, reason = '';
+      if (a.choice === 'archive' && hasMergeProgress(item)) { a.choice = 'keep'; reason = 'archive'; }
+      if (a.choice === 'merge') a.into = item.sameIdOnPage || item.recTarget;
+      if (!validMerge(item, a)) { a = { choice: 'keep' }; reason = 'target'; }
+      if (reason) S.mergeFallback.push({ key: item.key, reason: reason });
+      S.merge[item.key] = a; if (!reason) S.mergeAuto[item.key] = true; else delete S.mergeAuto[item.key];
+      S.repaint = true;
+    });
+    S.mergePage = null; save();
+  }
+  function mergeConfirmation() {
+    if (mergeConfirmed()) return null;
+    var items = mergeItems(), auto = D.merge && D.merge.auto || {}, counts = { keep: 0, merge: 0, archive: 0 }, kinds = {};
+    if (!items.length && !(auto.matched || []).length && !(auto.archive || []).length) return null;
+    function count(choice, kind) { var key = choice + ':' + kind; kinds[key] = (kinds[key] || 0) + 1; counts[choice]++; }
+    items.forEach(function (item) { count(S.merge[item.key].choice, item.kind); });
+    (auto.archive || []).forEach(function (item) { count('archive', item.kind); });
+    return h('div', { class: 'm-sec', id: 'f06-confirm' }, h('h4', null, N.ui.f06Confirm), h('p', null, T('f06Count', counts)),
+      h('ul', null, items.map(function (item) { return h('li', null, item.title + '：' + mergeAnswerText(item, S.merge[item.key])); })),
+      kinds['keep:milestone'] ? h('p', null, N.ui.f06KeepMilestone) : null, kinds['keep:assumption'] ? h('p', null, N.ui.f06KeepAssumption) : null,
+      kinds['merge:milestone'] ? h('p', null, N.ui.f06MergeMilestone) : null, kinds['merge:assumption'] ? h('p', null, N.ui.f06MergeAssumption) : null,
+      kinds['archive:milestone'] ? h('p', null, N.ui.f06ArchiveMilestone) : null, kinds['archive:assumption'] ? h('p', null, N.ui.f06ArchiveAssumption) : null,
+      (auto.matched || []).map(function (item) { var p = progressText(item); return h('p', null, T('f06AutoMatchedLine', { title: item.title }) + (p ? ' · ' + p : '')); }),
+      (auto.archive || []).map(function (item) { return h('p', null, T('f06AutoArchiveLine', { title: item.title })); }),
+      h('p', null, N.ui.f06RecordsKept), S.mergeFallback.map(function (v) { var item = items.filter(function (it) { return it.key === v.key; })[0]; return item ? h('p', { class: 'p-judge' }, T(v.reason === 'archive' ? 'f06SafeFallback' : 'f06BadTarget', { title: item.title })) : null; }));
+  }
+
   function cardShell(id, i, title, judge) {
     return h('div', { class: 'dq' + (answered(id) ? ' done' : ''), id: 'dq-' + qDom(id), tabindex: '-1' },
       h('div', { class: 'dq-head' }, h('span', { class: 'dq-n' }, String(i + 1)), h('span', { class: 'dq-q' }, title), qChip(id)),
@@ -1173,9 +1327,9 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   function restBlock() {
     var open = S.fullOpen, fm = flagged(), dt = D.detail || {};
     var pv = h('span', { class: 'pv' });
-    pv.append(h('span', { class: 'rs-line' }, h('b', null, '路線 ' + D.path.milestones.length + ' 站：'), routePreview(fm)));
+    pv.append(h('span', { class: 'rs-line' }, h('b', null, '業務路徑 ' + D.path.milestones.length + ' 個里程碑：'), routePreview(fm)));
     D.glance.rows.filter(function (r) { return !isQ(r.id); }).forEach(function (r) {
-      pv.append(h('span', { class: 'rs-line' }, h('b', null, r.label + '：'), clip(r.plan === 'G6' && OWN ? ownLines().join('；') : showVal(r, cur(r.id)), 60)));
+      pv.append(h('span', { class: 'rs-line' }, h('b', null, r.label + '：'), clip(r.plan === 'G6' && OWN ? ownLines().join('；') : glanceVal(r, showVal(r, cur(r.id))), 60)));
     });
     (dt.rules || []).filter(function (r) { return r.effect; }).forEach(function (r) {
       pv.append(h('span', { class: 'rs-line' }, h('b', null, r.label + '：'), cur(r.id), h('span', { class: 'eff' }, '（' + N.ui.nowAfter + '）')));
@@ -1184,7 +1338,6 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     if (D.path.milestones.some(function (m) { return m.depth && m.depth.length; })) more.push(N.ui.previewDepth);
     if (dt.missing && dt.missing.length) more.push(T('missingN', { n: dt.missing.length }));
     if (dt.assumptions && dt.assumptions.length) more.push(T('assumptionsN', { n: dt.assumptions.length }));
-    if (dt.reading) more.push(N.ui.readingTitle);
     if (D.sources && D.sources.length) more.push(N.ui.sourcesName);
     pv.append(h('span', { class: 'rs-line' }, h('b', null, N.ui.more + '：'), more.join('、')));
     var ti = tentItems();
@@ -1261,7 +1414,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     var rows = h('div', { class: 'rows' });
     g.rows.forEach(function (r) { rows.append(r.plan === 'G6' && OWN ? ownRow(r) : rowBlock(r, fm)); });
     var sec = h('section', { class: 'layer', id: 'layer1', 'aria-labelledby': 'l1t' },
-      h('span', { class: 'eyebrow' }, N.ui.glanceEyebrow),
+      h('span', { class: 'eyebrow' }, N.ui.glanceEyebrow.split(' · ').map(function (part, i) { return [i ? ' · ' : null, h('span', { class: 'crumb-seg' }, part)]; })),
       h('h2', { class: 'layer-title', id: 'l1t' }, N.ui.glanceTitle),
       h('p', { class: 'guide' }, '按任何一句均可修改；不作修改則按 Zero 建議。'),
       notReady().length ? h('p', { class: 'notice', id: 'ready-miss' }, N.t('readinessMissing', { list: notReady().join('、') })) : null,
@@ -1282,12 +1435,12 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     var row = h('div', { class: 'row' + (edited ? ' edited' : '') + (r.flagTo ? ' flagged' : '') + (late ? ' conflict' : ''), 'data-row': r.id },
       h('div', { class: 'row-head' }, h('span', { class: 'row-name' }, r.label),
         h('span', { class: 'row-chips' }, qChip(r.id), r.flagTo ? tag('⚑ 下一步', 'flag') : null, edited ? tag(N.ui.changed, 'mine') : null, auto ? autoTag(due) : null)));
-    var body = h('div', { class: 'row-body' }, ed(r.id, 'g', null, { noMeta: true, text: leg ? leg.rest : null }));
+    var body = h('div', { class: 'row-body' }, ed(r.id, 'g', null, { noMeta: true, text: leg ? leg.rest : glanceVal(r, showVal(r, cur(r.id))) }));
     if (due || emptyDue) body.append(h('div', { class: 'row-date' }, h('span', { class: 'rd-k' }, key), ed((due || emptyDue).id, 'g', null, { noMeta: true }), hint ? h('span', { class: 'rd-h' + (late ? ' late' : '') }, hint) : null));
     else if (leg) body.append(h('div', { class: 'row-date' }, h('span', { class: 'rd-k' }, key), h('span', { class: 'rd-v' }, fmtDay(leg.iso)), hint ? h('span', { class: 'rd-h' + (late ? ' late' : '') }, hint) : null,
       h('span', { class: 'rd-h' }, N.ui.dateInText)));
     var notes = [];
-    if (isEdited(r.id)) notes.push(h('span', { class: 'orig' }, N.ui.aiOrig + '：' + clip(showVal(e, String(e.value == null ? '' : e.value)) || N.ui.fillShort, 60)));
+    if (isEdited(r.id)) notes.push(h('span', { class: 'orig' }, N.ui.aiOrig + '：' + clip(glanceVal(r, showVal(e, String(e.value == null ? '' : e.value))) || N.ui.fillShort, 60)));
     else noteNodes(e, false).forEach(function (n) { notes.push(n); });
     if (due) {
       if (isEdited(due.id) || auto) notes.push(h('span', { class: 'orig' }, N.ui.aiOrig + key + '：' + md(due.value)));
@@ -1296,8 +1449,8 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     if (notes.length) body.append(h('div', { class: 'row-note' }, notes));
     if (r.flagTo && fm) {
       var pos = S.order.indexOf(fm.id) + 1;
-      body.append(h('div', { class: 'row-sub' }, '⚑ 對應：第 ' + pos + ' 站「' + fm.short + '」' +
-        (pos !== 1 ? '。此站目前並非排第一，是否正確？' : '')));
+      body.append(h('div', { class: 'row-sub' }, '⚑ 對應：第 ' + pos + ' 個里程碑「' + fm.short + '」' +
+        (pos !== 1 ? '。此里程碑目前並非排第一，是否正確？' : '')));
     }
     row.append(body);
     return row;
@@ -1327,18 +1480,22 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   // 收埋時都要見到內容：直接列出路線同要你處理嘅位
   function routePreview(fm) {
     var ms = byId();
-    return h('span', { class: 'route' }, S.order.map(function (mid, i) {
+    var kept = mergeItems().filter(function (item) { return item.kind === 'milestone' && S.merge[item.key] && S.merge[item.key].choice === 'keep'; });
+    var before = kept.filter(function (item) { return mergeDone(item); }), after = kept.filter(function (item) { return !mergeDone(item); });
+    var nodes = before.map(function (item) { return h('span', { class: 'stop kept' }, '✓ ' + item.title + '（' + N.ui.f06ProgressDone + '）'); });
+    S.order.forEach(function (mid, i) {
       var m = ms[mid], f = fm && fm.id === mid, ok = depthInfo(m).ok;
-      return [i ? h('span', { class: 'arrow' }, '→') : null,
-        h('span', { class: 'stop' + (f ? ' flag' : '') + (ok ? '' : ' deep') }, (i + 1) + ' ' + m.short + (f ? ' ⚑' : ''))];
-    }));
+      nodes.push(h('span', { class: 'stop' + (f ? ' flag' : '') + (ok ? '' : ' deep') }, (i + 1) + ' ' + m.short + (f ? ' ⚑' : '')));
+    });
+    after.forEach(function (item) { nodes.push(h('span', { class: 'stop kept' }, item.title + '（' + N.ui.f06Keep + '）')); });
+    return h('span', { class: 'route' }, nodes.map(function (node, i) { return [i ? h('span', { class: 'arrow' }, '→') : null, node]; }));
   }
   function layer2() {
     var p = D.path, n = p.milestones.length, open = S.pathOpen, fm = flagged();
     var shallow = p.milestones.filter(function (m) { return !depthInfo(m).ok; }).length;
     var sum = (orderChanged() ? N.ui.orderChanged : N.ui.orderAI) +
       (shallow ? ' · ' + T('needDepthN', { n: shallow }) : '') + (fm ? ' · ' + N.ui.flagIsNext : '') +
-      (function () { var kt = S.order.filter(function (mid) { return kindOf(byId()[mid]) === 'task'; }).length; return kt ? ' · ' + kt + ' 站為「' + N.ui.kindTask + '」' : ''; })();
+      (function () { var kt = S.order.filter(function (mid) { return kindOf(byId()[mid]) === 'task'; }).length; return kt ? ' · ' + kt + ' 個里程碑為「' + N.ui.kindTask + '」' : ''; })();
     var sec = h('section', { class: 'layer' + (open ? '' : ' closed'), id: 'layer2' },
       h('button', {
         type: 'button', class: 'layer-toggle', 'aria-expanded': open ? 'true' : 'false',
@@ -1367,7 +1524,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     var fm = flagged();
     sec.append(h('div', { class: 'order-q', id: 'order-q' },
       h('span', null, orderChanged() ? '你已調整次序；確認後生效。' : '此次序為 Zero 建議；如不合適，請按住左邊把手拖動排序；毋須更改則無須理會。')));
-    if (fm && S.order[0] !== fm.id) sec.append(h('div', { class: 'row-sub' }, '⚑ 你下一個對外動作屬於「' + fm.short + '」，但該站目前排第 ' + (S.order.indexOf(fm.id) + 1) + ' 站。下一步所屬的站通常排第一，是否需要移回首位？'));
+    if (fm && S.order[0] !== fm.id) sec.append(h('div', { class: 'row-sub' }, '⚑ 你下一個對外動作屬於「' + fm.short + '」，但該里程碑目前排第 ' + (S.order.indexOf(fm.id) + 1) + ' 個里程碑。下一步所屬的里程碑通常排第一，是否需要移回首位？'));
     sec.append(miniMap(fm), stationList(fm));
     return sec;
   }
@@ -1394,7 +1551,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     var li = h('li', { class: 'station' + (f ? ' flagged' : '') + (m.beyondGoal ? ' beyond' : ''), 'data-mid': m.id });
     var handle = h('button', {
       type: 'button', class: 'handle', 'data-h': m.id, title: '按住上下拖動；或使用鍵盤上下鍵',
-      'aria-label': '第 ' + (i + 1) + ' 站「' + m.short + '」。按住拖動以排序，或使用上下鍵'
+      'aria-label': '第 ' + (i + 1) + ' 個里程碑「' + m.short + '」。按住拖動以排序，或使用上下鍵'
     }, '⋮⋮');
     handle.addEventListener('pointerdown', function (ev) { startDrag(ev, li, handle); });
     handle.addEventListener('keydown', function (ev) { keyMove(ev, m.id); });
@@ -1484,7 +1641,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
         save();
         S.focus = { sel: '[data-h="' + CSS.escape(li.dataset.mid) + '"]' };
         render();
-        announce('已移到第 ' + (order.indexOf(li.dataset.mid) + 1) + ' 站');
+        announce('已移到第 ' + (order.indexOf(li.dataset.mid) + 1) + ' 個里程碑');
       } else if (!moved) {
         toast('按住此把手上下拖動即可更改次序；使用鍵盤則按上下鍵。');
       }
@@ -1503,7 +1660,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     save();
     S.focus = { sel: '[data-h="' + CSS.escape(mid) + '"]' };
     render();
-    announce('已移到第 ' + (j + 1) + ' 站');
+    announce('已移到第 ' + (j + 1) + ' 個里程碑');
   }
 
   function canvasDataFromPage() {
@@ -1654,7 +1811,6 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
       pv.append(h('span', null, h('b', null, r.label + '：'), cur(r.id), h('span', { class: 'eff' }, '（' + N.ui.nowAfter + '）')));
     });
     var more = [];
-    if (dt.reading) more.push(N.ui.readingTitle);
     if (dt.actors) more.push(N.ui.actorsStatus);
     if (dt.lens) more.push(N.ui.lensTitle);
     if (dt.rules) more.push(N.ui.rulesTitle);
@@ -1666,7 +1822,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     return h('div', { class: 'box ' + cls }, h('h4', null, t), h('ul', null, (items || []).map(function (x) { return h('li', null, x); })));
   }
   function footer() {
-    var n = Object.keys(S.edits).length + (orderChanged() ? 1 : 0) + kindChanged().length;
+    var n = Object.keys(S.edits).length + (orderChanged() ? 1 : 0) + kindChanged().length + (mergeConfirmed() ? 0 : Object.keys(S.merge).length);
     return h('footer', { class: 'foot' },
       h('span', null, 'Zero 擬於 ' + md(D.page.preparedAt) + ' · 第 ' + (D.page.revision || 1) + ' 版 · 只儲存在你的電腦'),
       h('span', { class: 'foot-tools' },
@@ -1853,10 +2009,11 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     var tentKept = kept.filter(function (e) { return e.tentative; });
     var missing = missingList();
     var effects = ((D.detail && D.detail.rules) || []).filter(function (r) { return r.effect; });
+    var mergeCustom = mergeItems().some(function (item) { var a = S.merge[item.key]; return a && ((!S.mergeAuto[item.key] && (a.choice === 'merge' || a.choice === 'archive')) || a.choice !== item.rec || (a.choice === 'merge' && a.into !== item.recTarget)); });
     var L = [];
     L.push('# 確認回覆：' + D.company.name + ' ' + N.ui.company, '');
     L.push('確認時間：' + human(now));
-    L.push('結果：' + (edits.length || oc || autos.length ? '已確認（你修改了 ' + edits.length + ' 項' + (oc ? '，並調整了次序' : '') + (autos.length ? '；另有 ' + autos.length + ' 項' + N.ui.autoAdjusted : '') + '）' : '已確認，全部採用 Zero 建議'), '');
+    L.push('結果：' + (edits.length || oc || autos.length ? '已確認（你修改了 ' + edits.length + ' 項' + (oc ? '，並調整了次序' : '') + (autos.length ? '；另有 ' + autos.length + ' 項' + N.ui.autoAdjusted : '') + '）' : mergeCustom ? N.ui.f06ReplyChanged : '已確認，全部採用 Zero 建議'), '');
     L.push('## ' + N.ui.nowAfter);
     L.push('- 開局答案：目標、目前進度、下一個對外動作、負責人');
     L.push('- ' + N.ui.route + '次序' + (oc ? '（' + N.ui.changed + '）' : '（' + N.ui.adopted + '）') + '：');
@@ -1865,7 +2022,8 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
       L.push('  ' + (i + 1) + '. ' + ms[mid].short + (pi !== i ? '（Zero 原本排第 ' + (pi + 1) + '）' : '') + (fm && fm.id === mid ? '　⚑ 下一個對外動作' : ''));
     });
     effects.forEach(function (r) { L.push('- ' + r.label + '：' + cur(r.id) + (isEdited(r.id) ? '（你已修改）' : '')); });
-    L.push('', '## 每站是' + N.ui.kindReal + '還是' + N.ui.kindTask);
+    if (mergeItems().length) { L.push('', '## ' + N.ui.f06Confirm); mergeItems().forEach(function (item) { L.push('- ' + item.title + '：' + mergeAnswerText(item, S.merge[item.key])); }); }
+    L.push('', '## 每個里程碑是' + N.ui.kindReal + '還是' + N.ui.kindTask);
     S.order.forEach(function (mid, i) { var k = kindOf(ms[mid]); L.push('- ' + (i + 1) + '. ' + ms[mid].short + '：' + kindName(k) + (kindChanged().indexOf(mid) >= 0 ? '（你已修改）' : '（' + N.ui.adopted + '）')); });
     L.push('', '## 你修改的項目（' + edits.length + ' 項）');
     if (!edits.length) L.push('- 沒有');
@@ -1898,6 +2056,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
       kinds: (function () { var o = {}; S.order.forEach(function (mid) { o[mid] = kindOf(byId()[mid]); }); return o; })(), kindsChanged: kindChanged(),
       note: S.note.trim()
     };
+    if (mergeItems().length) machine.merge = mergeItems().reduce(function (out, item) { out[item.key] = S.merge[item.key]; return out; }, {});
     L.push('## 機器讀取部分（供 CrewZero 使用，毋須查閱）', '```json', JSON.stringify(machine, null, 2), '```');
     var head = ['kind: proofread', 'ref: ' + D.page.id, 'option: ' + (edits.length || autos.length || oc || kindChanged().length ? 'confirm-with-edits' : 'confirm'),
       'rev: ' + (D.page.revision || 0), 'hash: ' + HASH, 'batch: false', 'shownAt: ' + localIso(S.shownAt)];
@@ -1939,6 +2098,8 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     if (!D) return;
     lastFocus = document.activeElement;
     S.open = null;
+    var qs = qStats();
+    fillMerge();
     var now = new Date(), R = buildReply(now), ms = byId(), pr = proposed(), dg = digestNow();
     var pre = h('pre', { class: 'file' }, R.text);
     var note = h('input', { class: 'note-in', type: 'text', placeholder: '需要補充一句？（可留空）', 'aria-label': '備註', value: S.note });
@@ -1950,6 +2111,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
       body.append(h('div', { class: 'warn' },
         h('span', null, '未連接 CrewZero：此次確認只會下載為檔案，Zero 不會收到。' + N.ui.reopenDesk + '，再於該處打開公司概覽並確認，Zero 才會自動跟進。')));
     }
+    var mergeSummary = mergeConfirmation(); if (mergeSummary) body.append(mergeSummary);
     // 預覽只講四件事：下一步、目標、路線、AI 權限；其餘收埋
     var g5 = FLAGFIELD, g1id = byPlan('G1') || (D.glance.rows[0] && D.glance.rows[0].id), g1 = g1id && REG[g1id];
     var g1row = D.glance.rows.filter(function (r) { return r.id === g1id; })[0];
@@ -1957,20 +2119,20 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
       g5 ? h('li', null, h('b', null, N.ui.nextStep + '：'), cur(g5.id), h('span', { class: 'tr-sub' }, 'Zero 將隨即準備草稿，不會對外發送')) : null,
       g1 && (!g5 || g1id !== g5.id) ? h('li', null, h('b', null, g1.label + '：'), cur(g1id),
         g1row && g1row.due ? '（期限 ' + showVal(REG[g1row.due.id], cur(g1row.due.id)) + '）' : '') : null,
-      h('li', null, h('b', null, N.ui.routeName + '：'), S.order.map(function (mid, i) { return (i + 1) + ' ' + ms[mid].short; }).join(' → '), R.oc ? '（' + N.ui.changed + '）' : ''),
+      h('li', null, h('b', null, N.ui.routeName + '：'), S.order.map(function (mid, i) { return (i + 1) + ' ' + ms[mid].short; }).join(' → '), (function () { var kept = mergeItems().filter(function (item) { return item.kind === 'milestone' && S.merge[item.key] && S.merge[item.key].choice === 'keep'; }); return kept.length ? '；' + T('f06RouteKept', { items: kept.map(function (item) { return item.title + (mergeDone(item) ? '（' + N.ui.f06ProgressDone + '）' : ''); }).join('、') }) : ''; })(), R.oc ? '（' + N.ui.changed + '）' : ''),
       R.effects.map(function (r) {
         return h('li', null, h('b', null, r.label + '：'), cur(r.id),
           r.boxes && r.boxes.askFirst ? h('span', { class: 'tr-sub' }, '必須先詢問你：' + r.boxes.askFirst.slice(0, 3).join('、') + ' 等') : null);
       }));
-    body.append(h('div', { class: 'm-sec effect' }, h('h4', null, N.ui.nowAfter), sum));
-    var qs = qStats();
+    if (mergeSummary) body.append(h('div', { class: 'm-sec', id: 'f06-new-overview' }, h('h4', null, N.ui.r3NewOverview), h('div', { class: 'm-sec effect' }, h('h4', null, N.ui.nowAfter), sum)));
+    else body.append(h('div', { class: 'm-sec effect' }, h('h4', null, N.ui.nowAfter), sum));
     body.append(h('p', { class: 'p-judge m-rest' },
-      (R.nEdits ? '你修改了 ' + R.nEdits + ' 項；' : '') + (R.autos.length ? R.autos.length + ' 項' + N.ui.autoAdjusted + '；' : '') + (kindChanged().length ? '你改了 ' + kindChanged().length + ' 站的' + N.ui.kindReal + '／' + N.ui.kindTask + '判斷；' : '') +
+      (R.nEdits ? '你修改了 ' + R.nEdits + ' 項；' : '') + (R.autos.length ? R.autos.length + ' 項' + N.ui.autoAdjusted + '；' : '') + (kindChanged().length ? '你改了 ' + kindChanged().length + ' 個里程碑的' + N.ui.kindReal + '／' + N.ui.kindTask + '判斷；' : '') +
       (qs.left ? '未作答的 ' + qs.left + ' 條按 Zero 建議；' : '') +
       '其餘採用 Zero 建議' + (R.tentKept.length ? '。' + tentSum(R.tentKept) : '') + '。'));
     var changes = R.edits.length ? h('ul', { class: 'chg' }, R.edits.map(function (x) {
       return h('li', null, x.label + (x.auto ? '（' + N.ui.autoAdjusted + '）' : '') + '：', h('span', { class: 'was' }, clip(x.ai || N.ui.fillShort, 40)), ' → ', h('span', { class: 'now' }, x.founder));
-    })) : h('p', { class: 'p-judge' }, '未作修改，全部採用 Zero 建議。');
+    })) : h('p', { class: 'p-judge' }, mergeItems().some(function (item) { var a = S.merge[item.key]; return a && ((!S.mergeAuto[item.key] && (a.choice === 'merge' || a.choice === 'archive')) || a.choice !== item.rec || (a.choice === 'merge' && a.into !== item.recTarget)); }) ? N.ui.f06NoChanges : '未作修改，全部採用 Zero 建議。');
     body.append(h('details', { class: 'm-sec' }, h('summary', null, N.ui.reviewMore),
       h('h4', null, N.ui.changedItems), changes, h('div', { class: 'm-sec' }, note), pre));
     body.append(copyHolder);
@@ -2001,7 +2163,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
       toast('已確認，回覆檔已下載至瀏覽器的下載資料夾。');
     }
     var btnMain = h('button', { type: 'button', class: 'btn primary', id: 'do-confirm', onclick: online ? doSend : doConfirm },
-      online ? '★ ' + N.ui.submit : N.ui.downloadOffline);
+      online ? (mergeSummary ? N.ui.confirmStart : '★ ' + N.ui.submit) : N.ui.downloadOffline);
     function doSend() {
       btnMain.disabled = true; btnMain.textContent = N.ui.sending;
       fetch('/api/submit', {
@@ -2028,8 +2190,8 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
         });
     }
     var dlg = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'mt' },
-      h('div', { class: 'm-head' }, h('span', { class: 'eyebrow' }, N.ui.replyBox), h('h3', { id: 'mt' }, online ? N.ui.submit : N.ui.confirmOnly),
-        h('p', null, online
+      h('div', { class: 'm-head' }, h('span', { class: 'eyebrow' }, mergeSummary ? T('r3Version', { n: D.page.revision || 1 }) : N.ui.replyBox), h('h3', { id: 'mt' }, mergeSummary ? N.ui.r3Confirm : online ? N.ui.submit : N.ui.confirmOnly),
+        h('p', null, mergeSummary ? N.ui.r3ConfirmNote : online
           ? '按確認後即交予 Zero，Zero 將自動跟進。'
           : '')),
       body,

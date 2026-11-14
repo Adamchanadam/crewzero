@@ -117,7 +117,7 @@ export function dupPool(DIR) {
     const inputId = String(pack?.realEvent?.inputId || '');
     if (inputId && latestByInput.get(inputId)?.id !== pack.id) continue;
     const answers = loadAnswers(DIR, pack.id)?.answers || {};
-    for (const question of asArray(pack.questions)) if (question?.kind === 'money' && !answers[question.id] && plain(question.money)) pool.push({ record: question.money, where: 'waiting', source: duplicateSourceOf(question.money) });
+    for (const question of asArray(pack.questions)) if (question?.kind === 'money' && !(question.closed && !question.reopened) && !answers[question.id] && plain(question.money)) pool.push({ record: question.money, where: 'waiting', source: duplicateSourceOf(question.money) });
   }
   return pool;
 }

@@ -24,7 +24,7 @@ export const KIND_LEGACY_NAME = { customer: '客戶', partner: '供應', investo
 // 暫用顯示字（names.js 的名單鍵就緒後改由名稱表供應；畫面一律不直接用這組）
 export const TXT = {
   kind: { customer: '客戶', partner: '供應或合作方', investor: '投資者或資助方', advisor: '顧問或協助者', team: '團隊成員' },
-  added: '已加入名單：{n}（{k}）', aliased: '已記為「{n}」的另一個稱呼', skipped: '沒有加入名單：{n}'
+  added: '已加入聯絡人：{n}（{k}）', aliased: '已記為「{n}」的另一個稱呼', skipped: '沒有加入聯絡人：{n}'
 };
 const fill = (t, o) => String(t).replace(/\{(\w+)\}/g, (_, k) => o[k] ?? '');
 
@@ -43,6 +43,11 @@ export function resolveActorId(actors, id) {
     seen.add(cur); cur = a.mergedInto;
   }
   return '';
+}
+
+// 新舊工作欄位均解析合併後的對象。
+export function taskForActor(actors, task, actorId) {
+  return !!actorId && (resolveActorId(actors, task.prospectId) === actorId || (Array.isArray(task.actorIds) && task.actorIds.some(id => resolveActorId(actors, id) === actorId)));
 }
 export const teamStateOf = a => (a && a.team && TEAM_STATES.includes(a.team.state)) ? a.team.state : 'active';
 // 在名單內、仍有效的對象：未合併、未標不再接觸、成員未離開
@@ -129,7 +134,7 @@ export function checkNewActorItem(it, { actors = [], texts = [], at = '項目', 
   if (it.actorKind === 'team' && !TEAM_TYPES.includes(it.teamType)) errors.push(at + '：成員需要 teamType（' + TEAM_TYPES.join('、') + '）');
   if (it.actorKind === 'team' && !str(it.role, ROLE_MAX)) errors.push(at + '：成員需要 role');
   if (!str(it.why, 200)) errors.push(at + '：缺少理由 why（一句，最多 200 字）');
-  for (const f of ['name', 'org', 'role']) if (hasContactInfo(it[f])) errors.push(at + '：' + f + ' 不可含電郵或長串數字（名單不記聯絡方式）');
+  for (const f of ['name', 'org', 'role']) if (hasContactInfo(it[f])) errors.push(at + '：' + f + ' 不可含電郵或長串數字（聯絡人不記聯絡方式）');
   if (errors.length) return { status: 'error', errors };
   const name = it.name.trim();
   if (duplicateActor(actors, name)) return { status: 'drop', reason: 'duplicate' };
@@ -194,13 +199,59 @@ export function applyNewActor(state, { inputId, qid, item, answer, aliasOf = '',
 /* ---------- 創辦人改正（actorRename／actorKind／actorMerge／actorStatus／actorTeam／taskOwner） ----------
    回傳 { ok, error?, state }；失敗時 state 為原狀態。 */
 const fail = (state, error) => ({ ok: false, error, state });
+// 別名修改以最終對象為準，重播不重複寫歷史。
+export function removeAlias(state, { id, alias, at } = {}) {
+  const actors = ((state || {}).company || {}).actors || [];
+  const finalId = resolveActorId(actors, id), target = actors.find(a => a && a.id === finalId), key = norm(alias);
+  if (!target) return fail(state, 'notFound');
+  if (key === norm(target.name)) return fail(state, 'isName');
+  if (key && actors.some(a => a && a.id !== finalId && resolveActorId(actors, a.id) === finalId && norm(a.name) === key)) return fail(state, 'fromMerge');
+  const aliases = Array.isArray(target.aliases) ? target.aliases : [];
+  if (!key || !aliases.some(a => norm(a) === key)) {
+    const last = [...(target.history || [])].reverse().find(h => h.field === 'aliases' && (h.from || []).some?.(a => norm(a) === key) && !(h.to || []).some?.(a => norm(a) === key));
+    return key && last?.how === 'removeAlias' ? { ok: true, state } : fail(state, 'notAlias');
+  }
+  const s = clone(state), a = s.company.actors.find(x => x.id === finalId), next = aliases.filter(x => norm(x) !== key);
+  a.aliases = next;
+  a.history = [...(a.history || []), { at, by: 'founder', how: 'removeAlias', field: 'aliases', from: aliases, to: next }];
+  return { ok: true, state: s };
+}
+export function restoreAlias(state, { id, alias, at } = {}) {
+  const actors = ((state || {}).company || {}).actors || [];
+  const finalId = resolveActorId(actors, id), target = actors.find(a => a && a.id === finalId), key = norm(alias);
+  if (!target) return fail(state, 'notFound');
+  if (!key) return fail(state, 'notAlias');
+  if (actors.some(a => a && resolveActorId(actors, a.id) !== finalId && nameKeys(a).includes(key))) return fail(state, 'taken');
+  const aliases = Array.isArray(target.aliases) ? target.aliases : [];
+  if (nameKeys(target).includes(key)) return { ok: true, state };
+  const s = clone(state), a = s.company.actors.find(x => x.id === finalId), next = [...aliases, alias];
+  a.aliases = next;
+  a.history = [...(a.history || []), { at, by: 'founder', how: 'restoreAlias', field: 'aliases', from: aliases, to: next }];
+  return { ok: true, state: s };
+}
 export function applyActorOp(state, op, v = {}) {
   const s = clone(state || {}); s.company = s.company || {}; const actors = Array.isArray(s.company.actors) ? s.company.actors : (s.company.actors = []);
   const get = id => actors.find(a => a && a.id === id);
+  const finish = next => {
+    if (v.opId) {
+      const at = String(v.at || ''), day = at.slice(0, 10), basisDate = isDay(day) ? day : '';
+      for (const [rows, oldRows] of [[next.company?.actors || [], state?.company?.actors || []], [next.tasks || [], state?.tasks || []]]) {
+        for (const row of rows) {
+          const old = oldRows.find(x => x.id === row.id) || {};
+          if ((old.history || []).some(h => h.source?.kind === 'op' && h.source.id === v.opId)) continue;
+          const keys = [...new Set([...Object.keys(old), ...Object.keys(row)])].filter(k => !['id', 'history', 'name'].includes(k));
+          if ('name' in old || 'name' in row) keys.push('name');
+          const entries = keys.filter(field => JSON.stringify(old[field]) !== JSON.stringify(row[field])).map(field => ({ at, by: 'founder', how: 'update', field, from: old[field] === undefined ? null : old[field], to: row[field] === undefined ? null : row[field], basisDate, basisAssumed: !basisDate, source: { kind: 'op', id: v.opId } }));
+          if (entries.length) row.history = [...(row.history || []), ...entries];
+        }
+      }
+    }
+    return { ok: true, state: next };
+  };
   if (op === 'actorAdd') {
     const id = String(v.id || v.target || '');
     if (!id) return fail(state, 'invalid');
-    if (get(id)) return { ok: true, state: s }; // 同一操作重播時不會再建立一位對象。
+    if (get(id)) return finish(s); // 同一操作重播時不會再建立一位對象。
     const name = String(v.name == null ? '' : v.name).trim(), kind = v.kind;
     if (!name || name.length > NAME_MAX || !KINDS.includes(kind)) return fail(state, 'invalid');
     if (hasContactInfo(name)) return fail(state, 'contactInfo');
@@ -210,7 +261,7 @@ export function applyActorOp(state, op, v = {}) {
       ...(isDay(addedAt) ? { addedAt } : {}), ...(at ? { confirmedAt: at } : {}), fromMilestoneIds: [],
       ...(kind === 'team' ? { team: { type: 'parttime', state: 'active', owns: [] } } : {}) };
     actors.push(actor);
-    return { ok: true, state: s };
+    return finish(s);
   }
   if (op === 'taskOwner') {
     const t = (s.tasks || []).find(x => x && x.id === v.id); if (!t) return fail(state, 'notFound');
@@ -220,7 +271,7 @@ export function applyActorOp(state, op, v = {}) {
       if (!a || kindOf(a) !== 'team' || teamStateOf(a) !== 'active' || a.status === 'inactive') return fail(state, 'invalidOwner');
       t.owner = finalId;
     } else t.owner = 'founder';
-    return { ok: true, state: s };
+    return finish(s);
   }
   const a = get(v.id || v.from);
   if (!a) return fail(state, 'notFound');
@@ -229,14 +280,14 @@ export function applyActorOp(state, op, v = {}) {
     if (!name || name.length > NAME_MAX) return fail(state, 'invalid');
     if (hasContactInfo(name)) return fail(state, 'contactInfo');
     if (isMerged(a)) return fail(state, 'merged');
-    if (norm(name) === norm(a.name)) return { ok: true, state: s };
+    if (norm(name) === norm(a.name)) return finish(s);
     // 已併入保留者本身的對象（合併時名字進了保留者的別名）不算重名：合併後可把保留者改成被合併者的舊名
     const dup = actors.find(x => x.id !== a.id && resolveActorId(actors, x.id) !== a.id && nameKeys(x).includes(norm(name)));
     if (dup) return fail(state, 'duplicateName');
     if (!(a.aliases || []).some(x => norm(x) === norm(a.name))) a.aliases = [...(a.aliases || []), a.name];
     a.aliases = (a.aliases || []).filter(x => norm(x) !== norm(name));   // 改回舊名：不留自己
     a.name = name; a.label = name;
-    return { ok: true, state: s };
+    return finish(s);
   }
   if (op === 'actorKind') {
     if (!KINDS.includes(v.kind)) return fail(state, 'invalid');
@@ -259,18 +310,18 @@ export function applyActorOp(state, op, v = {}) {
         actor.team = { ...rest, type, state: TEAM_STATES.includes(rest.state) ? rest.state : 'active', owns: Array.isArray(rest.owns) ? rest.owns : [] };
       }
       actor.kind = 'team';
-      return { ok: true, state: withRole };
+      return finish(withRole);
     }
     else if (a.team) a.team = { ...a.team, dormant: true };
     a.kind = v.kind;
-    return { ok: true, state: s };
+    return finish(s);
   }
   if (op === 'actorStatus') {
     if (!STATUSES.includes(v.status)) return fail(state, 'invalid');
     if (isMerged(a)) return fail(state, 'merged');
     if (kindOf(a) === 'team') return fail(state, 'useTeam');
     a.status = v.status;
-    return { ok: true, state: s };
+    return finish(s);
   }
   if (op === 'actorTeam') {
     if (kindOf(a) !== 'team' || isMerged(a)) return fail(state, 'notTeam');
@@ -278,11 +329,13 @@ export function applyActorOp(state, op, v = {}) {
     if ('type' in tm) { if (!TEAM_TYPES.includes(tm.type)) return fail(state, 'invalid'); next.type = tm.type; }
     if ('state' in tm) { if (!TEAM_STATES.includes(tm.state)) return fail(state, 'invalid'); next.state = tm.state; }
     if ('owns' in tm) {
-      // 只准帳本已有的站點編號或工作編號（呼叫者沒有帶站點及工作清單時無從核對，照舊只核對格式；伺服器入隊列前一定帶齊）
-      const known = Array.isArray(s.milestones) || Array.isArray(s.tasks) ? new Set([...(s.milestones || []), ...(s.tasks || [])].map(x => x && x.id)) : null;
-      if (!Array.isArray(tm.owns) || tm.owns.length > 40 || tm.owns.some(x => typeof x !== 'string' || !x || x.length > 60 || (known && !known.has(x)))) return fail(state, 'invalid'); next.owns = [...new Set(tm.owns)]; }
+      // 原有編號可保留；新加入的編號須為帳本內可用項目。
+      const milestones = Array.isArray(s.milestones) ? s.milestones : [], tasks = Array.isArray(s.tasks) ? s.tasks : [];
+      const known = new Set([...milestones, ...tasks].map(x => x && x.id));
+      const old = new Set(Array.isArray(next.owns) ? next.owns : []);
+      if (!Array.isArray(tm.owns) || tm.owns.length > 40 || tm.owns.some(x => typeof x !== 'string' || !x || x.length > 60 || (!old.has(x) && (!known.has(x) || [...milestones, ...tasks].some(m => m && m.id === x && (m.archivedAt || m.pendingReview)))))) return fail(state, 'invalid'); next.owns = [...new Set(tm.owns)]; }
     a.team = next;
-    return { ok: true, state: s };
+    return finish(s);
   }
   if (op === 'actorMerge') {
     const into = get(resolveActorId(actors, v.into)), from = a;
@@ -294,7 +347,7 @@ export function applyActorOp(state, op, v = {}) {
     into.aliases = [...(into.aliases || []), ...adds];
     if (kindOf(into) === 'team' && from.team && from.team.owns) into.team = { ...(into.team || { type: 'parttime', state: 'active' }), owns: [...new Set([...((into.team && into.team.owns) || []), ...from.team.owns])] };
     from.mergedInto = into.id;
-    return { ok: true, state: s };
+    return finish(s);
   }
   return fail(state, 'unknownOp');
 }
@@ -347,7 +400,7 @@ export function peopleView(state, { today = '' } = {}) {
   for (const a of actors) if (isMerged(a)) { const f = resolveActorId(actors, a.id); const c = contact.get(a.id); if (f && c) bump(f, c); const d = docs.get(a.id); if (f && d) docs.set(f, [...(docs.get(f) || []), ...d]); }
   const open = t => t && !['done', 'cancelled'].includes(t.status);
   const list = actors.filter(a => !isMerged(a)).map(a => {
-    const c = contact.get(a.id) || null, base = c ? c.date : (a.addedAt || ''), mine = tasks.filter(t => open(t) && (resolveActorId(actors, t.prospectId) === a.id)).filter(t => ownerKind(t.owner) !== 'ai').sort((x, y) => (x.dueAt ? 0 : 1) - (y.dueAt ? 0 : 1) || String(x.dueAt || '').localeCompare(String(y.dueAt || '')));
+    const c = contact.get(a.id) || null, base = c ? c.date : (a.addedAt || ''), mine = tasks.filter(t => open(t) && taskForActor(actors, t, a.id)).filter(t => ownerKind(t.owner) !== 'ai').sort((x, y) => (x.dueAt ? 0 : 1) - (y.dueAt ? 0 : 1) || String(x.dueAt || '').localeCompare(String(y.dueAt || '')));
     const dd = docs.get(a.id) || [];
     return { id: a.id, name: a.name, label: a.label || a.name, kind: kindOf(a), org: a.org || '', role: a.role || '', status: a.status === 'inactive' ? 'inactive' : 'active', aliases: [...(a.aliases || [])], addedFrom: a.addedFrom || '', addedAt: a.addedAt || '',
       ...(a.team && kindOf(a) === 'team' ? { team: { type: a.team.type, state: teamStateOf(a), owns: [...(a.team.owns || [])] } } : {}),
@@ -419,7 +472,7 @@ const SYNC_RANK = { team: 0, advisor: 1, investor: 2, partner: 3, customer: 4 };
 export const orderSyncItems = items => (items || []).map((x, i) => ({ x, i })).sort((a, b) => ((a.x.kind === 'actorKind' ? 9 : SYNC_RANK[a.x.actorKind] ?? 8) - (b.x.kind === 'actorKind' ? 9 : SYNC_RANK[b.x.actorKind] ?? 8)) || a.i - b.i).map(o => o.x);
 /* 核對 Zero 交回的 out/people.json：{ summary?, items[] }，項目是 newActor（沿 checkNewActorItem）或 actorKind { name, actorKind, role?, why }。
    texts：已確認概覽原文（欄值、項目 label／value、里程碑決策者）。回傳 { ok, errors, items, dropped[] }；errors 非空時由呼叫者退回修正一次（lenient 時只丟棄不合格項）。 */
-// reasked 只保留改類別題的第二次自訂答案；新對象的名稱不會永久封鎖。
+// 舊資料的重問次數仍作保險；同步時會清除舊版永久封鎖。
 export function checkPeopleSync(raw, { actors = [], texts = [], declined = {}, founderNames = [], lenient = false, reasked = {} } = {}) {
   const errors = [], items = [], dropped = [], seen = new Set(), str = (v, n) => typeof v === 'string' && v.trim() && v.trim().length <= n;
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.items)) return { ok: false, errors: ['out/people.json 必須有 items 清單（沒有建議就寫空清單）'], items, dropped };
@@ -438,7 +491,7 @@ export function checkPeopleSync(raw, { actors = [], texts = [], declined = {}, f
       return items.push(r.item);
     }
     if (it.kind === 'actorKind') {
-      if (!str(it.name, NAME_MAX)) return bad(at, '改類別的 name 必須是名單內的名稱', '');
+      if (!str(it.name, NAME_MAX)) return bad(at, '改類別的 name 必須是聯絡人中的名稱', '');
       if (!KINDS.includes(it.actorKind)) return bad(at, 'actorKind 必須是 ' + KINDS.join('、') + ' 之一', it.name);
       if (!str(it.why, 200)) return bad(at, '缺少理由 why（一句，最多 200 字）', it.name);
       const a = (actors || []).find(x => x && !x.mergedInto && nameKeys(x).includes(norm(it.name)));
@@ -462,6 +515,52 @@ export function applyKindFix(state, { id, kind, role = '', teamType = '', basisD
   const keepRole = current && String(current.role || '').trim();
   const r = applyActorOp(state, 'actorKind', { id, kind, role: keepRole ? '' : role, teamType, basisDate, basisFrom });
   return r.ok ? r.state : state;
+}
+
+// 名單題共用的純作答：事件及時間線由呼叫者處理。
+export function applyPeopleAnswer(state, { question, answer, inputId, qid, today, now, addedFrom, t } = {}) {
+  const options = Array.isArray(question?.options) ? question.options : [];
+  const add = options.find(o => o?.apply?.op === 'addActor');
+  const fix = options.find(o => o?.apply?.op === 'fixKind');
+  if (!add && !fix) return { state, change: { kind: 'invalid', reason: 'unsupportedQuestion' } };
+  const option = options.find(o => o?.text === answer?.value);
+  if (!option) return { state, change: { kind: 'custom', text: answer?.value } };
+  const ap = option.apply || {};
+  const supplied = value => typeof value === 'string' && value.trim() ? value.trim() : '';
+  const teamFields = (roleFallback, typeFallback) => {
+    const role = supplied(answer?.role) || supplied(roleFallback);
+    const teamType = supplied(answer?.teamType) || supplied(typeFallback);
+    return role && role.length <= ROLE_MAX && !hasContactInfo(role) && TEAM_TYPES.includes(teamType) ? { role, teamType } : null;
+  };
+  if (add && ap.op === 'keep') return { state, change: { kind: 'skipped' } };
+  if (fix && (ap.op === 'keepKind' || ap.op === 'keep')) return { state, change: { kind: 'kept', actorId: ap.id || fix.apply.id } };
+  if (add && ap.op === 'addActor' && ['add', 'alias'].includes(ap.mode) && ap.item) {
+    let item = { ...ap.item, kind: 'newActor' };
+    if (ap.mode === 'add' && item.actorKind === 'team') {
+      const fields = teamFields(item.role, item.teamType);
+      if (!fields) return { state, change: { kind: 'invalid', reason: 'invalidTeam' } };
+      item = { ...item, ...fields };
+    }
+    const next = applyNewActor(state, { inputId, qid, item, answer: ap.mode, aliasOf: ap.aliasOf, today, now, addedFrom, t });
+    if (next === state) return { state, change: { kind: 'unchanged' } };
+    const actorId = ap.mode === 'alias' ? resolveActorId(((state || {}).company || {}).actors || [], ap.aliasOf) : nextActorId(inputId, qid);
+    return { state: next, change: ap.mode === 'alias' ? { kind: 'aliased', actorId } : { kind: 'added', actorId, actorKind: item.actorKind } };
+  }
+  if (fix && ap.op === 'fixKind' && KINDS.includes(ap.kind)) {
+    let fields = {};
+    if (ap.kind === 'team') {
+      const actor = (((state || {}).company || {}).actors || []).find(a => a && a.id === ap.id && !a.mergedInto);
+      fields = teamFields(ap.role, supplied(actor?.team?.type) || 'parttime');
+      if (!fields) return { state, change: { kind: 'invalid', reason: 'invalidTeam' } };
+    }
+    const actor = (((state || {}).company || {}).actors || []).find(a => a && a.id === ap.id && !a.mergedInto);
+    if (!actor || kindOf(actor) === ap.kind) return { state, change: { kind: 'unchanged' } };
+    // 創辦人本題填寫的角色優先；保留 applyKindFix 既有的角色歷史機制。
+    const withRole = ap.kind === 'team' ? setActorRole(state, ap.id, fields.role, { basisDate: today }) : state;
+    const next = applyKindFix(withRole, { ...ap, ...fields, basisDate: today });
+    return next === state ? { state, change: { kind: 'unchanged' } } : { state: next, change: { kind: 'kindFixed', actorId: ap.id, actorKind: ap.kind } };
+  }
+  return { state, change: { kind: 'invalid', reason: 'unsupportedOption' } };
 }
 
 /* ---------- 真實事件確認項目：每件事最多一個新對象及新名稱；三項上限內先排序再截（假設 ＞ 站點 ＞ 新對象 ＞ 跟進日期 ＞ 下一個對外動作 ＞ 新名稱） ---------- */

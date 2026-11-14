@@ -30,10 +30,10 @@ export function buildBrief(p = {}) {
   const st = p.station || {}, task = p.task || {}, role = p.role || {}, prog = p.progress || {}, perm = p.permissions || {}, dl = p.deliver || {};
   const roleName = line(role.title) || 'Zero 統籌';
   const out = [`# 工作說明：${quoted(task.title) || '今次的工作'}`, '', `負責崗位：${roleName}`, ''];
-  out.push(heading(0), '', `這次為站「${line(st.short)}」服務；要令「${quoted(st.event)}」發生。`, `完成條件（原文）：${quoted(st.doneWhen) || '（公司紀錄未填）'}`, `這件工作：${quoted(task.title)}${task.next ? '——' + quoted(task.next) : ''}`, '');
-  out.push(heading(1), '', '只做上述這一項工作。', '不做：', bullets(p.exclude, '- 其他崗位負責的站的工作\n- 恆常任務（名單整理、商機掃描、生意體檢）\n- 已完成並交付的產出'), '');
+  out.push(heading(0), '', `這次為里程碑「${line(st.short)}」服務；要令「${quoted(st.event)}」發生。`, `完成條件（原文）：${quoted(st.doneWhen) || '（公司紀錄未填）'}`, `這件工作：${quoted(task.title)}${task.next ? '——' + quoted(task.next) : ''}`, '');
+  out.push(heading(1), '', '只做上述這一項工作。', '不做：', bullets(p.exclude, '- 其他崗位負責的里程碑的工作\n- 恆常任務（聯絡人整理、商機掃描、生意體檢）\n- 已完成並交付的產出'), '');
   out.push(heading(2), '', '隔離資料夾內的檔（只可讀這些）：', bullets((p.files || []).map(f => `\`${line(f.name)}\`：${line(f.about)}`), '（只有本說明）'), '', (p.web && p.web.allowed) ? `可以上網：只可讀取，${line(p.web.note) || '每條引用附出處網址，先開頁讀全文'}。` : '不可上網；只對照資料夾內的資料。', '');
-  out.push(heading(3), '', p.kind === 'proofread' ? `這是第 ${prog.round || 1} 次校對。` : '之前為這一站做過：', ...(p.kind === 'proofread' ? [] : [quotedBullets(prog.before)]), '', '創辦人答過：', quotedBullets(prog.answered), '', '仍未知、不要再問：', quotedBullets(prog.unknown), '');
+  out.push(heading(3), '', p.kind === 'proofread' ? `這是第 ${prog.round || 1} 次校對。` : '之前為這個里程碑做過：', ...(p.kind === 'proofread' ? [] : [quotedBullets(prog.before)]), '', '創辦人答過：', quotedBullets(prog.answered), '', '仍未知、不要再問：', quotedBullets(prog.unknown), '');
   if (prog.todayDone && prog.todayDone.length) out.push('今日已做的件（不要重做）：', quotedBullets(prog.todayDone), '');
   if (prog.rewriteIssues && prog.rewriteIssues.length) out.push('上次校對發回的問題（逐條改正）：', quotedBullets(prog.rewriteIssues), '');
   out.push(heading(4), '', '自己做：', bullets(perm.self), '', '做完再通知創辦人：', bullets([...(perm.tellAfter || []), ...((role.bounds && role.bounds.tellAfter) || [])]), '', '必須先問創辦人：', bullets([...(perm.askFirst || []), ...((role.bounds && role.bounds.askFirst) || [])]), '');
@@ -46,7 +46,7 @@ export function buildBrief(p = {}) {
 
 /* ---------- 校對說明（第 2.4 節 (2)）：由同一組裝器做，固定內容 ---------- */
 export function buildProofreadBrief({ artifactTitle, roleTitle, station, doneWhen, files = [], round = 1, lastIssues = [], glossary = [] } = {}) {
-  return buildBrief({ kind: 'proofread', task: { title: `校對「${line(artifactTitle)}」`, next: `由「${line(roleTitle)}」為站「${line(station)}」交出` }, station: { short: station, event: `校對「${line(artifactTitle)}」`, doneWhen },
+  return buildBrief({ kind: 'proofread', task: { title: `校對「${line(artifactTitle)}」`, next: `由「${line(roleTitle)}」為里程碑「${line(station)}」交出` }, station: { short: station, event: `校對「${line(artifactTitle)}」`, doneWhen },
     exclude: ['只校對、不改寫', '不評論策略或方向', '不處理其他產出'], files, web: { allowed: false },
     progress: { round, rewriteIssues: round > 1 ? lastIssues : [], answered: [], unknown: [] },
     permissions: { self: ['只可寫校對結果檔 out/proofread.json'], tellAfter: [], askFirst: [] },

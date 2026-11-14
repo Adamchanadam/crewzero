@@ -106,7 +106,7 @@ export function overviewLines(page, confirmed, canvas = null) {
       const terms = ['event', 'actor', 'witness', 'owner'].map(key => confirmedValue(station && station[key])).filter(Boolean);
       return short + (terms.length ? '：' + terms.join('；') : '');
     }).filter(Boolean);
-    if (stations.length) lines.push('業務路徑各站', ...stations);
+    if (stations.length) lines.push('業務路徑各里程碑', ...stations);
 
     const cap = 6000, tail = '（其餘從略）', kept = [];
     let total = 0;

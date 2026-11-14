@@ -26,14 +26,14 @@ export function cleanFileName(name, max = FILE_NAME_MAX) {
   return Array.from(safe).slice(0, limit - suffixChars.length).join('') + suffix;
 }
 
-// 同一件交出只看類型、文字、日期及每份附件的內容；名稱或路徑改變不會繞過防重。
+// 類型改變不代表另一件交出；日期不同可能是兩件真事，故保留日期及附件內容作判斷。
 export function tellDuplicateKey({ type, text, date, files } = {}) {
   const attachmentHashes = (Array.isArray(files) ? files : []).map(file => {
     const bytes = Buffer.isBuffer(file?.bytes) ? file.bytes : Buffer.from(file?.bytes || '');
     return crypto.createHash('sha256').update(bytes).digest('hex');
   }).sort();
   return crypto.createHash('sha256').update(JSON.stringify({
-    type: String(type || ''), text: String(text || ''), date: String(date || ''), files: attachmentHashes
+    text: String(text || ''), date: String(date || ''), files: attachmentHashes
   }), 'utf8').digest('hex');
 }
 

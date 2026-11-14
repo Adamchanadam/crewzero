@@ -47,6 +47,10 @@ const proposalOf = (itemOrQuestion, state = {}) => {
   if (row.kind === 'newActor') return { kind: 'newActor', name: text(row.name), org: text(row.org) };
   if (row.kind === 'milestone') return row.id ? { kind: 'milestone', id: String(row.id), value: row.done === false ? false : true } : null;
 
+  if (row.overdueFollowUp) {
+    const apply = mutation(row.overdueFollowUp.original) || {};
+    return { kind: 'followUp', taskId: text(apply.revisionOfTaskId || apply.sameAsTask), date: text(row.overdueFollowUp.date), action: text(row.overdueFollowUp.action) };
+  }
   const apply = mutation(row);
   if (apply) {
     if (apply.op === 'setAssumptionGrade') return apply.id ? { kind: 'assumption', id: String(apply.id), value: text(apply.grade) } : null;
@@ -201,7 +205,7 @@ export function mergeProposal(newItem, openList = [], state = {}, { eventDate = 
   if (newerOldExists || blockedByAssumedDate || compared.some(({ result }) => result.result === 'unknown' && result.why === 'basisAssumed')) {
     const against = compared.find(({ result }) => result.result === 'olderDiffers') || compared[0] || {};
     return { action: 'older', note: {
-      fact: factKey(newItem, state), inputId: sourceOf(newItem), basisDate, dateAssumed: assumed,
+      fact: factKey(newItem, state), inputId: sourceOf(newItem), basisDate, dateAssumed: assumed, newer: newerOldExists && !blockedByAssumedDate,
       reason: blockedByAssumedDate ? '假定日期不可取代有實際日期的未答題' : '已有較新的未答題',
       against: against.open ? { packId: against.open.packId, qId: against.open.qId } : null
     } };
@@ -224,7 +228,8 @@ export function closeQuestion(pack, qId, { status, reason, reasonKey, by, at } =
   if (index < 0 || pack.questions[index].closed) return pack;
   const closed = { status, reason: text(reason), ...(reasonKey ? { reasonKey: text(reasonKey) } : {}), ...(by !== undefined ? { by } : {}), ...(at !== undefined ? { at } : {}) };
   const questions = pack.questions.slice();
-  questions[index] = { ...questions[index], closed };
+  const { reopened, ...question } = questions[index];
+  questions[index] = { ...question, closed };
   return { ...pack, questions };
 }
 

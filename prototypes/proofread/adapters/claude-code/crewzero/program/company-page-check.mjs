@@ -178,6 +178,7 @@ export function checkCompanyPage(page, options = {}) {
   if (!page.company || !page.company.name) errors.push('缺少公司名稱');
   if (!page.glance || !Array.isArray(page.glance.rows)) errors.push('缺少公司現況');
   if (!page.path || !Array.isArray(page.path.milestones) || !page.path.milestones.length) errors.push('缺少里程碑');
+  if (Array.isArray(page.path?.milestones) && new Set(page.path.milestones.map(m => m.id)).size !== page.path.milestones.length) errors.push('里程碑編號重複');
   // 清單區段（rules、missing、reading、assumptions）AI 有時寫成 { title, items, boxes }：改成清單，boxes 放第一項（畫面按清單畫）
   const dt = page.detail;
   if (dt && typeof dt === 'object') for (const k of ['rules', 'missing', 'reading', 'assumptions']) {
@@ -206,12 +207,12 @@ export function checkCompanyPage(page, options = {}) {
   // 不收聯絡方式。item.kind 是可改項目的欄位類型，不可借用作類別。
   for (const it of listOf(page.detail && page.detail.actors && page.detail.actors.items)) {
     if (!it || typeof it !== 'object') continue;
-    if (hasContactInfo(it.label)) errors.push('決策者名單不可包含電郵或電話號碼');
-    if (it.actorKind != null && !ACTOR_KINDS.includes(it.actorKind)) { delete it.actorKind; warnings.push('決策者名單有一項類別不正確，已移除'); }
+    if (hasContactInfo(it.label)) errors.push('決策者資料不可包含電郵或電話號碼');
+    if (it.actorKind != null && !ACTOR_KINDS.includes(it.actorKind)) { delete it.actorKind; warnings.push('決策者資料有一項類別不正確，已移除'); }
     for (const f of ['org', 'role']) {
       if (it[f] == null) continue;
       const v = String(it[f]).trim();
-      if (!v || v.length > 40 || hasContactInfo(v)) { delete it[f]; warnings.push('決策者名單有一項的' + (f === 'org' ? '機構' : '角色') + '不合規格，已移除'); } else it[f] = v;
+      if (!v || v.length > 40 || hasContactInfo(v)) { delete it[f]; warnings.push('決策者資料有一項的' + (f === 'org' ? '機構' : '角色') + '不合規格，已移除'); } else it[f] = v;
     }
     if (it.actorKind === 'team') {
       const tm = it.team && typeof it.team === 'object' ? it.team : {};

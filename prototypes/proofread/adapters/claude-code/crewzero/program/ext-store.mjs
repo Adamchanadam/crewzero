@@ -228,7 +228,7 @@ export function templateDraft(ROOT, DIR, template, { now = '' } = {}) {
   }
   return { ok: false, error: 'busy' };
 }
-export function rowWrite(ROOT, DIR, { folder, table: tableId, op, id = '', rev, v = {} } = {}, { now = '' } = {}) {
+export function rowWrite(ROOT, DIR, { folder, table: tableId, op, id = '', rev, v = {} } = {}, { now = '', actors } = {}) {
   const ext = readDecl(ROOT, DIR, folder); if (!ext.ok) return { ok: false, error: ext.error };
   const table = (ext.decl.tables || []).find(item => item.id === tableId); if (!table) return { ok: false, error: 'notFound' };
   const file = dataFile(ROOT, DIR, folder, tableId); if (!file) return { ok: false, error: 'notFound' };
@@ -241,13 +241,20 @@ export function rowWrite(ROOT, DIR, { folder, table: tableId, op, id = '', rev, 
         const rows = clone(source.rows), at = iso(now); let row;
         if (op === 'add') {
           if (rows.length >= 2000) return { ok: false, error: 'limit' };
-          const checked = validateRow(table, v, { requireAll: true }); if (!checked.ok) return { ok: false, error: 'invalid', reason: checked.errors.join('；') };
+          const checked = validateRow(table, v, { requireAll: true, actors }); if (!checked.ok) return { ok: false, error: 'invalid', reason: checked.errors.join('；') };
           let rowId = newRowId(); for (let i = 0; rows.some(item => item?.id === rowId) && i < 50; i++) rowId = newRowId(new Date(Date.now() + i + 1));
           row = { id: rowId, rev: 1, v: checked.v, createdAt: at, updatedAt: at, archived: false, handedAt: '' }; rows.push(row);
         } else {
           const index = rows.findIndex(item => item?.id === id); if (index < 0) return { ok: false, error: 'notFound' };
           row = rows[index]; if (!Number.isInteger(rev) || rev !== row.rev) return { ok: false, error: 'stale', row };
-          if (op === 'update') { const checked = validateRow(table, { ...row.v, ...(plain(v) ? v : {}) }); if (!checked.ok) return { ok: false, error: 'invalid', reason: checked.errors.join('；') }; row.v = checked.v; }
+          if (op === 'update') {
+            if (!plain(v)) return { ok: false, error: 'invalid', reason: '資料列值必須是物件' };
+            const checked = validateRow(table, { ...row.v, ...v });
+            if (!checked.ok) return { ok: false, error: 'invalid', reason: checked.errors.join('；') };
+            const changed = validateRow(table, v, { actors });
+            if (!changed.ok) return { ok: false, error: 'invalid', reason: changed.errors.join('；') };
+            row.v = checked.v;
+          }
           else if (op === 'archive') row.archived = true;
           else if (op === 'restore') row.archived = false;
           else return { ok: false, error: 'invalid' };
