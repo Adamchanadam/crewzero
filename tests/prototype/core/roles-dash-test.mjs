@@ -20,7 +20,7 @@ const EXTRA_KEYS = {
   tm_supportsNoRole: '支援{n}', tm_pausedWhy: '暫停原因：{r}', tm_pausedWaitDefault: '你的決定', tm_activated: '{d}啟用：啟用任務「{t}」已由你接受。', tm_pause: '暫停這個崗位', tm_resume: '恢復這個崗位', tm_paused: '已暫停這個崗位', tm_resumed: '已恢復這個崗位',
   tm_actDone: '啟用任務已完成：', tm_actAccept: '★ 驗收啟用任務', tm_actDoing: '啟用任務「{t}」{c}；完成後會請你驗收，驗收後才開始工作。', tm_actNone: '尚未有啟用任務；Zero 擬定後會請你驗收。', tm_leadToday: '今日：校對 {n} 次',
   tm_history: '已併入或已取消的崗位（{n}）', tm_mergedInto: '已併入「{t}」', tm_empty: '尚未有崗位：Zero 會按里程碑提出建議，你驗收啟用任務後才開始工作。',
-  tm_changeHint: '想加、拆或合併崗位：在首頁「告訴 Zero 一件事」選「想改計劃」，或在「和 Zero 討論」提出；Zero 會擬好給你確認。', tm_syncBtn: '請 Zero 重新擬崗位', tm_syncRequested: '已請 Zero 重新擬崗位，下次開工會先做。', tm_syncAsked: '有 {n} 題崗位待你確認', tm_syncGo: '前往作答', tm_syncFailed: '上一次擬崗位未成功：{r}',
+  tm_changeHint: '想加、拆或合併崗位：在頁頂「交給 Zero」選「想改計劃」，或在「和 Zero 討論」提出；Zero 會擬好給你確認。', tm_syncBtn: '請 Zero 重新擬崗位', tm_syncRequested: '已請 Zero 重新擬崗位，下次開工會先做。', tm_syncAsked: '有 {n} 題崗位待你確認', tm_syncGo: '前往作答', tm_syncFailed: '上一次擬崗位未成功：{r}',
   pace_title: '每日做多少件', pace_fuseOf: '每日上限 {n} 次', pace_sprintTo: '衝刺到', pace_sprintToHelp: '最長兩星期；到期後自動回到標準。', pace_note: '每件工作都經程式核對；會對外的產出先由 Zero 統籌校對。遇到要你決定的題目，只停受它影響的工作，其餘照做。', pace_saved: '已儲存，Zero 下次開工前生效。',
   pace_usageTitle: '今日用量', pace_timeLabel: '今日用時', pace_minutes: '{n} 分鐘', pace_costLabel: '費用', pace_cost: '約 US${n}（只限 Claude Code 回報；Codex 及 Antigravity 用訂閱額度，不回報金額）', pace_fuseLabel: '每日上限', pace_fuseAll: '標準 {a} 次、加速 {b} 次、衝刺 {c} 次，作為防止失控的保險絲；用盡後餘下工作明日繼續',
   zero_pause: '暫停 Zero', zero_resume: '恢復 Zero', zero_pauseHelp: '暫停後，Zero 做完手上這一件就停手，不再開始新的工作。', zero_pausedNote: 'Zero 已暫停，恢復後才會繼續開工。', zero_paused: '已暫停 Zero', zero_resumed: '已恢復 Zero',

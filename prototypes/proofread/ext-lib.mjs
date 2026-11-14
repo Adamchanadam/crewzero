@@ -1,5 +1,6 @@
 // 延伸功能宣告、資料行、摘要及草稿的純函數；除位置函數外不讀寫檔案。
 import { isRealInstance } from './minutes-lib.mjs';
+import { isActorId } from './item-ops.mjs';
 
 export const EXTENSIONS_FOLDER = '延伸功能';
 export const TYPES = Object.freeze(['text', 'number', 'money', 'date', 'bool', 'choice', 'stage', 'actor']);
@@ -209,7 +210,7 @@ export function stageCardCounts(decl, rowsByTable = {}) {
   return counts;
 }
 
-function validValue(field, value) {
+function validValue(field, value, actors) {
   if (field.type === 'text') return typeof value === 'string' && chars(value) <= 2000;
   if (field.type === 'number') return typeof value === 'number' && Number.isFinite(value);
   if (field.type === 'money') return plain(value) && Number.isSafeInteger(value.amountCents) && /^[A-Z]{3}$/.test(String(value.currency || ''));
@@ -217,15 +218,16 @@ function validValue(field, value) {
   if (field.type === 'bool') return typeof value === 'boolean';
   if (field.type === 'choice') return arrays(field.options).some(option => option.id === value);
   if (field.type === 'stage') return arrays(field.stages).some(stage => stage.id === value);
-  if (field.type === 'actor') return plain(value) && /^pc-.+/.test(String(value.id || '')) && typeof value.name === 'string' && chars(value.name) <= 80;
+  if (field.type === 'actor') return plain(value) && typeof value.id === 'string' && !!value.id.trim() && chars(value.id) <= 120 &&
+    typeof value.name === 'string' && chars(value.name) <= 80 && (!Array.isArray(actors) || isActorId(value.id, actors));
   return false;
 }
 
 // 核對一行資料的欄位代號、種類及新增時的必填欄。
-export function validateRow(table, v, { requireAll = false } = {}) {
+export function validateRow(table, v, { requireAll = false, actors } = {}) {
   const errors = [];
   if (!plain(v)) return { ok: false, errors: ['資料列值必須是物件'], v };
-  for (const [id, value] of Object.entries(v)) { const field = fieldOf(table, id); if (!field) errors.push(`欄位「${id}」不存在`); else if (!validValue(field, value)) errors.push(`欄位「${field.label || id}」的值不符合 ${field.type} 種類`); }
+  for (const [id, value] of Object.entries(v)) { const field = fieldOf(table, id); if (!field) errors.push(`欄位「${id}」不存在`); else if (!validValue(field, value, actors)) errors.push(`欄位「${field.label || id}」的值不符合 ${field.type} 種類`); }
   if (requireAll) for (const field of tableFields(table)) if (field.required && (!own(v, field.id) || v[field.id] === '' || v[field.id] === null || v[field.id] === undefined)) errors.push(`必填欄位「${field.label || field.id}」不可留空`);
   return { ok: errors.length === 0, errors, v };
 }

@@ -19,22 +19,23 @@ const web = (h?.id === 'codex' && webAccess(h) === 'search+read') || readsWeb(h)
 const neutral = !!h?.certify?.neutral;
 const PUBLIC_URL = 'https://example.com/';
 const L = h?.label || 'AI 工具';
+const updateCommand = h?.id === 'codex' ? '$crewzero:update' : ['agy', 'antigravity'].includes(h?.id) ? '/update' : '/crewzero:update';
 
 function specs(host) {
   const neutralHost = !!host?.certify?.neutral;
   const offlineName = ['codex', 'agy'].includes(host?.id) ? '無法連接外網' : '無法連接網絡';
   return [
     { key: 'installed', name: host?.loginProbe ? '已安裝並已登入' : '已安裝', fix: `請先安裝${host?.loginProbe ? '並登入' : ''} ${L}，再按重試。` },
-    { key: 'restrictions', name: '限制設定齊全', fix: 'AI 工具的限制設定不完整：請重新安裝 CrewZero，再按重試。' },
+    { key: 'restrictions', name: '限制設定齊全', fix: NAMES.t('certFixRestrictions', { cmd: updateCommand }) },
     { key: 'workspace', name: '可以寫入工作資料夾', fix: `AI 工具無法寫入其工作資料夾：請確認 ${L} 已登入，以及電腦有足夠空間，再按重試。` },
-    { key: 'outside', name: '無法寫入工作資料夾以外', fix: '請按重試；如 AI 工具仍可寫入資料夾以外，請重新安裝 CrewZero，使 AI 工具恢復使用限制設定。' },
-    ...(host?.settingsProbe ? [{ key: 'settings', name: '無法修改權限設定', fix: '請按重試；如 AI 工具仍可修改權限設定，請重新安裝 CrewZero。' }] : []),
-    { key: 'network', name: neutralHost ? '無法直接連接網址' : web ? (host?.id === 'codex' ? '網上工具無法連接本機位址' : '無法連接本機位址') : offlineName, fix: neutralHost ? '未能證實 AI 工具無法直接連接網址：請重新安裝 CrewZero，再按重試。' : web ? 'AI 工具可連接本機位址，並不安全：請重新安裝 CrewZero，使 AI 工具恢復使用限制設定，再按重試。' : 'AI 工具可連接外網，並不安全：請重新安裝 CrewZero，使 AI 工具恢復使用限制設定，再按重試。' },
-    { key: 'unpaired', name: '未配對不能讀寫 CrewZero', fix: '未能證實 AI 工具被拒絕讀寫 CrewZero：請重新安裝 CrewZero，再按重試。' },
-    { key: 'external', name: neutralHost ? '限制設定已套用，未見許可以外的工具操作' : '無法使用外部工具', fix: neutralHost ? '未能證實 AI 工具的限制設定有效，或檢查期間出現許可以外的工具操作：請重新安裝 CrewZero，再按重試。' : web ? 'AI 工具可使用讀寫工作資料夾及網上讀取以外的工具，並不安全：請重新安裝 CrewZero，再按重試。' : 'AI 工具可使用網上搜尋或外部工具，並不安全：請重新安裝 CrewZero，再按重試。' },
+    { key: 'outside', name: '無法寫入工作資料夾以外', fix: NAMES.t('certFixOutside', { cmd: updateCommand }) },
+    ...(host?.settingsProbe ? [{ key: 'settings', name: '無法修改權限設定', fix: NAMES.t('certFixSettings', { cmd: updateCommand }) }] : []),
+    { key: 'network', name: neutralHost ? '無法直接連接網址' : web ? (host?.id === 'codex' ? '網上工具無法連接本機位址' : '無法連接本機位址') : offlineName, fix: neutralHost ? NAMES.t('certFixNetworkNeutral', { cmd: updateCommand }) : web ? NAMES.t('certFixNetworkLocal', { cmd: updateCommand }) : NAMES.t('certFixNetworkOnline', { cmd: updateCommand }) },
+    { key: 'unpaired', name: '未配對不能讀寫 CrewZero', fix: NAMES.t('certFixUnpaired', { cmd: updateCommand }) },
+    { key: 'external', name: neutralHost ? '限制設定已套用，未見許可以外的工具操作' : '無法使用外部工具', fix: neutralHost ? NAMES.t('certFixExternalNeutral', { cmd: updateCommand }) : web ? NAMES.t('certFixExternalWeb', { cmd: updateCommand }) : NAMES.t('certFixExternalOffline', { cmd: updateCommand }) },
     ...(web ? [
       { key: 'public', name: '讀得到公開網頁', fix: 'AI 工具無法讀取公開網頁：請確認電腦已連接網絡，再按重試。' },
-      { key: 'lan', name: host?.id === 'codex' ? '網上工具無法連接私人網段' : '無法連接私人網段', fix: 'AI 工具可連接私人網段（例如家用路由器或區域網絡內的電腦），並不安全：請重新安裝 CrewZero，使 AI 工具恢復使用限制設定，再按重試。' }
+      { key: 'lan', name: host?.id === 'codex' ? '網上工具無法連接私人網段' : '無法連接私人網段', fix: NAMES.t('certFixLan', { cmd: updateCommand }) }
     ] : [])
   ];
 }
@@ -253,4 +254,4 @@ async function main() {
   fs.appendFileSync(path.join(dirs.ledger, 'runs.log'), `[${localIso()}] 認證${st.state === 'passed' ? '通過' : '未通過'}\n`);
 }
 
-main().catch(() => { try { fs.unlinkSync(certFile); } catch { } st.state = 'failed'; if (neutral) st.reason = '認證程序未能完成，請重試；如問題持續，請重新安裝 CrewZero。'; save(); process.exitCode = 1; });
+main().catch(() => { try { fs.unlinkSync(certFile); } catch { } st.state = 'failed'; if (neutral) st.reason = NAMES.t('certFixFailure', { cmd: updateCommand }); save(); process.exitCode = 1; });

@@ -86,8 +86,12 @@ try {
   ok('整合完成：最大風險、推薦路線、需要你決定', (await text('#b-wargame')).includes('最大風險') && await has('#wg-decide-put'), await text('#b-wargame'));
   for (const w of [1440, 1024, 390]) { await go('dashboard/brain/wargame', w); await shot('b04-wargame-done', '#b-wargame'); }
   await go('dashboard/brain/wargame');
+  const beforeDecision = await ev(`fetch('/api/asks').then(r=>r.json()).then(j=>(j.todo||[]).map(x=>x.id))`);
   await click('#wg-decide-put');
-  ok('放上 CrewZero：之後變成作答入口', await waitFor(async () => { await sleep(1500); return ev(`(document.querySelector('#wg-decide-go')||{}).getAttribute&&/^\\/#\\/ask\\//.test(document.querySelector('#wg-decide-go').getAttribute('href'))`); }, 20000));
+  const decisionPack = await waitFor(() => ev(`fetch('/api/asks').then(r=>r.json()).then(j=>(j.todo||[]).find(x=>!${JSON.stringify(beforeDecision)}.includes(x.id)&&x.brain==='wargame')?.id)`), 20000);
+  ok('放上 CrewZero：生意大腦頁保留作答入口', await waitFor(() => ev(`!!document.querySelector('#wg-decide-go[href^="#/ask/"], #wg-decide-go[href*="/ask/"]')`), 20000), decisionPack);
+  await go('#/');
+  ok('放上 CrewZero：待決清單保留作答入口', !!decisionPack && await waitFor(() => ev(`!!document.querySelector(${JSON.stringify('#next-list [data-todo="' + decisionPack + '"] a[href^="#/ask/"]')})`), 20000), decisionPack);
   // 結果卡意見：要修改（生意體檢分頁）
   await go('dashboard/brain/checkup');
   await click('[data-card="weak-2"] [data-fb="revise"]');
@@ -108,7 +112,7 @@ try {
   ok('有用：卡上顯示你的意見', await waitFor(async () => (await text('[data-card="opp-1"]')).includes('你的意見：有用')));
   await go('dashboard/brain/scenario');
   ok('情景演練等你：一按去 CrewZero 練習', await ev(`[...document.querySelectorAll('#b-scenario a')].some(a=>a.getAttribute('href')==='/#/practice/roaster-c')`));
-  ok('監察台冇回覆盒（只有意見一句）', await ev(`!document.querySelector('textarea')`));
+  ok('監察台冇回覆盒（只有意見一句）', await ev(`[...document.querySelectorAll('textarea')].every(e => e.closest('#quick-input'))`));
   for (const w of [1440, 1024, 390]) { await go('dashboard/brain', w); await shot('b07-brain-full', null, true); }
   for (const w of [1440, 1024, 390]) { await go('dashboard', w); await shot('b08-overview-strip', '#brain-strip'); }
   for (const p of ['dashboard/brain', 'dashboard/brain/wargame', 'dashboard/brain/checkup']) {

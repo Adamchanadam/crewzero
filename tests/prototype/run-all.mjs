@@ -97,6 +97,74 @@ const TESTS = [
   ['帳本寫入純函數', 'core/ledger-state-test.mjs', ['{proto}', '{out}']],
   // 0.44.0 帳本讀取失敗不可清空（主線全面審查 2026-11-12 06-architecture 第 1 項）
   ['帳本讀取保護', 'core/state-guard-test.mjs', ['{proto}', '{out}']],
+  ['資料結構表純函數', 'core/schema-test.mjs', ['{proto}', '{out}']],
+  ['共用儲存函數', 'core/store-lib-test.mjs', ['{proto}', '{out}']],
+  ['事項共用函數', 'core/item-ops-test.mjs', ['{proto}', '{out}']],
+  ['三張清單補齊', 'core/schema-registry-test.mjs', ['{proto}', '{out}']],
+  ['創辦人操作登記', 'core/founder-ops-test.mjs', ['{proto}', '{out}']],
+  ['題目包分派對照', 'core/pack-dispatch-test.mjs', ['{proto}', '{out}']],
+  ['確認單出單純函數', 'core/sheet-build-test.mjs', ['{proto}', '{out}']],
+  ['確認單確認計劃純函數', 'core/sheet-confirm-test.mjs', ['{proto}', '{out}']],
+  ['待決數字', 'core/pending-count-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['確認單頁面資料', 'core/sheet-view-test.mjs', ['{proto}', '{out}']],
+  ['確認單頁面接口', 'core/sheet-api-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['確認單接線', 'core/sheet-wiring-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['確認單執行器', 'core/sheet-executor-test.mjs', ['{proto}', '{out}']],
+  ['確認單補充', 'core/sheet-supplement-test.mjs', ['{proto}', '{out}']],
+  ['補充重擬狀態', 'core/supplement-state-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['外殼放題不以已套用收起', 'core/no-applied-on-placement-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['下一個對外動作替換', 'core/next-action-lib-test.mjs', ['{proto}', '{out}']],
+  ['確認單端對端', 'core/sheet-e2e-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['每次輸入先盤點接線', 'core/b19-wiring-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['每週訪問兩種答法共用一筆輸入', 'core/b06-interview-input-test.mjs', ['{proto}', '{out}']],
+  ['對象說法不被訪問題吸收', 'core/voice-absorb-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['舊確認單被較新取代後完成', 'core/sheet-supersede-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['假設證據按對象接線', 'core/b15-wiring-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['沒有類型由 Zero 判斷接線', 'core/b18-wiring-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['事件交回項目純函數', 'core/event-items-test.mjs', ['{proto}', '{out}']],
+  ['Zero 背景資料截至純函數', 'core/zero-asof-test.mjs', ['{proto}', '{out}']],
+  ['日期先後純函數', 'core/date-precedence-test.mjs', ['{proto}', '{out}']],
+  ['相對日期換算判斷', 'core/relative-why-test.mjs', ['{proto}', '{out}']],
+  ['逐對象證據純函數', 'core/evidence-ops-test.mjs', ['{proto}', '{out}']],
+  ['表格類型判斷純函數', 'core/form-type-test.mjs', ['{proto}', '{out}']],
+  ['統一寫入：週訪談及想改計劃', 'core/b10-write-test.mjs', ['{proto}', '{out}']],
+  ['依據日期按入口取值', 'core/b16-dates-test.mjs', ['{proto}', '{out}']],
+  ['Zero 指示由分類表生成', 'core/b12-instructions-test.mjs', ['{proto}', '{out}']],
+  ['旁欄寫入、完成對象及相關編號', 'core/b11-b14-test.mjs', ['{proto}', '{out}']],
+  ['確認單收支可能重複', 'core/sheet-money-dup-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['事項清單、發生日期及每週訪問假定', 'core/b53-gaps-test.mjs', ['{proto}', '{out}']],
+  ['跟進不可靜靜丟走', 'core/no-silent-drop-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['請 Zero 做一件事連到現有工作', 'core/request-target-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['更正及撤回輸入純函數', 'core/input-fix-test.mjs', ['{proto}', '{out}']],
+  ['請 Zero 做及想改計劃的雜項行', 'core/request-misc-test.mjs', ['{proto}', '{out}']],
+  ['U06 來源純函數', 'core/u06-sources-test.mjs', ['{proto}', '{out}']],
+  ['F03 伺服器入口', 'core/inputfix-server-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['F03 更正或撤回接線', 'core/f03-wiring-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['F09 過期跟進接線', 'core/f09-wiring-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['F09 過期跟進線索純函數', 'core/f09-clue-unit-test.mjs', ['{proto}', '{out}']],
+  ['F09 過期跟進線索', 'core/f09-clue-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['Zero 已自動處理', 'core/auto-handled-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['確認單雜項行接線', 'core/request-misc-wire-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['記下新進展帶對象', 'core/about-actor-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['統一收件', 'core/receive-input-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['帳本同步純函數', 'core/sync-ops-test.mjs', ['{proto}', '{out}']],
+  ['名單作答純函數', 'core/people-answer-test.mjs', ['{proto}', '{out}']],
+  ['名單最近接觸', 'core/brain-contact-test.mjs', ['{proto}', '{out}']],
+  ['接下來題', 'core/what-next-test.mjs', ['{proto}', '{out}']],
+  ['看板急件', 'core/dash-urgent-test.mjs', ['{proto}', '{out}']],
+  ['新舊答案比對', 'core/legacy-answer-test.mjs', ['{proto}', '{out}']],
+  ['下一步不重複', 'core/prospect-next-test.mjs', ['{proto}', '{out}']],
+  ['頁面操作計作創辦人輸入', 'core/page-input-test.mjs', ['{proto}', '{out}']],
+  ['Zero 統一過濾', 'core/for-zero-test.mjs', ['{proto}', '{out}']],
+  ['伺服器第一批', 'core/server-a-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['白話編號轉換', 'core/plain-id-test.mjs', ['{proto}', '{out}']],
+  ['F02 更正操作', 'core/f02-ops-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['F04 改答', 'core/amend-flow-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['F09 過期跟進接線', 'core/followup-wire-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['F04 改答純函數', 'core/amend-test.mjs', ['{proto}', '{out}']],
+  ['F09 過期跟進純函數', 'core/followup-test.mjs', ['{proto}', '{out}']],
+  ['收起及取回題目', 'core/question-close-test.mjs', ['{proto}', '{out}', '--server', '{port}', '{fake}']],
+  ['重交概覽合併', 'core/overview-merge-test.mjs', ['{proto}', '{out}']],
   ['人物及機構名單', 'core/people-test.mjs', ['{proto}', '{out}']],
   ['人物及機構名單後台', 'core/people-backend-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
   // 0.44.0 共用名稱比對 matchActorName（N 線；docs/evidence/journey-0440/dispatch/brief-n1.md 第 4 節）
@@ -227,22 +295,49 @@ const TESTS = [
   // 0.44.0 按日期逐項判斷（docs/evidence/journey-0440/dispatch/p-plan.md）；頁面測試用 port 起 8 個埠（伺服器 +0／+2／+4／+6，Chrome +1）
   ['日期判斷流程', 'core/date-precedence-flow-test.mjs', ['{proto}', '{out}', '{port}']],
   ['日期判斷頁面', 'core/cdp-date-precedence.mjs', ['{chrome}', '{out}', '{proto}', '{fake}', '{port}'], true],
+  ['確認單畫面', 'core/cdp-sheet.mjs', ['{chrome}', '{out}', '{proto}', '{port}'], true],
+  ['名單記下新進展', 'dashboard/cdp-list-log.mjs', ['{chrome}', '{out}', '{proto}', '{fake}', '{port}'], true],
+  ['接下來卡', 'dashboard/cdp-what-next.mjs', ['{chrome}', '{out}', '{proto}', '{fake}', '{port}'], true],
+  ['更正答案畫面', 'core/cdp-amend.mjs', ['{chrome}', '{out}', '{proto}', '{fake}', '{port}'], true],
+  ['首頁全部失敗輸入', 'core/cdp-failed-inputs.mjs', ['{chrome}', '{out}', '{proto}', '{fake}', '{port}'], true],
+  ['名單整理題', 'core/cdp-people-sync.mjs', ['{chrome}', '{out}', '{proto}', '{fake}', '{port}'], true],
+  ['重交概覽合併', 'core/cdp-overview-merge.mjs', ['{chrome}', '{out}', '{proto}', '{port}'], true],
+  ['不用再問', 'core/cdp-no-need.mjs', ['{chrome}', '{out}', '{proto}', '{fake}', '{port}'], true],
+  ['過期跟進作答', 'core/cdp-overdue.mjs', ['{chrome}', '{out}', '{proto}', '{fake}', '{port}'], true],
+  ['C01 作答頁入口', 'core/cdp-c01-ask.mjs', ['{chrome}', '{out}', '{proto}', '{fake}', '{port}'], true],
+  ['C01 看板承諾及入口', 'dashboard/cdp-c01.mjs', ['{chrome}', '{out}', '{proto}', '{fake}', '{port}'], true],
+  ['U06 對象說法及事項來源', 'core/cdp-u06.mjs', ['{chrome}', '{out}', '{proto}', '{fake}', '{port}'], true],
+  ['F03 更正或撤回輸入', 'core/cdp-f03.mjs', ['{chrome}', '{out}', '{proto}', '{fake}', '{port}'], true],
+  ['Zero 已自動處理（畫面）', 'core/cdp-auto-handled.mjs', ['{chrome}', '{out}', '{proto}', '{fake}', '{port}'], true],
   // 0.44.0 附件每份 25MB、合共 50MB（docs/evidence/attachment-size-2026-11-12/fable-analysis.md「回歸測試」）；port 延遲代理、+5 主伺服器、+8 造 500 實例
   ['附件上限', 'core/attach-size-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
   // 0.44.0 名單比對（N 線；docs/evidence/people-team-2026-11-12/fable-analysis.md「回歸測試」第 1、2、4、6、9 項）；直接叫外殼，不用埠
   ['名單比對流程', 'core/people-match-flow-test.mjs', ['{proto}', '{out}', '{port}']],
   // 0.44.0 每週訪問被舊一期阻擋（docs/evidence/journey-0440/dispatch/brief-f2.md 第 4.4a 節）；直接叫外殼，不用埠
   ['每週訪問下一期', 'core/interview-period-test.mjs', ['{proto}', '{out}', '{port}']],
-  ['每週訪問下一期（開關打開）', 'core/interview-period-test.mjs', ['{proto}', '{out}', '{port}', 'on']]
+  ['每週訪問下一期（開關打開）', 'core/interview-period-test.mjs', ['{proto}', '{out}', '{port}', 'on']],
+  ['自動停工恢復資料', 'core/c03-test.mjs', ['{proto}', '{out}']],
+  ['每週訪問收起及取回', 'core/interview-exit-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  // 0.45.0 地基乙 11-14：多張確認單矩陣（已知限制格不計結束碼）及當日修正
+  ['多張確認單場景矩陣', 'core/sheet-matrix-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['請 Zero 做事及改計劃進度照實', 'core/request-progress-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['已收起題的答案不記為答案', 'core/closed-answer-reopen-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['舊版收起期間答案取回後可再答', 'core/legacy-closed-answer-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['更正這次輸入後的顯示', 'core/input-fix-view-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['日常工作背景事項清單', 'core/rhythm-items-test.mjs', ['{proto}', '{out}', '{port}', '{fake}']],
+  ['想改計劃一次加多個里程碑', 'core/order-multi-add-test.mjs', ['{proto}', '{out}']]
 ];
 // 結果：最後一行「x / y」「x/y passed」「x/y 通過」；冇總數就睇有冇 FAIL 行
 function verdict(text, code) {
   const fails = (text.match(/^FAIL\b/gm) || []).length;
+  // 測試自行略過的核對（例如快照內讀不到 git 基準版）：不改判，但要在每組及總結列出，不可靜靜當作全部做過
+  const skips = (text.match(/^SKIP\b/gm) || []).length, skipped = skips ? { skips } : {};
   const sums = [...text.matchAll(/(?:^|\s)(\d+)\s*\/\s*(\d+)(?=\s*(?:passed|通過|$))/gm)];
   const last = sums.pop();
-  if (last) { const [p, t] = [Number(last[1]), Number(last[2])]; return { pass: p === t && t > 0 && !fails && code === 0, score: p + '/' + t }; }
+  // 0 個核對一律不算通過（t > 0、passes > 0），由呼叫者列為「未執行」並計入不通過
+  if (last) { const [p, t] = [Number(last[1]), Number(last[2])]; return { pass: p === t && t > 0 && !fails && code === 0, score: p + '/' + t, ...skipped }; }
   const passes = (text.match(/^PASS\b/gm) || []).length;
-  return { pass: passes > 0 && !fails && code === 0, score: passes + '/' + (passes + fails) };
+  return { pass: passes > 0 && !fails && code === 0, score: passes + '/' + (passes + fails), ...skipped };
 }
 function run(file, args) {
   return new Promise(resolve => {
@@ -320,7 +415,7 @@ for (const [i, [name, file, params, browser]] of TESTS.entries()) {
   const notRun = !v.pass && notRunOf(v);
   results.push({ name, file, port, ...v, ...(notRun ? { notRun: true } : {}), ...(first ? { retried: true, firstScore: first } : {}), seconds: Math.round((Date.now() - t0) / 1000), evidence, leftBytes, ...(cleared.left.length ? { cleanupLeft: cleared.left } : {}) });
   writeSummary(false);
-  console.log(`${v.pass ? '✓' : notRun ? '－' : '✗'} ${name}：${notRun ? '未執行（0/0）' : v.score}${first ? (v.pass ? '（重試後通過；第一次 ' + first + '）' : '（重試都唔通過；第一次 ' + first + '）') : ''}（${Math.round((Date.now() - t0) / 1000)} 秒）`);
+  console.log(`${v.pass ? '✓' : '✗'} ${name}：${notRun ? '未執行（0/0，計作唔通過）' : v.score}${v.skips ? '（有 ' + v.skips + ' 項略過）' : ''}${first ? (v.pass ? '（重試後通過；第一次 ' + first + '）' : '（重試都唔通過；第一次 ' + first + '）') : ''}（${Math.round((Date.now() - t0) / 1000)} 秒）`);
 }
 const notRunList = results.filter(r => r.notRun), failed = results.filter(r => !r.pass && !r.notRun), retriedOk = results.filter(r => r.pass && r.retried);
 if (!KEEP_RUNS && fs.existsSync(path.join(OUT, 'runs'))) quietly(() => safeRemove(path.join(OUT, 'runs'), OUT));
@@ -328,6 +423,8 @@ quietly(() => updateOutputMarker(OUT, { state: 'finished', heartbeatAt: new Date
 const pruned = quietly(() => pruneOutputs(OUTPUT_ROOTS, OUT), { removed: [] });
 const output = { bytes: dirSize(OUT), removedOld: pruned.removed, ...(cleanupErrors.length ? { cleanupErrors } : {}) };
 writeSummary(true, output);
-console.log(`\n${results.length - failed.length - notRunList.length}／${results.length} 項通過${retriedOk.length ? '（其中 ' + retriedOk.length + ' 項重試後通過：' + retriedOk.map(r => r.name).join('、') + '）' : ''}；唔通過 ${failed.length} 項${failed.length ? '：' + failed.map(r => r.name).join('、') : ''}；未執行 ${notRunList.length} 項${notRunList.length ? '（得分 0/0）：' + notRunList.map(r => r.name).join('、') : ''}${failed.length || notRunList.length ? '（逐項紀錄：' + path.join(OUT, 'logs') + '）' : ''}`);
+// 未執行（0 個核對）一律計入唔通過；有略過的組另列，提示要另行核實
+const skippedList = results.filter(r => r.skips);
+console.log(`\n${results.length - failed.length - notRunList.length}／${results.length} 項通過${retriedOk.length ? '（其中 ' + retriedOk.length + ' 項重試後通過：' + retriedOk.map(r => r.name).join('、') + '）' : ''}；唔通過 ${failed.length + notRunList.length} 項${failed.length ? '：' + failed.map(r => r.name).join('、') : ''}${notRunList.length ? '（其中未執行，即 0 個核對，' + notRunList.length + ' 項：' + notRunList.map(r => r.name).join('、') + '）' : ''}${skippedList.length ? '；有略過核對 ' + skippedList.length + ' 項：' + skippedList.map(r => r.name + '（' + r.skips + '）').join('、') : ''}${failed.length || notRunList.length ? '（逐項紀錄：' + path.join(OUT, 'logs') + '）' : ''}`);
 console.log('輸出保留 ' + (output.bytes / 1024 / 1024).toFixed(1) + ' MB');
 process.exit(failed.length || notRunList.length ? 1 : 0);

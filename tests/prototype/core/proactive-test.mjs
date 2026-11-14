@@ -145,22 +145,26 @@ try {
   stale.title = '兩日待決事項';
   writePack(stale);
   await cdp.go(BASE + '/?stale=two');
+  await cdp.ev(`if (document.querySelector('#u04-optional')) document.querySelector('#u04-optional').open = true`);
   ok('兩日未答的待決事項不顯示求助按鈕', !(await cdp.ev('!!document.querySelector(".q-help-line button")')), await cdp.ev('document.body.innerText'));
 
   stale.askedAt = ago(4);
   stale.title = '四日待決事項';
   writePack(stale);
   await cdp.go(BASE + '/?stale=four');
+  await cdp.ev(`if (document.querySelector('#u04-optional')) document.querySelector('#u04-optional').open = true`);
   const staleButton = await cdp.ev('(()=>{const b=document.querySelector(".q-help-line button");return b?{text:b.textContent,disabled:b.disabled}:null})()');
   ok('四日未答的待決事項顯示「不明白這項？」', staleButton && staleButton.text === N.ui.helpStale && !staleButton.disabled, staleButton);
 
   writePack(normalPack('ask-stale-help', new Date().toISOString(), { help: { noteId: 'n-stale', packId: 'ask-stale' } }));
   await cdp.go(BASE + '/?stale=help');
+  await cdp.ev(`if (document.querySelector('#u04-optional')) document.querySelector('#u04-optional').open = true`);
   ok('已有同一待決事項的未答求助包時，不重複顯示求助按鈕', !(await cdp.ev('!!document.querySelector(".q-help-line button")')), await cdp.ev('document.body.innerText'));
 
   fs.unlinkSync(path.join(DIR.asks, 'ask-stale-help.json'));
   fs.writeFileSync(path.join(DATA, 'fake-mode.txt'), 'timeout\n');
   await cdp.go(BASE + '/?stale=click');
+  await cdp.ev(`if (document.querySelector('#u04-optional')) document.querySelector('#u04-optional').open = true`);
   await cdp.click('.q-help-line button');
   const staleDisabled = await cdp.ev('(()=>{const b=document.querySelector(".q-help-line button");return b?b.disabled:false})()');
   ok('送出待決事項求助後，按鈕不可再次按下', staleDisabled, staleDisabled);
@@ -170,6 +174,7 @@ try {
   }, 5000);
   await cdp.go(BASE + '/?stale=refresh#/ask/ask-stale');
   await cdp.send('Page.reload'); await sleep(1600);
+  await cdp.ev(`document.querySelector('.mini-row button:nth-of-type(2)')?.click()`);
   const afterRefreshHelp = await cdp.ev('(()=>{const b=document.querySelector(".q-help");return b?{text:b.textContent,disabled:b.disabled}:null})()');
   ok('重新載入題目頁後，處理中的求助仍顯示已交出並不能重複送出', !!helpWaiting && afterRefreshHelp && afterRefreshHelp.text === N.ui.helpAsked && afterRefreshHelp.disabled, { helpWaiting, afterRefreshHelp });
   writeJson(statusFile, { runs: [
@@ -177,6 +182,7 @@ try {
     { id: 'R-help-finished', kind: 'note', noteType: 'help', state: 'done', retryOf: 'R-help-resumed', helpForPackId: 'ask-stale', helpForRunRef: '', startedAt: new Date().toISOString(), steps: [] }
   ] });
   await cdp.send('Page.reload'); await sleep(1600);
+  await cdp.ev(`document.querySelector('.mini-row button:nth-of-type(2)')?.click()`);
   const afterCompletionHelp = await cdp.ev('(()=>{const b=document.querySelector(".q-help");return b?{text:b.textContent,disabled:b.disabled}:null})()');
   ok('續做完成後，原題的求助入口會恢復可用', afterCompletionHelp && afterCompletionHelp.text === N.ui.helpNotClear && !afterCompletionHelp.disabled, afterCompletionHelp);
 
@@ -189,13 +195,20 @@ try {
   ok('沒有上次查看紀錄時，不顯示離開提示', !(await cdp.ev('!!document.getElementById("back-after")')), await cdp.ev('document.body.innerText'));
 
   clearPacks();
+  // R49（創辦人 09:23 揀 A：即時生效或帶風險的題未答不可確認）＋R66（原因句旁「前往該題」#r49-go，按下以 nextQ() 定位第一條未答題）：
+  // 完成掣停用、#r49-why 寫明題目；量度時先讀停用及原因句，再按「前往該題」讀焦點所在題（2026-11-14 測試線按畫面線 R66 通知改）
+  async function blockedState() {
+    const pre = await cdp.ev('(()=>({modal:!!document.querySelector("#modal-root .modal"),disabled:!!(document.querySelector("#go-main")||{}).disabled,why:(document.querySelector("#r49-why")||{}).textContent||"",go:!!document.querySelector("#r49-go")}))()');
+    if (pre.go) await cdp.click('#r49-go');
+    const post = await cdp.ev('(()=>({focus:document.activeElement&&document.activeElement.closest?((document.activeElement.closest(".dq")||{}).id||""):""}))()');
+    return { ...pre, ...post };
+  }
   writePack({ format: 'startup-os.ask/0.1', id: 'ask-risk-conflict', title: '風險及差異確認', askedBy: 'AI', askedAt: new Date().toISOString(), questions: [{ id: 'decision', priority: 1, ask: '是否作出這項承諾？', kind: 'choice', effect: 'now', options: [{ text: '作出承諾', rec: true }, { text: '暫不作出承諾' }], value: '作出承諾', why: '創辦人已提出此安排。', risk: '最壞情況是承諾未能履行；可在確認前撤回。', conflict: '你提交資料時表示暫不作出承諾。' }] });
   await cdp.go(BASE + '/#/ask/ask-risk-conflict');
   const riskConflict = await cdp.ev('(()=>{const q=document.querySelector("#q-decision");return q?{risk:!!q.querySelector(".risk"),conflict:!!q.querySelector(".conflict")}:null})()');
   ok('風險及差異題目會在畫面顯示風險和差異', riskConflict && riskConflict.risk && riskConflict.conflict, riskConflict);
-  await cdp.click('#go-main');
-  const heldRisk = await cdp.ev('(()=>({modal:!!document.querySelector("#modal-root .modal"),focus:(document.activeElement||{}).closest?((document.activeElement.closest(".dq")||{}).id||""):"",notice:(document.getElementById("live")||{}).textContent||""}))()');
-  ok('按採用 AI 建議時，風險及差異題目不會被略過，畫面定位題目並提示', !heldRisk.modal && heldRisk.focus === 'q-decision' && heldRisk.notice.includes('請先逐題作答'), heldRisk);
+  const heldRisk = await blockedState();
+  ok('風險及差異必答題未答時完成掣停用，原因句寫明題目，按「前往該題」定位', !heldRisk.modal && heldRisk.disabled && heldRisk.why.includes('是否作出這項承諾') && heldRisk.go && heldRisk.focus === 'q-decision', heldRisk);
 
   await certifyDirect(DATA, PROTO, ADAPTER);
   clearPacks();
@@ -219,9 +232,8 @@ try {
   await cdp.go(BASE + '/#/ask/ask-action-done');
   const actionView = await cdp.ev('(()=>{const q=document.querySelector("#q-done");return q?{ai:q.querySelectorAll(".badge-ai").length,why:q.querySelectorAll(".why").length,options:[...q.querySelectorAll(".opt")].map(b=>({text:b.innerText,on:b.getAttribute("aria-pressed")}))}:null})()');
   ok('本人行動題沒有 AI 建議或理由，只有三個本人選項且沒有預設', actionView && actionView.ai === 0 && actionView.why === 0 && actionView.options.map(x => x.text).join('|') === [N.ui.actionDone, N.ui.actionNotDone, N.ui.actionReschedule].join('|') && actionView.options.every(x => x.on === 'false'), actionView);
-  await cdp.click('#go-main');
-  const blockedAction = await cdp.ev('(()=>({modal:!!document.querySelector("#modal-root .modal"),focus:(document.activeElement.closest(".dq")||{}).id||"",notice:(document.getElementById("live")||{}).textContent||""}))()');
-  ok('本人行動題未作答不能送出', !blockedAction.modal && blockedAction.focus === 'q-done' && blockedAction.notice.includes('請先逐題作答'), blockedAction);
+  const blockedAction = await blockedState();
+  ok('本人行動題未作答不能送出（完成掣停用，原因句寫明題目，按「前往該題」定位）', !blockedAction.modal && blockedAction.disabled && blockedAction.why.includes('是否已完成實地行動') && blockedAction.go && blockedAction.focus === 'q-done', blockedAction);
   await cdp.click('#q-done .opt');
   await cdp.click('#go-main');
   await cdp.click('#do-confirm');
@@ -260,9 +272,8 @@ try {
   await cdp.go(BASE + '/#/ask/ask-accept');
   const acceptanceView = await cdp.ev('(()=>{const q=document.querySelector("#q-accept"),art=document.querySelector("details.art");return q?{artifact:art?art.innerText:"",selected:[...q.querySelectorAll(".opt")].filter(b=>b.getAttribute("aria-pressed")==="true").length,ai:q.querySelectorAll(".badge-ai").length}:null})()');
   ok('驗收題顯示產出全文，沒有 AI 預設選項', acceptanceView && acceptanceView.artifact.includes('第一段產出內容。') && acceptanceView.artifact.includes('第二段產出內容。') && acceptanceView.selected === 0 && acceptanceView.ai === 0, acceptanceView);
-  await cdp.click('#go-main');
-  const blockedAcceptance = await cdp.ev('(()=>({modal:!!document.querySelector("#modal-root .modal"),focus:(document.activeElement.closest(".dq")||{}).id||"",notice:(document.getElementById("live")||{}).textContent||""}))()');
-  ok('驗收題未作答不能送出，工作不會轉為已完成', !blockedAcceptance.modal && blockedAcceptance.focus === 'q-accept' && blockedAcceptance.notice.includes('請先逐題作答') && (readJson(stateFile, {}).tasks || []).find(x => x.id === 'task-accept').status !== 'done', blockedAcceptance);
+  const blockedAcceptance = await blockedState();
+  ok('驗收題未作答不能送出，工作不會轉為已完成（完成掣停用，原因句寫明題目，按「前往該題」定位）', !blockedAcceptance.modal && blockedAcceptance.disabled && blockedAcceptance.why.includes('這份產出可以使用嗎') && blockedAcceptance.go && blockedAcceptance.focus === 'q-accept' && (readJson(stateFile, {}).tasks || []).find(x => x.id === 'task-accept').status !== 'done', blockedAcceptance);
   await cdp.click('#q-accept .opt');
   await cdp.click('#go-main');
   await cdp.click('#do-confirm');

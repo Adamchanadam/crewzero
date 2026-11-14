@@ -102,7 +102,7 @@ try {
   await waitFor(async () => { const r = await runOf(A, x => x.kind === 'ask' && x.ref === 'ask-demo-licence'); return r && r.state === 'done'; });
   dv = await A.get('/api/dashboard');
   ok('答咗決定：等緊嘅卡轉可進行', dv.tasks.find(t => t.id === 't6').ready === true && !dv.tasks.find(t => t.id === 't6').wait);
-  // 兩站並行嘅出錯情況：第二站未經確認、超過兩站
+  // 兩個里程碑並行的出錯情況：第二個未經確認、超過兩個里程碑
   const SF = path.join(DEMO, 'ledger', 'state.json');
   const keep = fs.readFileSync(SF, 'utf8');
   const sv = JSON.parse(keep); delete sv.milestones.find(m => m.id === 'm4').parallelConfirmedAt; fs.writeFileSync(SF, JSON.stringify(sv));
@@ -110,7 +110,7 @@ try {
   ok('第二站未經你確認：標出並提示', dv.parallel.confirmed === false && dv.health.warnings.some(w => w.includes('未經你確認')));
   sv.milestones.find(m => m.id === 'm2').state = 'active'; fs.writeFileSync(SF, JSON.stringify(sv));
   dv = await A.get('/api/dashboard');
-  ok('超過兩站：標出並提示', dv.parallel.over === true && dv.health.warnings.some(w => w.includes('超過兩站')));
+  ok('超過兩個里程碑：標出並提示', dv.parallel.over === true && dv.health.warnings.some(w => w.includes('超過兩個里程碑上限')));
   fs.writeFileSync(SF, keep);
 
   /* ---------- B. 交要求：驗證 ---------- */
@@ -177,7 +177,7 @@ try {
   const s4 = await A.post('/api/intake', { kind: 'note', type: 'order', text: '再加一站。' });
   const r6 = await waitFor(async () => { const r = await runOf(A, x => x.kind === 'note' && x.ref === s4.j.id); return r && r.state === 'done' ? r : null; });
   const badPack = r6 && (await A.get('/api/ask?id=' + r6.result.asks[0].id)).pack;
-  ok('AI 次序唔齊：選項唔會套用並講明', badPack && !badPack.questions[0].options[0].apply && /只記錄/.test(badPack.questions[0].options[0].note || ''), badPack && badPack.questions[0].options[0]);
+  ok('AI 次序唔齊：選項唔會套用並講明', badPack && !badPack.questions[0].options[0].apply && /只會?記錄/.test(badPack.questions[0].options[0].note || ''), badPack && badPack.questions[0].options[0]);
 
   /* ---------- E. 出錯出口 ---------- */
   mode(DEMO, 'note:note-noask');

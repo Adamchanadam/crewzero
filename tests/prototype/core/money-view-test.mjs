@@ -22,6 +22,16 @@ try {
   const empty = moneyView(dirs, { today: '2026-11-11', full: true });
   ok('沒有紀錄時不顯示示意數字', empty.has === false && empty.cur.income === 0 && empty.records.length === 0);
 
+  // 已收起的收支不計入待確認；取回後仍須計算。
+  write(path.join(dirs.asks, 'ask-closed-money.json'), { id: 'ask-closed-money', type: 'changeList', sheet: { inputId: 'in-closed-money' }, questions: [
+    { id: 'q-open', kind: 'money' },
+    { id: 'q-closed', kind: 'money', closed: true },
+    { id: 'q-reopened', kind: 'money', closed: true, reopened: { at: '2026-11-11T12:00:00Z' } }
+  ] });
+  write(path.join(dirs.answers, 'ask-closed-money.json'), { answers: {} });
+  const waitingView = moneyView(dirs, { today: '2026-11-11', full: true });
+  ok('已收起收支不計待確認，取回收支仍計算', waitingView.waiting === 2, waitingView.waiting);
+
   const records = [
     rec('mn-2026-08-02-090000-001', '2026-08-02', 'out', 10000),
     rec('mn-2026-09-02-090000-002', '2026-09-02', 'out', 10000),

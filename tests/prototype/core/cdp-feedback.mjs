@@ -150,6 +150,97 @@ try {
   await chrome.ev(`document.querySelector('#open-feedback').click()`); await sleep(500);
   ok('營運監察台也可以打開給意見', await chrome.ev(`!!document.querySelector('#feedback-modal')&&!!document.querySelector('#feedback-preview')`));
   await chrome.shot(path.join(OUT, 'fb-dashboard.png'));
+  // R28：模擬輸入 API，覆核兩種回饋狀態及舊紀錄。
+  await chrome.go('about:blank');
+  await chrome.go(BASE + '/#/', 1440); await homeReady();
+  const r28Issue = { file:'包材發票-11月.jpg', files:['烘豆收據.jpg','送貨單.pdf'] };
+  const r28Input = { id:'r28-issue', via:'event', title:'月月鮮烘的收據', receivedAt:'2026-11-13T10:00:00Z', files:[], unreadable:[], effects:[], __local:true, moneyIssues:[r28Issue], status:{code:'updated',steps:['received'],open:0,total:0,answered:0} };
+  await chrome.ev(`(()=>{const original=window.fetch;window.__r28input=${JSON.stringify(r28Input)};window.fetch=(u,o)=>String(u).startsWith('/api/input?id=r28-')?Promise.resolve(new Response(JSON.stringify({input:window.__r28input}),{headers:{'Content-Type':'application/json'}})):original(u,o)})()`);
+  async function r28Show(id, why, legacy) {
+    await chrome.ev(`(()=>{window.__r28input.id=${JSON.stringify(id)};window.__r28input.status.steps=${JSON.stringify(why ? ['received','why'] : ['received'])};window.__r28input.moneyNotRecorded=${JSON.stringify(legacy)};window.__r28input.moneyIssues=${JSON.stringify(legacy ? [] : [r28Issue])};location.hash=${JSON.stringify('#/feedback/' + id)}})()`);
+    return waitFor(() => chrome.ev(`document.querySelector('#fb-card')?.getAttribute('data-input')===${JSON.stringify(id)}`));
+  }
+  for (const why of [false, true]) {
+    const ready = await r28Show(why ? 'r28-issue-why' : 'r28-issue', why, false);
+    const got = ready && await chrome.ev(`(()=>{const n=window.SOS_NAMES,step=document.querySelector('[data-step="'+n.ui.fbMoneyTitle+'"]'),a=step?.querySelector('a[href="/dashboard/money?add=1"]');return !!step&&step.textContent.includes(n.t('sheetMoneyIssue',{file:'包材發票-11月.jpg',files:'烘豆收據.jpg、送貨單.pdf'}))&&a?.textContent===n.ui.mnyTab&&!step.textContent.includes(n.ui.mnyNotRecorded)&&!!step.querySelector('#fb-go-money')})()`);
+    ok('R28 附件提示及按鈕（'+(why ? '有原因步驟' : '沒有原因步驟')+'）', got);
+  }
+  // R35：兩種回饋狀態都核對附件不符、通用原因及原文沒有金額數字。
+  const r35Cases = [
+    {name:'附件不符',issue:{file:'月月鮮烘收據.jpg',files:['工房報價.pdf'],fileOk:false},key:'sheetMoneyIssue'},
+    {name:'款項待核對',issue:{file:'咖啡豆收據.txt',files:['咖啡豆收據.txt'],fileOk:true,amountText:'800'},key:'r35MoneyCheck'},
+    {name:'金額數字未找到',issue:{file:'咖啡豆收據.txt',files:['咖啡豆收據.txt'],fileOk:true,reasonKey:'amountNotInQuote'},key:'r35MoneyAmount'},
+    {name:'舊資料附件相符',issue:{file:'咖啡豆收據.txt',files:['咖啡豆收據.txt']},key:'r35MoneyCheck'},
+    {name:'已確認附件',issue:{fileOk:true},key:'r35MoneyCheck'}
+  ];
+  for (const why of [false, true]) for (const [i,c] of r35Cases.entries()) {
+    const id='r28-r35-'+(why?'why-':'plain-')+i;
+    await chrome.ev(`(()=>{window.__r28input.id=${JSON.stringify(id)};window.__r28input.status.steps=${JSON.stringify(why?['received','why']:['received'])};window.__r28input.moneyNotRecorded=false;window.__r28input.moneyIssues=[${JSON.stringify(c.issue)}];location.hash=${JSON.stringify('#/feedback/'+id)}})()`);
+    const ready=await waitFor(()=>chrome.ev(`document.querySelector('#fb-card')?.getAttribute('data-input')===${JSON.stringify(id)}`));
+    const got=ready && await chrome.ev(`(()=>{const c=${JSON.stringify(c)},n=window.SOS_NAMES,step=document.querySelector('[data-step="'+n.ui.fbMoneyTitle+'"]'),a=step?.querySelector('a[href="/dashboard/money?add=1"]'),p=a?.parentElement,expected=c.key==='sheetMoneyIssue'?n.t(c.key,{file:c.issue.file,files:c.issue.files.join('、')}):n.ui[c.key];return p?.textContent===expected&&a.textContent===n.ui.mnyTab&&(c.key==='sheetMoneyIssue'||!p.textContent.includes('附件')&&!p.textContent.includes('不是這次交來的附件'))&&!!step.querySelector('#fb-go-money')})()`);
+    ok('R35 回饋卡：'+c.name+'（'+(why?'有原因步驟':'沒有原因步驟')+'）',got);
+  }
+  for (const why of [false, true]) {
+    const ready = await r28Show(why ? 'r28-legacy-why' : 'r28-legacy', why, true);
+    ok('R28 舊款項提示維持不變（'+(why ? '有原因步驟' : '沒有原因步驟')+'）', ready && await chrome.ev(`document.querySelector('#fb-money')?.textContent===window.SOS_NAMES.ui.mnyNotRecorded&&!!document.querySelector('#fb-go-money')`));
+  }
+  // R37：用模擬輸入檢查撤回、還原和確認答案。
+  const r37Base = { id:'r37-withdrawn', via:'event', title:'月月鮮烘的輸入', receivedAt:'2026-11-13T10:00:00Z', files:[], unreadable:[], qa:[], effects:[], status:{code:'withdrawn',tag:'inStWithdrawn',button:'feedback',steps:['received','read','withdrawn'],open:0,total:0,answered:0} };
+  await chrome.ev(`(()=>{const original=window.fetch;window.__r37count=0;window.__r37input=${JSON.stringify(r37Base)};window.fetch=(u,o)=>{if(String(u).startsWith('/api/input?id=r37-')){window.__r37count++;return Promise.resolve(new Response(JSON.stringify({input:window.__r37input}),{headers:{'Content-Type':'application/json'}}))}return original(u,o)}})()`);
+  async function r37Show(id, changes) {
+    await chrome.ev(`(()=>{window.__r37input={...${JSON.stringify(r37Base)},...${JSON.stringify(changes)},id:${JSON.stringify(id)}};location.hash=${JSON.stringify('#/feedback/'+id)}})()`);
+    return waitFor(()=>chrome.ev(`document.querySelector('#fb-card')?.getAttribute('data-input')===${JSON.stringify(id)}`));
+  }
+  const r37Effects=[{text:'月月鮮烘原有安排',targetKind:'task',reverted:true},{text:'月月鮮烘試飲安排',targetKind:'task',fixPending:true}];
+  let r37Ready=await r37Show('r37-withdrawn',{effects:r37Effects});
+  ok('R37 撤回標籤及撤回步驟',r37Ready && await chrome.ev(`(()=>{const n=window.SOS_NAMES.ui,c=document.querySelector('#fb-card');return c.dataset.state==='withdrawn'&&document.querySelector('#fb-meta').textContent.includes(n.inStWithdrawn)&&!!document.querySelector('[data-step="'+n.r37StepWithdrawn+'"]')})()`));
+  ok('R37 撤回列出兩項且不顯示標記或變淡',await chrome.ev(`(()=>{const n=window.SOS_NAMES,s=document.querySelector('[data-step="'+n.ui.r37StepWithdrawn+'"]'),r=[...s.querySelectorAll('#fb-changes li')];return r.length===2&&r[0].textContent.includes('月月鮮烘原有安排')&&r[1].textContent.includes('月月鮮烘試飲安排')&&r.every(x=>!x.classList.contains('reverted')&&!x.style.opacity&&!x.textContent.includes(n.ui.r37Reverted)&&!x.textContent.includes(n.ui.r61KeptTag))&&!s.textContent.includes(n.t('r37NotReverted',{n:1}))})()`));
+  ok('R37 撤回不顯示處理中、更正按鈕或已寫入',await chrome.ev(`(()=>{const n=window.SOS_NAMES.ui,t=document.querySelector('#fb-card').textContent;return !t.includes(n.fbWaitRead)&&!t.includes(n.inStWorking)&&!t.includes(n.fbRecorded)&&!document.querySelector('#f03-open')})()`));
+  const r37Count=await chrome.ev('window.__r37count'); await sleep(4000);
+  ok('R37 撤回四秒後不輪詢輸入',await chrome.ev('window.__r37count')===r37Count);
+  r37Ready=await r37Show('r37-empty',{effects:[]});
+  ok('R37 撤回沒有改動時顯示空項說明',r37Ready && await chrome.ev(`(()=>{const n=window.SOS_NAMES.ui;return document.querySelector('[data-step="'+n.r37StepWithdrawn+'"]')?.textContent.includes(n.r37WithdrawnNone)})()`));
+  const r37Updated={code:'updated',tag:'inStUpdated',button:'feedback',steps:['received','changed'],open:0,total:0,answered:0};
+  const r37Follow=[{text:'月月鮮烘舊跟進',targetKind:'followUp',targetId:'old',dueAt:'2026-11-20',reverted:true},{text:'月月鮮烘新跟進',targetKind:'followUp',targetId:'new',dueAt:'2026-11-21'}];
+  r37Ready=await r37Show('r37-updated',{status:r37Updated,effects:r37Follow});
+  ok('R37 已更新無標記，並保留未還原跟進連結',r37Ready && await chrome.ev(`(()=>{const n=window.SOS_NAMES.ui,r=[...document.querySelectorAll('#fb-changes li')];return r.length===2&&r.every(x=>!x.classList.contains('reverted')&&!x.style.opacity&&!x.textContent.includes(n.r37Reverted)&&!x.textContent.includes(n.r61KeptTag))&&!r[0].querySelector('a[href^="#/change/task/"]')&&!!r[1].querySelector('a[href="#/change/task/new"]')&&document.querySelector('#fb-card').textContent.includes(n.fbRecorded)})()`));
+  r37Ready=await r37Show('r37-no-recorded',{status:r37Updated,effects:[r37Follow[0],{text:'月月鮮烘當日說法',targetKind:'dated'}]});
+  ok('R37 只有已還原合資格項不顯示已寫入',r37Ready && await chrome.ev(`!document.querySelector('#fb-card').textContent.includes(window.SOS_NAMES.ui.fbRecorded)`));
+  r37Ready=await r37Show('r37-all-reverted',{status:r37Updated,effects:r37Follow.map(e=>({...e,reverted:true}))});
+  ok('R39 效果全部帶還原旗標時無標記及已寫入',r37Ready && await chrome.ev(`(()=>{const n=window.SOS_NAMES.ui,r=[...document.querySelectorAll('#fb-changes li')];return r.length===2&&r.every(x=>!x.classList.contains('reverted')&&!x.style.opacity&&!x.textContent.includes(n.r37Reverted)&&!x.textContent.includes(n.r61KeptTag))&&!document.querySelector('#fb-card').textContent.includes(n.fbRecorded)})()`));
+  // R61／R65／R65c：撤回或改類型後不顯示還原、保留或未能核對的聲稱。
+  const r61Restored={text:'月月鮮烘原有安排',targetKind:'task',how:'update',reverted:true};
+  const r61Kept={text:'月月鮮烘多一個來源',targetKind:'assumption',how:'reinforce'};
+  const r61Unknown={text:'月月鮮烘待核對安排',targetKind:'task',how:'update',fixPending:true};
+  r37Ready=await r37Show('r37-r61-kept',{effects:[r61Restored,r61Kept]});
+  ok('R61 撤回不顯示還原或保留標記和說明',r37Ready && await chrome.ev(`(()=>{const n=window.SOS_NAMES,s=document.querySelector('[data-step="'+n.ui.r37StepWithdrawn+'"]'),r=[...s.querySelectorAll('#fb-changes li')];return r.length===2&&r.every(x=>!x.textContent.includes(n.ui.r37Reverted)&&!x.textContent.includes(n.ui.r61KeptTag))&&!s.textContent.includes(n.t('r61KeptNote',{n:1}))&&!s.textContent.includes(n.t('r37NotReverted',{n:1}))})()`));
+  r37Ready=await r37Show('r37-r61-mixed',{effects:[r61Restored,r61Kept,r61Unknown]});
+  ok('R65 撤回不顯示還原、保留或未能核對',r37Ready && await chrome.ev(`(()=>{const n=window.SOS_NAMES,s=document.querySelector('[data-step="'+n.ui.r37StepWithdrawn+'"]'),r=[...s.querySelectorAll('#fb-changes li')];return r.length===3&&r.every(x=>!x.textContent.includes(n.ui.r37Reverted)&&!x.textContent.includes(n.ui.r61KeptTag))&&!s.textContent.includes(n.t('r61KeptNote',{n:1}))&&!s.textContent.includes('未能自動核對')})()`));
+  r37Ready=await r37Show('r37-r61-type',{status:r37Updated,corrections:[{how:'type'}],effects:[r61Restored,r61Kept,r61Unknown]});
+  ok('R65 改類型後不顯示還原、保留或未能核對',r37Ready && await chrome.ev(`(()=>{const n=window.SOS_NAMES,s=document.querySelector('[data-step="'+n.ui.fbS4+'"]'),r=[...s.querySelectorAll('#fb-changes li')];return r.length===3&&r.every(x=>!x.textContent.includes(n.ui.r37Reverted)&&!x.textContent.includes(n.ui.r61KeptTag))&&!s.textContent.includes(n.t('r61KeptNote',{n:1}))&&!s.textContent.includes('未能自動核對')})()`));
+  r37Ready=await r37Show('r37-r61-restored',{status:r37Updated,corrections:[{how:'type'}],effects:[{...r61Kept,reverted:true}]});
+  ok('R65b 改類型後來源不顯示標記及保留說明',r37Ready && await chrome.ev(`(()=>{const n=window.SOS_NAMES,s=document.querySelector('[data-step="'+n.ui.fbS4+'"]'),r=s.querySelector('#fb-changes li');return !!r&&!r.textContent.includes(n.ui.r37Reverted)&&!r.textContent.includes(n.ui.r61KeptTag)&&!s.textContent.includes(n.t('r61KeptNote',{n:1}))&&!s.textContent.includes(n.t('r37NotReverted',{n:1}))})()`));
+  r37Ready=await r37Show('r37-r61-normal',{status:r37Updated,effects:[r61Kept,r61Unknown]});
+  ok('R61 一般已更新不顯示新標記或新說明',r37Ready && await chrome.ev(`(()=>{const n=window.SOS_NAMES,s=document.querySelector('[data-step="'+n.ui.fbS4+'"]');return !s.textContent.includes(n.ui.r61KeptTag)&&!s.textContent.includes(n.t('r61KeptNote',{n:1}))&&!s.textContent.includes(n.t('r37NotReverted',{n:1}))})()`));
+  // R65c：同一目標的來源、標題及歷史日期均帶還原旗標。
+  const r65bEffects=[{text:'月月鮮烘補記來源',targetKind:'task',targetId:'r65b-task',how:'reinforce',reverted:true},{text:'月月鮮烘修改標題',targetKind:'task',targetId:'r65b-task',how:'update',reverted:true},{text:'月月鮮烘歷史日期',targetKind:'task',targetId:'r65b-task',how:'timeline',reverted:true}];
+  for (const type of [false,true]) {
+    r37Ready=await r37Show(type?'r37-r65b-type':'r37-r65b-withdrawn',type?{status:r37Updated,corrections:[{how:'type'}],effects:r65bEffects}:{effects:r65bEffects});
+    ok('R65c '+(type?'改類型':'撤回')+'：三種效果無還原或保留聲稱及變淡',r37Ready && await chrome.ev(`(()=>{const n=window.SOS_NAMES,s=document.querySelector('[data-step="'+n.ui.${type?'fbS4':'r37StepWithdrawn'}+'"]'),r=[...s.querySelectorAll('#fb-changes li')];return r.length===3&&['月月鮮烘補記來源','月月鮮烘修改標題','月月鮮烘歷史日期'].every((t,i)=>r[i].textContent.includes(t))&&r.every(x=>!x.textContent.includes(n.ui.r37Reverted)&&!x.textContent.includes(n.ui.r61KeptTag)&&!x.classList.contains('reverted')&&!x.style.opacity&&getComputedStyle(x).opacity==='1')&&!s.textContent.includes(n.t('r61KeptNote',{n:1}))&&( ${type} || (document.querySelectorAll('.fb-steps > li').length===3&&s.textContent.includes(n.ui.r37StepWithdrawn)))})()`));
+  }
+  r37Ready=await r37Show('r37-r65b-normal',{status:r37Updated,effects:r65bEffects});
+  ok('R65b 一般已更新不顯示標記或保留說明',r37Ready && await chrome.ev(`(()=>{const n=window.SOS_NAMES,s=document.querySelector('[data-step="'+n.ui.fbS4+'"]'),r=[...s.querySelectorAll('#fb-changes li')];return r.length===3&&r.every(x=>!x.textContent.includes(n.ui.r37Reverted)&&!x.textContent.includes(n.ui.r61KeptTag)&&!x.classList.contains('reverted')&&!x.style.opacity)&&!s.textContent.includes(n.t('r61KeptNote',{n:1}))})()`));
+  // R64／R65：有否待核對標記均不顯示未能核對的說明。
+  const r64Normal={text:'月月鮮烘新試飲安排',targetKind:'task',how:'update'};
+  r37Ready=await r37Show('r37-r64-unmarked',{effects:[r64Normal]});
+  ok('R65 撤回一般效果不顯示未能核對或保留說明',r37Ready && await chrome.ev(`(()=>{const n=window.SOS_NAMES,s=document.querySelector('[data-step="'+n.ui.r37StepWithdrawn+'"]'),r=s.querySelector('#fb-changes li');return !!r&&!r.textContent.includes(n.ui.r37Reverted)&&!r.textContent.includes(n.ui.r61KeptTag)&&!s.textContent.includes('未能自動核對')&&!s.textContent.includes(n.t('r61KeptNote',{n:1}))})()`));
+  r37Ready=await r37Show('r37-r64-pending',{effects:[{...r64Normal,fixPending:true},{...r64Normal,reverted:true,fixPending:true},{...r64Normal,fixPending:false}]});
+  ok('R65 撤回待核對效果不顯示未能核對',r37Ready && await chrome.ev(`(()=>{const n=window.SOS_NAMES,s=document.querySelector('[data-step="'+n.ui.r37StepWithdrawn+'"]');return s.querySelectorAll('#fb-changes li').length===3&&!s.textContent.includes('未能自動核對')})()`));
+  r37Ready=await r37Show('r37-r64-type',{status:r37Updated,corrections:[{how:'type'}],effects:[r64Normal,r61Kept]});
+  ok('R64 改類型後不顯示還原、保留或未能核對',r37Ready && await chrome.ev(`(()=>{const n=window.SOS_NAMES,s=document.querySelector('[data-step="'+n.ui.fbS4+'"]'),r=[...s.querySelectorAll('#fb-changes li')];return r.length===2&&r.every(x=>!x.textContent.includes(n.ui.r61KeptTag)&&!x.textContent.includes(n.ui.r37Reverted))&&!s.textContent.includes(n.t('r61KeptNote',{n:1}))&&!s.textContent.includes(n.t('r37NotReverted',{n:1}))})()`));
+  const r37Qa=['accept','skip','retarget','edit','nike','iphone','later','constructor','月月鮮烘下週試飲','2026-11-21','123','月月鮮烘、試飲'].map((answer,i)=>({ask:'月月鮮烘問題 '+(i+1),answer}));
+  r37Ready=await r37Show('r37-answers',{status:{code:'updated',tag:'inStUpdated',steps:['received','confirm'],open:0,total:r37Qa.length,answered:r37Qa.length},qa:r37Qa});
+  ok('R39 已知答案代號轉文字，其餘答案原樣',r37Ready && await chrome.ev(`(()=>{const n=window.SOS_NAMES.ui,r=[...document.querySelectorAll('#fb-qa li')],expected=[n.r37AnsAccept,n.r37AnsSkip,n.r37AnsRetarget,n.r39AnsEdit,'nike','iphone','later','constructor','月月鮮烘下週試飲','2026-11-21','123','月月鮮烘、試飲'];return r.length===expected.length&&r.every((x,i)=>x.textContent.includes(expected[i]))&&!document.querySelector('#fb-card').textContent.includes('accept')})()`));
 } catch (error) { ok('驗收中斷', false, String(error.stack || error)); }
 ok('瀏覽器沒有程式錯誤', !!chrome && !chrome.errors.length, chrome?.errors);
 chrome?.close();

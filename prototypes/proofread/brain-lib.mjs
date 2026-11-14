@@ -1,19 +1,21 @@
 // CrewZero 生意大腦：六項嘅狀態、推進同結果（唯一計算處）。監察台同外殼都用呢度，伺服器只讀。
 // 來源（揀一個）：
 //   示範：<資料夾>/brain/（demo-seed 建；brain.json 加 wargame/ 三個檔；reveal.json 令示範按時間逐步出現）
-//   公司紀錄（規劃書 4.6）：公司概覽成頁確認後，六項一律由帳本供料（ledger/brain/ 嘅生意體檢、商機掃描結果；客戶推進由帳本推算），試驗資料夾自動停用
+//   公司紀錄（規劃書 4.6）：公司概覽成頁確認後，六項一律由帳本供料（ledger/brain/ 嘅生意體檢、商機掃描結果；名單由帳本推算），試驗資料夾自動停用
 //   本機選項（只喺確認之前）：<資料夾>/founder/desk/brain-source.json 指向一個試驗資料夾（只讀固定檔名：*生意體檢*.md、*預演*.md、wargame/ 嘅辯論檔）
 // 紅藍對打（辯論＋轉強）嘅場次、記分、關鍵時刻由 debate-lib.mjs 計；呢度只揀最新一場做第 2 項。
 // 規則：演練同紅隊結果唔算證據；只有真實客戶行為先令證據升級（頁面分開標示）。
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+const SCHEMA = createRequire(import.meta.url)('./schema.js');
 import { readJSON, NAMES, isInboxNote } from './ask-lib.mjs';
 import { listScenarios } from './practice-lib.mjs';
 import { readMoney } from './money-store.mjs';
 import { pipelinePaidIds } from './money-lib.mjs';
 import { listMatches, summaryOf, matchIds } from './debate-lib.mjs';
 import { readDisplay, deCode, deCodeJSON, folderAssumptions } from './plain-lib.mjs';
-import { KINDS, TEAM_TYPES, KIND_LEGACY_NAME, GAP_DAYS, kindOf, norm, hasContactInfo, hasKey, nameKeys, resolveActorId, ownerKind, peopleView, diffDays } from './people-ops.mjs';
+import { KINDS, TEAM_TYPES, KIND_LEGACY_NAME, GAP_DAYS, kindOf, norm, hasContactInfo, hasKey, nameKeys, resolveActorId, taskForActor, ownerKind, peopleView, diffDays } from './people-ops.mjs';
 
 // 名稱由名稱表定（names.js 嘅 brain_<id>）
 export const ITEMS = ['checkup', 'wargame', 'scenario', 'opportunities', 'routes', 'pipeline'].map((id, i) => ({ id, no: i + 1, name: NAMES.dash['brain_' + id] }));
@@ -102,6 +104,7 @@ export function loadBrain(DIR, { now = new Date(), runs = [], packs = [], state 
       });
       Object.assign(it('pipeline'), { status: 'done', summary: NAMES.dash.pipeSummary.replace('{n}', prospects.length), detail: { ...b.pipeline, prospects }, updatedAt: b.pipeline.updatedAt || '' });
     }
+    if (Array.isArray(it('pipeline').detail?.prospects)) it('pipeline').summary = NAMES.dash.pipeSummary.replace('{n}', it('pipeline').detail.prospects.length);
     const wi = wargameItem(DIR, src, now, reveal, packs);
     if (wi) Object.assign(it('wargame'), wi);
     // 示範：路線推演喺紅藍對打完成後先開始（演示狀態由未開始 → AI 做緊 → 完成）
@@ -119,7 +122,7 @@ export function loadBrain(DIR, { now = new Date(), runs = [], packs = [], state 
     const ck = pick(/生意體檢/), sc = pick(/預演|演練/);
     // 試驗資料夾文件：有顯示用白話版本就用；最後保險機械換走編號
     // 顯示用白話版本優先；仍有編號就機械換成名稱（查唔到嘅保留並標「含內部用語」，plain-lib.mjs）
-    const actx = { assumptions: folderAssumptions(src.dir) };
+    const actx = (() => { const st = state || readJSON(path.join(DIR.ledger, 'state.json'), {}) || {}; return { assumptions: { ...Object.fromEntries(((st.company || {}).assumptions || []).filter(a => a && a.id && a.text).map(a => [a.id, a.text])), ...folderAssumptions(src.dir) }, actors: Object.fromEntries(((st.company || {}).actors || []).filter(a => a && a.id && a.name).map(a => [a.id, a.name])), milestones: Object.fromEntries((st.milestones || []).map(m => [m.id, m.short || m.title])) }; })();
     const plainMd = f => deCode(readDisplay(DIR, 'source/' + f, path.join(src.dir, f)) || '', actx);
     if (ck) { const t = plainMd(ck); Object.assign(it('checkup'), { status: 'done', summary: '最薄弱的三個環節、你可能未想到之處、目前不建議做的事', detail: { kind: 'md', file: ck, cards: mdCards(t, 'checkup') }, updatedAt: mtime(path.join(src.dir, ck)) }); }
     if (sc) { const t = plainMd(sc); Object.assign(it('scenario'), { status: 'done', summary: '模擬會面：對方的反應與你的應對', detail: { kind: 'md', file: sc, cards: mdCards(t, 'scenario') }, updatedAt: mtime(path.join(src.dir, sc)) }); }
@@ -155,14 +158,14 @@ export function loadBrain(DIR, { now = new Date(), runs = [], packs = [], state 
   const decided = {};
   for (const [cardId, packId] of Object.entries(readJSON(path.join(DIR.ledger, 'brain-decisions.json'), {}) || {})) decided[cardId] = { packId, open: packs.some(p => p.id === packId) };
   // 示範同試驗資料夾嘅結果卡：最後保險機械換走編號（紅藍對打由 debate-lib 處理）
-  const dctx = src.kind === 'folder' ? { assumptions: folderAssumptions(src.dir) } : src.kind === 'ledger' ? { assumptions: ledgerAssumptions(DIR) } : {};
+  const dctx = (() => { const st = state || readJSON(path.join(DIR.ledger, 'state.json'), {}) || {}; return { assumptions: { ...Object.fromEntries(((st.company || {}).assumptions || []).filter(a => a && a.id && a.text).map(a => [a.id, a.text])), ...(src.kind === 'folder' ? folderAssumptions(src.dir) : {}) }, actors: Object.fromEntries(((st.company || {}).actors || []).filter(a => a && a.id && a.name).map(a => [a.id, a.name])), milestones: Object.fromEntries((st.milestones || []).map(m => [m.id, m.short || m.title])) }; })();
   for (const x of items) if (x.detail && x.id !== 'wargame') x.detail = deCodeJSON(x.detail, dctx);
   return { source: { kind: src.kind, ...(src.folderOff ? { folderOff: true } : {}) }, items, feedback: feedbackOf(DIR, items, runs), decided };
 }
 
 /* ---------- 公司紀錄供料（規劃書 4.6 供料與觸發表） ----------
    生意體檢、商機掃描：外殼開 AI 做，結果寫 ledger/brain/<項目>.json；紅藍對打、情景演練：創辦人開；路線推演：由紅藍對打整合得出；
-   客戶推進：每次讀帳本即時重算（等同規劃書「外殼重算」），格位只計創辦人確認過嘅嘢。 */
+   名單：每次讀帳本即時重算（等同規劃書「外殼重算」），格位只計創辦人確認過嘅嘢。 */
 export const brainFile = (DIR, k) => path.join(DIR.ledger, 'brain', k + '.json');
 export function ledgerAssumptions(DIR) {
   const s = readJSON(path.join(DIR.ledger, 'state.json'), {}) || {};
@@ -233,7 +236,7 @@ export function deriveActors(page, ms, existing = [], opts = {}) {
     // 同一頁重複列了同一個人（名稱相同、兩邊都沒有機構）：不再新增
     if (!orgKey && cands.some(x => matched.has(x.id) && norm(x.name) === norm(name) && !orgOf(x))) continue;
     if (hasContactInfo(name)) continue;
-    let id = a.id, n = 1; while (out.some(x => x.id === id)) id = a.id + '-' + n++;
+    let id = typeof opts.makeId === 'function' ? opts.makeId('ac') : a.id, n = 1; while (out.some(x => x.id === id)) id = a.id + '-' + n++;
     fresh.add(id);
     const it = a.item || {}, kind = KINDS.includes(it.actorKind) ? it.actorKind : /客戶|付款|付費|顧客/.test(a.label + a.value) ? 'customer' : 'partner';
     const org = cut(it.org, 40), role = cut(it.role, 40);
@@ -251,9 +254,16 @@ export function deriveActors(page, ms, existing = [], opts = {}) {
     if (a.mergedInto || kindOf(a) === 'team') continue;
     for (const m of ms) if (hasKey(a, m.actorName)) a.fromMilestoneIds.push(m.id);
   }
+  const merged = new Map();
+  for (const m of ms) for (const h of m.history || []) if (h?.how === 'merge' && h.from) merged.set(h.from, m.id);
+  for (const a of out) a.fromMilestoneIds = [...new Set(a.fromMilestoneIds.map(id => {
+    const seen = new Set();
+    while (merged.has(id) && !seen.has(id)) { seen.add(id); id = merged.get(id); }
+    return id;
+  }))];
   return out;
 }
-// 客戶推進（現名「對象推進追蹤」）：對象＝名單內仍有效的外部對象（客戶、供應或合作方、投資者或資助方、顧問或協助者）；團隊成員、已不再接觸、已合併者不入格位。
+// 名單：對象＝名單內仍有效的外部對象（客戶、供應或合作方、投資者或資助方、顧問或協助者）；團隊成員、已不再接觸、已合併者不入格位。
 // 格位（0 未接觸 … 4 形成依賴，同證據五級）只由創辦人確認過嘅嘢推進；接觸（lastContact）只是「創辦人寫過與他有關的事」，不推進格位。
 // opts.state：呼叫者已疊加創辦人操作的帳本（即時顯示改正）；opts.today：測試用
 export function pipelineOf(DIR, opts = {}) {
@@ -265,9 +275,12 @@ export function pipelineOf(DIR, opts = {}) {
   // 公司概覽冇「公司以外的決策者」清單（舊格式）就由里程碑嘅決策者推出
   const allActors = Array.isArray((s.company || {}).actors) ? s.company.actors : deriveActors(page, ms);
   const todayStr = opts.today || todayLocal();
-  const view = peopleView({ ...s, company: { ...(s.company || {}), actors: allActors } }, { today: todayStr }), vById = new Map(view.actors.map(p => [p.id, p]));
-  const actors = allActors.filter(a => a && !a.mergedInto && a.status !== 'inactive' && kindOf(a) !== 'team');
   const rid = id => resolveActorId(allActors, id);
+  // 有明確對象時，共同視圖不可把其他關聯對象誤當成接觸對象。
+  const viewEvents = (s.events || []).map(e => Array.isArray(e.actorIds) && e.actorIds.length && Array.isArray(e.relatedIds)
+    ? { ...e, relatedIds: e.relatedIds.filter(id => !rid(id) || e.actorIds.some(actorId => rid(actorId) === rid(id))) } : e);
+  const view = peopleView({ ...s, events: viewEvents, company: { ...(s.company || {}), actors: allActors } }, { today: todayStr }), vById = new Map(view.actors.map(p => [p.id, p]));
+  const actors = allActors.filter(a => a && !a.mergedInto && a.status !== 'inactive' && kindOf(a) !== 'team');
   let paid = new Set();
   try {
     const money = readMoney(DIR);
@@ -295,19 +308,19 @@ export function pipelineOf(DIR, opts = {}) {
     for (const x of status) if (has(x.label)) stage = Math.max(stage, Math.max(0, EV.indexOf(NAMES.evKey(vals[x.id] ?? x.value))));
     if (paid.has(a.id)) stage = Math.max(stage, 3);
     const ids = new Set([...mine.map(x => x.id), ...myMs.map(m => m.id)]);
-    // 最近一件真事：只計你確認咗、改到呢個對象嘅假設或站點嗰次（唔計淨係記錄咗、未確認嘅事件）；有原本記錄就用你嘅原話
-    const ev = events.find(e => e.actor === 'founder' && e.type !== 'decision' && (e.relatedIds || []).some(r => ids.has(r))); // 下一個對外動作改動唔算呢個對象嘅真事
+    // 最近一件真事：有對象編號就按合併後的對象配對；舊事件沿用假設或站點關聯。
+    const ev = events.find(e => e.actor === 'founder' && e.type !== 'decision' && (Array.isArray(e.actorIds) && e.actorIds.length ? e.actorIds.some(id => rid(id) === a.id) : (e.relatedIds || []).some(r => ids.has(r)))); // 下一個對外動作改動唔算呢個對象嘅真事
     const inp = ev && (s.inputs || []).find(i => (ev.relatedIds || []).includes(i.id));
     if (ev && ev.at > latest) latest = ev.at;
     const nextM = myMs.filter(m => m.state !== 'done' && m.pathStatus === 'confirmed').sort((x, y) => (x.order || 0) - (y.order || 0))[0];
     // 下一步：創辦人（或成員）已確認的跟進工作優先；其次 AI 上次建議、已做成工作嘅（未完成）；冇就用下一個對外動作或者下一站
-    const id = a.id, pv = vById.get(id) || {}, human = pv.nextTask, tk = (s.tasks || []).find(t => rid(t.prospectId) === id && ownerKind(t.owner) === 'ai' && !['done', 'cancelled'].includes(t.status));
+    const id = a.id, pv = vById.get(id) || {}, human = pv.nextTask, tk = (s.tasks || []).find(t => String(t.id || '').startsWith('pn-') && taskForActor(allActors, t, id) && ownerKind(t.owner) === 'ai' && !['done', 'cancelled'].includes(SCHEMA.unifiedStatus('todo', t, todayStr).status)) || (s.tasks || []).find(t => taskForActor(allActors, t, id) && ownerKind(t.owner) === 'ai' && !['done', 'cancelled'].includes(SCHEMA.unifiedStatus('todo', t, todayStr).status));
     const myScenarios = scenarios.filter(sc => sc.counterpartId ? rid(sc.counterpartId) === id : sc.counterpart?.name === name).sort((x, y) => String(y.preparedAt || y.id).localeCompare(String(x.preparedAt || x.id)));
     const myIds = new Set(myScenarios.map(sc => sc.id)), review = sessions.find(session => myIds.has(session.scenarioId) && session.review);
-    const materialTask = DIR.work && (s.tasks || []).filter(t => rid(t.prospectId) === id && /^R[\w-]{1,40}$/.test(String(t.fromRun || ''))).sort((x, y) => String(y.updatedAt || '').localeCompare(String(x.updatedAt || ''))).find(t => (readJSON(path.join(DIR.work, t.fromRun, 'receipt.json'), null)?.artifacts || []).length);
+    const materialTask = DIR.work && (s.tasks || []).filter(t => taskForActor(allActors, t, id) && /^R[\w-]{1,40}$/.test(String(t.fromRun || ''))).sort((x, y) => String(y.updatedAt || '').localeCompare(String(x.updatedAt || ''))).find(t => (readJSON(path.join(DIR.work, t.fromRun, 'receipt.json'), null)?.artifacts || []).length);
     const receipt = materialTask && readJSON(path.join(DIR.work, materialTask.fromRun, 'receipt.json'), null);
     const kindCode = a.kind ? kindOf(a) : (/客戶|付款|付費|顧客/.test(label + val) ? 'customer' : 'partner');
-    // 最近接觸＝輸入（名稱配對）與「你確認過、改到這個對象的事件」（經假設／站點的編號關聯）中最新的一項：確認把對象推前一格的事件，同時就是與他的接觸。
+    // 最近接觸＝輸入（名稱配對）與符合上述對象配對的事件中最新的一項。
     // 格位高於未接觸而完全找不到接觸紀錄：不算「很久沒有接觸」（沒有紀錄不等於沒有接觸），gapDays 為空，畫面寫「未有你寫下的接觸紀錄」
     let lc = pv.lastContact || null;
     if (ev && /^\d{4}-\d{2}-\d{2}/.test(String(ev.at))) { const d0 = String(ev.at).slice(0, 10); if (!lc || d0 > lc.date) lc = { date: d0, text: String(inp ? inp.title : ev.title).replace(/^[^：]*：/, ''), inputId: inp ? inp.id : '' }; }

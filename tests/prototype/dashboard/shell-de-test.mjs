@@ -87,12 +87,22 @@ try {
   const l1 = await lf('/#/log'), l2 = await lf('/dashboard/log'), l3 = await lf('/dashboard/log?f=work');
   ok('紀錄三個篩選：決定（決定紀錄）／全部事件／全部工作；三處都係同一組、各自標示', l1 && l2 && l3 && l1.on === 'decisions' && l2.on === 'events' && l3.on === 'work' && l1.links === l2.links && l2.links === ['decisions>/#/log>' + D.logDecisions, 'events>/dashboard/log>' + D.logAll, 'work>/dashboard/log?f=work>' + D.logWork].join('|'), { l1, l2, l3 });
   ok('紀錄「全部工作」：列工作、每頁最多 8 項', await c.ev(`document.querySelectorAll('#log-rows .row-item').length`) <= 8 && await c.ev(`document.querySelectorAll('#log-rows .row-item').length`) > 0);
+  // R11：只替換測試頁面的事件回應，核對各角色及未知值。
+  await c.send('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{const old=window.fetch;window.fetch=async function(u,o){const r=await old.apply(this,arguments);if(sessionStorage.getItem('r11-log')!=='1'||String(u)!=='/api/dashboard'||!r.ok)return r;const j=await r.json();j.events=['zero','ai','founder','shell','unknown'].map((actor,i)=>({actor,at:'2026-11-13T10:00:00+00:00',type:'run',title:'R11 角色 '+i}));return new Response(JSON.stringify(j),{status:200,headers:{'Content-Type':'application/json'}})}})()` });
+  await c.ev(`sessionStorage.setItem('r11-log','1')`);
+  await c.go('about:blank');
+  await c.go(B + '/dashboard/log', 1440, 2600);
+  const r11Actors = await c.ev(`[...document.querySelectorAll('#log-rows .row-item')].map(r=>({title:r.lastElementChild.textContent,who:r.querySelector('.who').textContent}))`);
+  ok('R11 紀錄誰一欄：zero 和 ai 顯示 Zero，創辦人和系統有名稱，未知值留空', ['Zero','Zero','你','系統',''].every((who,i)=>r11Actors.some(r=>r.title==='R11 角色 '+i&&r.who===who)), r11Actors);
+  await c.ev(`sessionStorage.removeItem('r11-log')`);
+  await c.go('about:blank');
   await c.go(B + '/dashboard/system', 1440, 2600);
   ok('設定歸系統分頁：系統頁有 AI 工具設定入口，開到嘅設定畫面導航標「系統」', await c.ev(`document.querySelector('#sys-setup').getAttribute('href')==='/#/setup'`) && await (async () => { await c.go(B + '/#/setup', 1440, 2600); return (await c.ev(navOf)).cur[0] === 'system'; })());
   await c.go(B + '/dashboard/inputs', 1440, 2600);
   ok('真實進展頁：交給 Zero 的事、Zero 的工作、每週訪問都在；唯一入口是「告訴 Zero 一件事」，去首頁的盒（上載、現在開工不在這頁）', await c.ev(`!!document.querySelector('#in-inbox')&&!!document.querySelector('#in-work')&&!!document.querySelector('#in-interview')&&!document.querySelector('#doc-drop')&&!document.querySelector('#run-now')&&document.querySelector('#tell-go').getAttribute('href')==='/#quick-input'`));
   const dashSrc = fs.readFileSync(path.join(PROTO, 'dashboard.html'), 'utf8'), askSrc = fs.readFileSync(path.join(PROTO, 'ask.html'), 'utf8');
-  ok('回覆盒只有一處：監察台檔案冇送出回覆（/api/submit）；答題畫面（ask.html）有', !dashSrc.includes('/api/submit') && askSrc.includes('/api/submit'));
+  const wnSubmitSrc = (dashSrc.match(/function wnSubmit\(\)\s*\{[\s\S]*?\n  \}/) || [''])[0];
+  ok('回覆盒只有一處：看板僅接下來卡送出，答題畫面有送出', wnSubmitSrc.includes('/api/submit') && !dashSrc.replace(wnSubmitSrc, '').includes('/api/submit') && askSrc.includes('/api/submit'));
   // 深連：/dashboard#<里程碑> 預選壓縮條嗰站
   const mId = st0.milestones.find(m => m.pathStatus === 'confirmed' && m.state !== 'done').id;
   await c.go(B + '/dashboard#' + mId, 1440, 3000);
@@ -159,12 +169,14 @@ try {
   ok('首次載入唔補播脈衝', (await orb()).last === 'none', await orb());
   // 新待決：AI → 人類核心；頁頭數字滾動、待你處理卡閃一下
   const pend0 = (await api('/api/shell')).metrics.pending;
+  await c.ev(`(()=>{window.__b6Anim={bump:false,flow:false,tick:false};new MutationObserver(ms=>ms.forEach(m=>{const e=m.target;if(e.matches('.metric[data-metric=pending].bump'))window.__b6Anim.bump=true;if(e.matches('#needs.updated'))window.__b6Anim.flow=true;if(e.matches('#needs .num.tick'))window.__b6Anim.tick=true})).observe(document.querySelector('#shell'),{subtree:true,attributes:true,attributeFilter:['class']});return true})()`);
   const pk = JSON.parse(fs.readFileSync(path.join(DEMO, 'asks', 'ask-demo-accept.json'), 'utf8'));
   fs.writeFileSync(path.join(DEMO, 'asks', 'ask-de-new.json'), JSON.stringify({ ...pk, id: 'ask-de-new', title: '驗收：餐廳回饋表', askedAt: new Date().toISOString() }));
   const np = await waitFor(async () => { const x = await orb(); return x && x.last === 'ai-to-human' ? x : null; }, 15000);
   ok('新待決：脈衝方向 AI → 人類核心（data-last-pulse＝ai-to-human）', !!np, await orb());
-  ok('計數跳動：頁頭「待決事項」數字就地滾到新值、指標底線掃一下', await c.ev(`(()=>{const o=document.querySelector('[data-odo="pending"]');return o.getAttribute('aria-label')===${JSON.stringify(String(pend0 + 1))}})()`), await c.ev(`document.querySelector('[data-odo="pending"]').getAttribute('aria-label')`));
-  ok('待你處理卡：三個數更新、卡閃一下', await c.ev(`document.querySelector('#needs .needn[data-need="decision"] .num').textContent===${JSON.stringify(String(pend0 + 1))}`));
+  const headUpdated = await waitFor(() => c.ev(`(()=>{const o=document.querySelector('[data-odo="pending"]');return o&&o.getAttribute('aria-label')===${JSON.stringify(String(pend0 + 1))}&&window.__b6Anim.bump})()`), 10000);
+  ok('計數跳動：頁頭「待決事項」數字就地滾到新值、指標底線掃一下', !!headUpdated, await c.ev(`({value:document.querySelector('[data-odo="pending"]')?.getAttribute('aria-label'),animation:window.__b6Anim})`));
+  ok('待你處理卡：三個數更新、卡閃一下', !!await waitFor(() => c.ev(`document.querySelector('#needs .needn[data-need="decision"] .num').textContent===${JSON.stringify(String(pend0 + 1))}&&window.__b6Anim.flow&&window.__b6Anim.tick`), 10000), await c.ev(`window.__b6Anim`));
   // 待決轉已答：人類核心 → AI、人類核心改字 1.5 秒
   fs.mkdirSync(path.join(DEMO, 'ledger', 'answers'), { recursive: true });
   fs.writeFileSync(path.join(DEMO, 'ledger', 'answers', 'ask-de-new.json'), JSON.stringify({ answers: { accept: { value: '接受', at: new Date().toISOString() } } }));
@@ -195,10 +207,12 @@ try {
   await c.go(B + '/dashboard', 1440, 4000);
   const lab = await c.ev(`[...document.querySelectorAll('#evlist li')].map(li=>{const w=li.querySelector('.who'),t=li.querySelector('.tt');const a=w.getBoundingClientRect(),b=t.getBoundingClientRect();return {who:w.textContent,ok:a.right<=b.left+0.5&&w.scrollWidth<=w.clientWidth+1}}).filter(x=>!x.ok)`);
   ok('即時事件流：「AI 團隊」等角色標籤唔會闊過欄、唔會疊住後面文字', lab.length === 0 && await c.ev(`[...document.querySelectorAll('#evlist .who')].some(w=>w.textContent===${JSON.stringify(D.hostShell)})`), lab);
+  // 0.45.0 交給 Zero 框（已批原型 4）：扣除實際高度及上下邊距。
   // 0.44.0：另扣除已批原型畫面 6 的生意模式圖小卡（主線決定獨佔一行，見 shots-final\COMPARE-1.md）
   // 0.43.0：只扣除三個已批新元素——頁頭業績指標行、「本月至今」業績條（已批原型第 1 個畫面）、延伸功能摘要行（第 18 個畫面，啟用延伸功能後才出現），與示範徽章一樣不計入；其餘區塊仍受 900px 限制（修正紀錄 fix-log-suite1.md）
-  const fold = await c.ev(`(()=>{const b=document.querySelector('.band.b').getBoundingClientRect().bottom+scrollY;const ban=[...document.querySelectorAll('.desk-head .banner')].reduce((a,e)=>a+e.getBoundingClientRect().height+8,0);const m=document.querySelector('.desk-head .metrics');const mny=m&&m.querySelector('.metric.money')?m.getBoundingClientRect().height+8:0;const s=document.querySelector('[data-mny="strip"]');const strip=s?s.getBoundingClientRect().height+8:0;const x=document.querySelector('#ext-overview');const ext=x&&x.getBoundingClientRect().height?x.getBoundingClientRect().height+8:0;const cm=document.querySelector('#canvas-mini');const cv=cm&&!cm.hidden&&cm.getBoundingClientRect().height?cm.getBoundingClientRect().height+8:0;return {b:Math.round(b),ban:Math.round(ban),mny:Math.round(mny),strip:Math.round(strip),ext:Math.round(ext),cv:Math.round(cv)}})()`);
-  ok('首屏 1440×900：頁頭、導航、上次離開之後、壓縮條、運作環與事件流合計 ≤ 900px（唔計示範徽章、0.43.0 業績指標行、業績條、延伸功能摘要行及 0.44.0 生意模式圖小卡）', fold.b - fold.ban - fold.mny - fold.strip - fold.ext - fold.cv <= 900, fold);
+  ok('首屏高度核對時交給 Zero 框收起', await c.ev(`document.querySelector('#tell-form').hidden && !document.querySelector('.give-bar').hidden`));
+  const fold = await c.ev(`(()=>{const b=document.querySelector('.band.b').getBoundingClientRect().bottom+scrollY;const ban=[...document.querySelectorAll('.desk-head .banner')].reduce((a,e)=>a+e.getBoundingClientRect().height+8,0);const m=document.querySelector('.desk-head .metrics');const mny=m&&m.querySelector('.metric.money')?m.getBoundingClientRect().height+8:0;const s=document.querySelector('[data-mny="strip"]');const strip=s?s.getBoundingClientRect().height+8:0;const x=document.querySelector('#ext-overview');const ext=x&&x.getBoundingClientRect().height?x.getBoundingClientRect().height+8:0;const cm=document.querySelector('#canvas-mini');const cv=cm&&!cm.hidden&&cm.getBoundingClientRect().height?cm.getBoundingClientRect().height+8:0;const g=document.querySelector('#quick-input');const gs=g&&getComputedStyle(g);const give=g&&g.getBoundingClientRect().height?g.getBoundingClientRect().height+parseFloat(gs.marginTop)+parseFloat(gs.marginBottom):0;return {b:Math.round(b),ban:Math.round(ban),mny:Math.round(mny),strip:Math.round(strip),ext:Math.round(ext),cv:Math.round(cv),give:Math.round(give)}})()`);
+  ok('首屏 1440×900：頁頭、導航、上次離開之後、壓縮條、運作環與事件流合計 ≤ 900px（唔計示範徽章、0.43.0 業績指標行、業績條、延伸功能摘要行、0.44.0 生意模式圖小卡及 0.45.0 交給 Zero 框（已批原型 4））', fold.b - fold.ban - fold.mny - fold.strip - fold.ext - fold.cv - fold.give <= 900, fold);
   ok('運作環 480px', await c.ev(`Math.round(document.querySelector('#orbit').getBoundingClientRect().height)`) === 480);
   setRun(true);
   await c.go(B + '/dashboard', 1024, 4000);
@@ -254,12 +268,14 @@ try {
   await tap('nav.tabs a[data-tab="overview"]'); await sleep(1500);
   const onDash = await c.ev(`location.pathname==='/dashboard'`);
   await tap('nav.tabs a[data-tab="pending"]'); await sleep(1200);
-  await tap('#quick-event'); await sleep(800);
+  await tap('#give-open'); await sleep(800);
   await c.type('#quick-text', '農場丙今日來電，答應下星期一簽供應協議。');
+  await tap('#quick-date-today');
   await tap('#quick-send');
-  const sent = await waitFor(async () => c.ev(`/已收到/.test((document.querySelector('#quick-note')||{}).textContent||'')&&!!document.querySelector('#quick-track')`), 15000);
-  const clickLimit = 7 + requiredIds.length;
-  ok(`典型一日：開 → 作答 → 確認 → 公司現況 → 首頁告訴 Zero「發生了一件事」→ 送出，點擊 ≤ ${clickLimit}（基準 7 + 必須作答 ${requiredIds.length} 題）、全程同一列導航（零跨產品）`, clicks <= clickLimit && onDash && !!sent, { clicks, clickLimit, required: requiredIds.length, onDash, sent });
+  const sent = await waitFor(async () => c.ev(`/已收到/.test((document.querySelector('.give-receipt')||{}).textContent||'')&&!!document.querySelector('#quick-track')`), 15000);
+  // 伺服器接受沒有日期的事件後，基準改回 7。
+  const clickLimit = 8 + requiredIds.length;
+  ok(`典型一日：開 → 作答 → 確認 → 公司現況 → 首頁告訴 Zero「發生了一件事」→ 送出，點擊 ≤ ${clickLimit}（基準 8，含選擇今日 + 必須作答 ${requiredIds.length} 題）、全程同一列導航（零跨產品）`, clicks <= clickLimit && onDash && !!sent, { clicks, clickLimit, required: requiredIds.length, onDash, sent });
   ok('全程冇程式錯誤', !c.errors.length, c.errors);
 } catch (e) {
   ok('測試出錯', false, String(e && e.stack || e));

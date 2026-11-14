@@ -136,7 +136,7 @@ await attempt('10 靜態', async () => {
   const hits = [];
   for (const [nm, src] of [['dashboard.html', dash], ['orbit.js', orb]]) for (const re of bad) if (re.test(src)) hits.push(nm + ' ' + re);
   ok('10 dashboard.html 及 orbit.js 沒有「任務 + 編號」的組字寫法，也不用內部代號當標籤', hits.length === 0, hits);
-  ok('10 任務詳情視窗、作業網任務列、事件標籤都用工作標題', /modal\(t\.title, h\('dl'/.test(dash) && /h\('span', null, t\.title\)/.test(dash) && /return t \? t\.title : D\.tasksL/.test(dash));
+  ok('10 任務詳情視窗、作業網任務列、事件標籤都用工作標題', /modal\(t\.title,\s*\[\s*h\('dl'/.test(dash) && /h\('span', null, t\.title\)/.test(dash) && /return t \? t\.title : D\.tasksL/.test(dash));
   // 在最小的假 DOM 內載入 orbit.js 的 taskLabel 不可行（依賴 DOM）：改以函數原始碼求值
   const m = /function taskLabel\(id\) \{[^\n]*\}/.exec(orb);
   const S = { n: { tasksL: '任務' }, taskTitle: { t7: '準備報價單並寄出給甲餐廳的陳先生' } };

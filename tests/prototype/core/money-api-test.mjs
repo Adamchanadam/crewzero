@@ -5,16 +5,21 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { freshTestOut } from '../lib/out-guard.mjs';
 import { usePass, certifyDirect, seedCompany } from '../lib/testkit.mjs';
 
 const [PROTO, OUT, PORT_TEXT, ADAPTER] = process.argv.slice(2);
 if (!PROTO || !OUT || !PORT_TEXT || !ADAPTER) { console.log('FAIL 參數不足：需要 <原型資料夾> <輸出資料夾> <port> <假 adapter>'); process.exit(1); }
-const PORT = Number(PORT_TEXT), BASE = 'http://127.0.0.1:' + PORT, DEMO_BASE = 'http://127.0.0.1:' + (PORT + 2);
+const PORT = Number(PORT_TEXT);
+const NAMES = createRequire(import.meta.url)(path.join(PROTO, 'names.js'));
+if (!Number.isInteger(PORT) || PORT < 1 || PORT + 2 > 65535) throw new Error('需要有效的測試埠及示範埠');
+const BASE = 'http://127.0.0.1:' + PORT, DEMO_BASE = 'http://127.0.0.1:' + (PORT + 2);
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures');
 const results = [];
 const ok = (name, pass, info = '') => results.push({ name, pass: !!pass, info });
+const sameKeys = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const writeJSON = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value, null, 2)); };
 const readJSON = (file, fallback = null) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
@@ -84,6 +89,7 @@ try {
   const badAdd = await money({ ...addBody, amount: '0', files: [] });
   ok('MA-03 add 不合格（金額 0）：400，不寫待合併檔', badAdd.code === 400 && badAdd.json?.error === 'invalid' && pendingFiles().length === pendingBefore, badAdd);
   const view = await api(BASE, '/api/money');
+  ok('業績頁標記提供可用操作', !!view.json?.flags?.[addedId]?.canEdit && !!view.json?.flags?.[addedId]?.canRefund, view.json?.flags?.[addedId]);
   ok('MA-04 GET /api/money 讀到剛記下的紀錄', view.code === 200 && (view.json?.records || []).some(record => record.id === addedId), { code: view.code, records: (view.json?.records || []).map(record => record.id) });
 
   /* ---------- 加入名單並入帳：actorAdd 先於 moneyLink 先於 moneyAdd ---------- */
@@ -96,8 +102,42 @@ try {
   /* ---------- 作廢 ---------- */
   const voided = await money({ action: 'void', id: addedId, reason: '重複記錄' });
   ok('MA-06 void 成功：202，追加 moneyVoid 帶原因', voided.code === 202 && ops().some(op => op.op === 'moneyVoid' && op.target === addedId && op.value?.reason === '重複記錄'), voided);
+  const repeatedVoid = await money({ action: 'void', id: addedId, reason: '重複作廢' });
+  ok('再作廢顯示具體原因', repeatedVoid.code === 400 && repeatedVoid.json?.message === NAMES.ui.mnyErrNotConfirmed, repeatedVoid);
+  const missing = await money({ action: 'void', id: 'mn-2000-01-01-000000-000', reason: '測試' });
+  ok('紀錄不存在顯示具體原因', missing.code === 400 && missing.json?.message === NAMES.ui.mnyErrNotFound, missing);
   const badVoid = await money({ action: 'void', id: addedId, reason: '' });
   ok('MA-07 void 不合格（沒有原因）：400', badVoid.code === 400, badVoid);
+
+  /* ---------- 退款及版本鏈 ---------- */
+  const lifeAdd = await money({ action: 'add', dir: 'in', amount: '100', currency: 'HKD', date: '2026-11-10', payer: '版本測試', category: 'sales', what: '版本測試', files: [] });
+  const lifeId = lifeAdd.json?.id;
+  let count = ops().length;
+  const edit = await money({ action: 'edit', id: lifeId, amount: '120', reason: '改價' }), editId = edit.json?.id, editOps = ops().slice(count);
+  ok('修改成功：一次寫入新增及作廢兩項操作', edit.code === 202 && editOps.map(op => op.op).join(',') === 'moneyAdd,moneyVoid' && editOps[0].target === editId && editOps[1].target === lifeId, { edit, editOps });
+  const badEdit = await money({ action: 'edit', id: editId, amount: '0' });
+  ok('修改不合格：拒絕無效金額', badEdit.code === 400, badEdit);
+  const replaced = await money({ action: 'unvoid', id: lifeId });
+  ok('被取代的紀錄不能取消作廢', replaced.code === 400 && replaced.json?.message, replaced);
+  count = ops().length;
+  const voidEdit = await money({ action: 'void', id: editId, reason: '撤回修改' }), voidOps = ops().slice(count), restoredView = await api(BASE, '/api/money');
+  ok('作廢修改後紀錄：兩項操作並回復前版', voidEdit.code === 202 && voidOps.map(op => op.op).join(',') === 'moneyVoid,moneyUnvoid' && restoredView.json?.records?.find(row => row.id === lifeId)?.status === 'confirmed', { voidEdit, voidOps });
+  count = ops().length;
+  const unvoid = await money({ action: 'unvoid', id: editId }), unvoidOps = ops().slice(count);
+  ok('取消作廢成功：重新套用修改', unvoid.code === 202 && unvoidOps.map(op => op.op).join(',') === 'moneyUnvoid,moneyVoid', { unvoid, unvoidOps });
+  const badUnvoid = await money({ action: 'unvoid', id: editId });
+  ok('已確認紀錄取消作廢顯示具體原因', badUnvoid.code === 400 && badUnvoid.json?.message === NAMES.ui.mnyErrNotVoid, badUnvoid);
+  const refund = await money({ action: 'refund', id: editId, amount: '20', date: '2026-11-10', reason: '退款測試' });
+  ok('退款成功：寫入退款紀錄與操作', refund.code === 202 && readJSON(path.join(PENDING, refund.json?.id + '.json'))?.refundOf === editId && ops().some(op => op.target === refund.json?.id && op.value?.kind === 'refund'), refund);
+  const noChange = await money({ action: 'edit', id: editId });
+  const early = await money({ action: 'refund', id: editId, amount: '1', date: '2020-01-01' });
+  const expense = await money({ action: 'add', dir: 'out', amount: '30', currency: 'HKD', date: '2026-11-10', payer: '支出測試', category: 'goods', what: '支出測試', files: [] });
+  const expenseRefund = await money({ action: 'refund', id: expense.json?.id, amount: '1', date: '2026-11-10' });
+  for (const [name, response, expected] of [['沒有改動', noChange, '沒有改動'], ['退款日期早於收入', early, '退款日期不正確或早於原收入'], ['對支出退款', expenseRefund, '此紀錄不可退款']]) ok(name + ' 顯示具體 errors', response.code === 400 && response.json?.message === expected && JSON.stringify(response.json?.errors) === JSON.stringify([expected]), response);
+  const badRefund = await money({ action: 'refund', id: editId, amount: '999', date: '2026-11-10' });
+  ok('退款不合格：超過餘額顯示 errors', badRefund.code === 400 && badRefund.json?.message === '退款金額不正確或超過餘額' && JSON.stringify(badRefund.json?.errors) === JSON.stringify(['退款金額不正確或超過餘額']), badRefund);
+  const blockedVoid = await money({ action: 'void', id: editId, reason: '測試' });
+  ok('有退款的收入不可作廢', blockedVoid.code === 400 && blockedVoid.json?.message, blockedVoid);
 
   /* ---------- 補上證據 ---------- */
   const evidence = await money({ action: 'evidence', id: addedId, files: [{ name: '補充收據.jpg', data: PNG }] });
@@ -135,6 +175,8 @@ try {
   const up = await upload(), upId = up.json?.id || '';
   const upBatch = readJSON(batchFile(upId));
   ok('MA-18 importUpload 成功：202，批次檔 parsed 及原檔已存', up.code === 202 && /^mb-/.test(upId) && upBatch?.state === 'parsed' && Array.isArray(upBatch?.rows) && upBatch.rows.length > 0 && fs.existsSync(path.join(IMPORTS, upId, 'shop.csv')), { up, state: upBatch?.state });
+  const openView = await api(BASE, '/api/money');
+  ok('業績頁列出未確認批次及摘要', (openView.json?.openBatches || []).some(batch => batch.id === upId && Number.isInteger(batch.summary?.total)), openView.json?.openBatches);
   const badUp = await money({ action: 'importUpload', name: 'shop.csv', data: '%%%', kind: 'shop' });
   ok('MA-19 importUpload 不合格（不是 base64）：400', badUp.code === 400, badUp);
   const read = await api(BASE, '/api/money/import?id=' + encodeURIComponent(upId));
@@ -178,8 +220,33 @@ try {
   ok('MA-29 importCancel 成功：202，parsed → cancelled', cancel.code === 202 && readJSON(batchFile(cancelId))?.state === 'cancelled', cancel);
   const badCancel = await money({ action: 'importCancel', id: 'mb-missing' });
   ok('MA-30 importCancel 不合格（沒有這個批次）：409 stale', badCancel.code === 409, badCancel);
+  const importedIncome = importRecords.find(record => record.dir === 'in' && !record.refund && record.category !== 'funding');
+  const importedRefund = await money({ action: 'refund', id: importedIncome?.id, amount: '0.01', date: importedIncome?.date });
+  const blockedPreview = await api(BASE, '/api/money/import?id=' + encodeURIComponent(upId));
+  const blockedUndo = await money({ action: 'importUndo', id: upId });
+  ok('匯入有退款時預覽列退款，撤銷被拒且批次不變', importedRefund.code === 202 && blockedPreview.json?.undoPreview?.refundIds?.includes(importedRefund.json?.id) && blockedUndo.code === 400 && blockedUndo.json?.refundIds?.includes(importedRefund.json?.id) && readJSON(batchFile(upId))?.state === 'confirmed', { importedRefund, blockedPreview: blockedPreview.json?.undoPreview, blockedUndo });
+  const voidRefund = await money({ action: 'void', id: importedRefund.json?.id, reason: '測試完成' });
+  ok('作廢退款後可繼續撤銷匯入', voidRefund.code === 202, voidRefund);
+  const preview = await api(BASE, '/api/money/import?id=' + encodeURIComponent(upId));
+  ok('已確認批次提供撤銷預覽及退款清單', preview.code === 200 && Number.isInteger(preview.json?.undoPreview?.count) && Array.isArray(preview.json?.undoPreview?.refundIds), preview);
+  let firstUndo;
+  fs.chmodSync(batchFile(upId), 0o444);
+  try { firstUndo = await money({ action: 'importUndo', id: upId }); }
+  finally { fs.chmodSync(batchFile(upId), 0o666); }
+  const firstUndoCount = ops().filter(op => op.op === 'moneyUndoImport' && op.target === upId).length;
+  ok('撤銷操作已記下但批次更新失敗時提示重試', firstUndo.code === 409 && firstUndo.json?.error === 'busy' && firstUndo.json?.message === NAMES.ui.mnyUndoRetry && readJSON(batchFile(upId))?.state === 'confirmed' && firstUndoCount === 1, firstUndo);
+  let queuedUndo;
+  fs.chmodSync(batchFile(upId), 0o444);
+  try { queuedUndo = await money({ action: 'importUndo', id: upId }); }
+  finally { fs.chmodSync(batchFile(upId), 0o666); }
+  ok('撤銷已排隊而批次再次更新失敗時提示重試', queuedUndo.code === 409 && queuedUndo.json?.error === 'busy' && queuedUndo.json?.message === NAMES.ui.mnyUndoRetry && readJSON(batchFile(upId))?.state === 'confirmed' && ops().filter(op => op.op === 'moneyUndoImport' && op.target === upId).length === 1, queuedUndo);
   const undo = await money({ action: 'importUndo', id: upId });
+  ok('還原批次檔後重試成功且隊列只有一筆撤銷', undo.code === 202 && ops().filter(op => op.op === 'moneyUndoImport' && op.target === upId).length === 1, undo);
   ok('MA-31 importUndo 成功：202，confirmed → undone，寫 undoneAt，追加 moneyUndoImport', undo.code === 202 && readJSON(batchFile(upId))?.state === 'undone' && !!readJSON(batchFile(upId))?.undoneAt && ops().some(op => op.op === 'moneyUndoImport' && op.target === upId), undo);
+  const undoCount = ops().filter(op => op.op === 'moneyUndoImport' && op.target === upId).length;
+  writeJSON(batchFile(upId), { ...readJSON(batchFile(upId)), state: 'confirmed' });
+  const undoRetry = await money({ action: 'importUndo', id: upId });
+  ok('撤銷匯入中斷重試不重複寫操作', undoRetry.code === 202 && readJSON(batchFile(upId))?.state === 'undone' && ops().filter(op => op.op === 'moneyUndoImport' && op.target === upId).length === undoCount, undoRetry);
   const badUndo = await money({ action: 'importUndo', id: 'mb-missing' });
   ok('MA-32 importUndo 不合格（沒有這個批次）：409 stale', badUndo.code === 409, badUndo);
 
@@ -200,6 +267,15 @@ try {
     if (result.code !== 409 || result.json?.error !== 'stale' || batchText(id) !== before || ops().length !== opsCount) wrong.push([state, action, result.code, result.json?.error, batchText(id) === before ? '' : '批次檔有改動']);
   }
   ok('MA-33 匯入批次每個不准的狀態轉換：409 stale，批次檔及操作不變', wrong.length === 0, wrong);
+
+  // 撤銷後重新上載同一檔案，核對原有匯入鍵再次入帳。
+  const reupload = await upload(), reId = reupload.json?.id || '';
+  const reBatch = readJSON(batchFile(reId));
+  const reRows = reBatch?.rows || [];
+  const reConfirm = await money({ action: 'importConfirm', id: reId });
+  const reView = await api(BASE, '/api/money');
+  const reRecords = (reView.json?.records || []).filter(record => record.source === 'import' && record.status === 'confirmed');
+  ok('MA-M6 撤銷後重匯同一檔案：原匯入鍵重新入帳', reupload.code === 202 && firstIncluded.length > 0 && firstIncluded.every(key => reRows.some(row => row.importKey === key && row.status === 'ok' && row.include === true)) && reConfirm.code === 202 && reView.code === 200 && reRecords.length === firstIncluded.length && reRecords.every(record => record.importBatch === reId) && sameKeys(reRecords.map(record => record.importKey), firstIncluded), { reupload, reConfirm, reRows: reRows.map(row => [row.importKey, row.status, row.include]), reRecords });
 
   /* ---------- 收據確認題答案送兩次 ---------- */
   const receiptId = 'mn-2026-11-07-143005-123';

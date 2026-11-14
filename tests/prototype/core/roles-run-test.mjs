@@ -603,7 +603,7 @@ await attempt('D4', async () => {
 await attempt('D5', async () => {
   let W = await world('d5-route', { mutate: s => { s.teammates = [mkCard({ id: 'tm-x', milestoneIds: ['m1'] })]; s.tasks = []; s.rolesSync = { for: R.rolesKey(s), stationsAt: ['m1', 'm2', 'm3', 'm4', 'm5'], unassigned: [{ milestoneId: 'm2', why: 'x' }, { milestoneId: 'm3', why: 'x' }, { milestoneId: 'm4', why: 'x' }, { milestoneId: 'm5', why: 'x' }] }; const m1 = s.milestones.find(m => m.id === 'm1'); m1.pathStatus = 'retired'; m1.retiredDecisionId = 'dx'; } });
   W.rhythm(); let s = W.state();
-  ok('D5 路線改變令卡的站全被撤 → 卡暫停「負責的站已撤回」，milestoneIds 保留作紀錄（Z22）', s.teammates[0].lifecycle === 'paused' && s.teammates[0].pausedReason === '負責的站已撤回' && s.teammates[0].milestoneIds.join() === 'm1', s.teammates[0]);
+  ok('D5 路線改變令卡的站全被撤 → 卡暫停「負責的站已撤回」，milestoneIds 保留作紀錄（Z22）', s.teammates[0].lifecycle === 'paused' && s.teammates[0].pausedReason === '負責的里程碑已撤回' && s.teammates[0].milestoneIds.join() === 'm1', s.teammates[0]);
   const orphan = (un) => world('d5-orphan' + un.length, { mutate: s => { s.teammates = [mkCard({ id: 'tm-x', milestoneIds: ['m1'] })]; s.tasks = []; s.milestones.push({ id: 'm6', title: '新站', short: '新站', pathStatus: 'confirmed', state: 'not_started', order: 6, trial: { adoptedAt: TODAY, until: ymd(10) }, addedBy: 'founder' }); s.rolesSync = { for: R.rolesKey(s), stationsAt: ['m1', 'm2', 'm3', 'm4', 'm5'], unassigned: ['m2', 'm3', 'm4', 'm5', ...un].map(id => ({ milestoneId: id, why: 'x' })) }; } });
   W = await orphan([]); W.rhythm();
   ok('D5 上次擬崗位後新增的已確認站而沒有崗位 → 標記重擬，下一次日常工作重擬（Z22）', W.calls().some(c => c.type === 'roles'), W.callTypes());

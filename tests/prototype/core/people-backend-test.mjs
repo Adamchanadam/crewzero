@@ -56,7 +56,7 @@ try {
   const iv = packs().find(p => p.rhythm && p.rhythm.kind === 'interview');
   const cq = iv && iv.questions.filter(q => q.bind === 'contact');
   ok('十四日題：超過十四日沒有接觸的對象，每週訪問加一題（且只一題），問「下一步是？」', iv && cq.length === 1 && cq[0].contact.id === target.id && new RegExp(target.name + '已 3\\d 日沒有接觸，下一步是？').test(cq[0].ask), cq && cq.map(q => q.ask));
-  ok('十四日題：三個選項（一星期內聯絡／暫時維持／不再接觸），推薦第一個；說明「加入名單後還沒有接觸」', cq && cq[0].options.map(o => o.text).join('|') === [N.t('contactYes', { n: target.name }), N.ui.contactSnooze, N.ui.contactClose].join('|') && cq[0].options[0].rec && /加入名單後還沒有接觸/.test(cq[0].why), cq && cq[0]);
+  ok('十四日題：三個選項（一星期內聯絡／暫時維持／不再接觸），推薦第一個；說明「加入名單後還沒有接觸」', cq && cq[0].options.map(o => o.text).join('|') === [N.t('contactYes', { n: target.name }), N.ui.contactSnooze, N.ui.contactClose].join('|') && cq[0].options[0].rec && /加入聯絡人後還沒有接觸/.test(cq[0].why), cq && cq[0]);
   { const hits = (cq || []).flatMap(q => [q.ask, q.why, ...q.options.map(o => o.text)]).flatMap(t => N.styleIssues(String(t)).map(h => h.term)); ok('十四日題畫面文字零內部術語、零編號', !hits.length, hits); }
   // 暫時維持 → 兩星期內不再問
   const answerIv = async (pickIdx) => {
@@ -149,7 +149,7 @@ try {
   /* ---- 示範帳本：所有改正拒絕 ---- */
   s = state(); s.demo = true; put(s);
   const rd = await opPost('actorRename', target.id, { name: '示範改名' });
-  ok('示範帳本：名單改正一律拒絕（沿用示範拒絕字句）', rd.code === 400 && rd.j.message === N.ui.founderDemoDenied, rd.j);
+  ok('示範帳本：名單改正一律拒絕（沿用示範拒絕字句）', rd.code === 409 && rd.j.error === 'demo' && rd.j.message === N.ui.founderDemoDenied, rd.j);
 } catch (e) {
   ok('測試程式出錯', false, String(e && e.stack || e));
 } finally {

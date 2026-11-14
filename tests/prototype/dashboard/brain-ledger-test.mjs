@@ -24,7 +24,7 @@ const TRIAL = path.join(OUT, 'trial'); fs.mkdirSync(TRIAL);
 fs.writeFileSync(path.join(TRIAL, '生意體檢.md'), '# 生意體檢（試驗資料夾）\n\n## 最弱的環節\n\n### 試驗資料夾的弱位\n只喺試驗資料夾出現。\n');
 fs.writeFileSync(path.join(DATA, 'founder', 'desk', 'brain-source.json'), JSON.stringify({ dir: TRIAL }));
 const BASE = `http://127.0.0.1:${PORT}`;
-const srv = spawn(process.execPath, [path.join(PROTO, 'server.mjs'), '--port', PORT], { cwd: PROTO, env: { ...process.env, SOS_DATA: DATA, SOS_ADAPTER: ADAPTER, SOS_NO_OPEN: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+const srv = spawn(process.execPath, [path.join(PROTO, 'server.mjs'), '--port', PORT], { cwd: PROTO, env: { ...process.env, SOS_DATA: DATA, SOS_ADAPTER: ADAPTER, SOS_SHEETS: '1', SOS_NO_OPEN: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
 let log = ''; srv.stdout.on('data', d => { log += d; }); srv.stderr.on('data', d => { log += d; });
 const get = async p => (await fetch(BASE + p)).json();
 const post = async (p, body) => { const r = await fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: BASE }, body: JSON.stringify(body) }); let j = null; try { j = await r.json(); } catch { } return { code: r.status, j }; };
@@ -47,6 +47,21 @@ function answer(P, values = {}) {
   const machine = { format: 'startup-os.ask-reply/0.1', pack: P.id, confirmedAt: lib.localIso(), batch: P.questions.map(q => q.id), answers };
   const head = ['kind: ask-answer', 'ref: ' + P.id, 'option: confirm', 'rev: 1', 'hash: ' + (lib.packHash ? lib.packHash(P) : lib.fnv(JSON.stringify(P))), 'batch: false', 'shownAt: ' + lib.localIso()];
   return post('/api/submit', { kind: 'ask-answer', ref: P.id, text: head.join('\n') + '\n\n# 答案\n\n```json\n' + JSON.stringify(machine) + '\n```\n' });
+}
+// 確認單使用實際顯示版本的雜湊及事件日期作答。
+async function answerSheet(pack, basisDate) {
+  const view = await fetch(BASE + '/api/ask?id=' + encodeURIComponent(pack.id));
+  if (view.status !== 200) throw new Error('讀取確認單失敗：' + view.status);
+  const shown = await view.json();
+  const answers = pack.questions.map(q => ({ id: q.id, value: q.value, ...(q.kind !== 'money' ? { choice: 'accept' } : {}) }));
+  const machine = { format: 'startup-os.ask-reply/0.1', pack: pack.id, confirmedAt: lib.localIso(), batch: answers.map(a => a.id), answers, sheet: { basisDate, basisAssumed: false } };
+  const head = ['kind: ask-answer', 'ref: ' + pack.id, 'option: confirm', 'rev: 1', 'hash: ' + shown.hash, 'batch: false', 'shownAt: ' + lib.localIso()];
+  const seen = await seenIds();
+  const sent = await post('/api/submit', { kind: 'ask-answer', ref: pack.id, text: head.join('\n') + '\n\n```json\n' + JSON.stringify(machine) + '\n```\n' });
+  if (sent.code !== 200) throw new Error('送出確認單失敗：' + sent.code);
+  const run = await newRun(seen, r => r.kind === 'ask' && r.ref === pack.id);
+  if (!run || run.state !== 'done') throw new Error('確認單處理失敗：' + JSON.stringify(run?.error));
+  return run;
 }
 // 生意體檢之後嘅「建議開辯論」、商機掃描之後嘅「要跟進嗎？」（brain-c2-test 測試）：呢度一律答暫不，等原本嘅檢查照做
 async function declineOffers() {
@@ -71,7 +86,7 @@ const send = (method, params = {}) => new Promise((res, rej) => { const i = ++se
 const ev = async e => { const r = await send('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(e + ' -> ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text)); return r.result.value; };
 const text = sel => ev(`(document.querySelector(${JSON.stringify(sel)})||{}).innerText||''`);
 async function openChrome() {
-  chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', `--remote-debugging-port=${cport}`, `--user-data-dir=${path.join(OUT, 'profile')}`, 'about:blank'], { stdio: 'ignore' });
+  chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', `--remote-debugging-port=${cport}`, `--user-data-dir=${path.join(OUT, 'profile')}`, 'about:blank'], { env: { ...process.env, SOS_SHEETS: '1' }, stdio: 'ignore' });
   let list = null; for (let i = 0; i < 60 && !list; i++) { try { list = await (await fetch(`http://127.0.0.1:${cport}/json/list`)).json(); } catch { await sleep(250); } }
   ws = new WebSocket(list.find(t => t.type === 'page').webSocketDebuggerUrl); await new Promise(r => { ws.onopen = r; });
   ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id && pend.has(d.id)) { const p = pend.get(d.id); pend.delete(d.id); d.error ? p.rej(new Error(JSON.stringify(d.error))) : p.res(d.result); } if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text); };
@@ -125,19 +140,20 @@ try {
   /* 真實事件確認之後：格位前移 */
   seen = await seenIds();
   mode('event:event-next'); // 確認包另有「下一個對外動作」改去第 2 站（收款及寄送設定）：唔可以當該站已有真事
-  const e1 = await post('/api/intake', { kind: 'note', type: 'event', text: '與工房丙負責人會面，對方答應先試供兩批並以電郵確認。', date: lib.localIso().slice(0, 10) });
+  const eventDay = lib.localIso().slice(0, 10);
+  const e1 = await post('/api/intake', { kind: 'note', type: 'event', text: '與工房丙負責人會面，對方答應先試供兩批並以電郵確認。', date: eventDay });
   ok('記錄真實事件：收到', e1.code === 202, e1);
   const er = await newRun(seen, r => r.kind === 'note' && r.noteType === 'event');
   ok('真實事件：AI 擬好確認題', er && er.state === 'done', er);
-  const pm = (await get('/api/asks')).packs.filter(p => p.open).map(p => JSON.parse(fs.readFileSync(path.join(DATA, 'asks', p.id + '.json'), 'utf8'))).find(p => p.realEvent);
+  const pm = (await get('/api/asks')).packs.filter(p => p.open).map(p => JSON.parse(fs.readFileSync(path.join(DATA, 'asks', p.id + '.json'), 'utf8'))).find(p => p.type === 'changeList');
   ok('真實事件確認包已放上 CrewZero', !!pm, (await get('/api/asks')).packs.map(p => p.title));
   const midPipe = (await get('/api/dashboard')).brain.items.find(x => x.id === 'pipeline').detail.prospects.find(p => p.name === '工房丙');
   ok('確認之前：格位未動、最近真事唔顯示淨係記錄咗嘅事（AI 建議唔算）', midPipe && midPipe.stage === 0 && !midPipe.lastReal, midPipe);
-  seen = await seenIds();
-  await answer(pm);
-  await newRun(seen, r => r.kind === 'ask');
+  ok('確認單確認前：工房丙客戶推進格位為零', midPipe && midPipe.stage === 0, midPipe);
+  await answerSheet(pm, eventDay);
   const gp = (await get('/api/dashboard')).brain.items.find(x => x.id === 'pipeline').detail.prospects.find(p => p.name === '工房丙');
   ok('你確認真實事件之後：工房丙格位前移，最近一件真事用你嘅原話', gp && gp.stage >= 2 && /與工房丙負責人會面/.test(gp.lastReal), gp);
+  ok('確認單確認後：工房丙客戶推進至少兩格', gp && gp.stage >= 2, gp);
   const hp = (await get('/api/dashboard')).brain.items.find(x => x.id === 'pipeline').detail.prospects.find(p => p.name === '訂戶');
   ok('下一個對外動作改去收款及寄送設定：名單沒有對應服務提供者，訂戶未有真事、格位不動（試走揭出）', hp && hp.stage === 0 && !hp.lastReal, hp);
   // 體檢側卡（你可能未想到）要修改：AI 按意見出修改版（試走揭出曾經搵唔到卡內容）
@@ -171,7 +187,7 @@ try {
   /* 商機掃描：訪問日前嘅日常工作入面做（同一次工作、時限三分之一）；六日內唔重做 */
   const sp = path.join(DATA, 'ledger', 'state.json'), s3 = state();
   s3.interviews = { ...(s3.interviews || {}), nextOn: lib.localIso().slice(0, 10) }; fs.writeFileSync(sp, JSON.stringify(s3, null, 2));
-  const rhythm = () => new Promise(res => { const c = spawn(process.execPath, [path.join(PROTO, 'run.mjs'), '--type', 'rhythm', '--trigger', 'manual'], { cwd: PROTO, env: { ...process.env, SOS_DATA: DATA, SOS_ADAPTER: ADAPTER }, stdio: 'ignore' }); c.on('exit', res); });
+  const rhythm = () => new Promise(res => { const c = spawn(process.execPath, [path.join(PROTO, 'run.mjs'), '--type', 'rhythm', '--trigger', 'manual'], { cwd: PROTO, env: { ...process.env, SOS_DATA: DATA, SOS_ADAPTER: ADAPTER, SOS_SHEETS: '1' }, stdio: 'ignore' }); c.on('exit', res); });
   await waitFor(async () => !(await get('/api/dashboard')).ai.busy, 30000);
   await rhythm();
   const stR = state(), rr = (stR.runs || []).filter(r => r.type === 'rhythm').pop();

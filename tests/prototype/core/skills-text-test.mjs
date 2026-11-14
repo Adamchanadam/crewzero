@@ -37,7 +37,7 @@ ok('discuss：會議紀錄先讀檔、逐位確認講者、依規格寫草稿及
 ok('discuss：會議紀錄交出前詢問、正文帶講者對照，附件名稱正確', d.includes('要不要把以下內容交給 Zero') && d.includes('formatMap()') && d.includes('會議紀錄.md'));
 ok('TS1 會議紀錄技能寫明常用名稱表、公司概覽、改動清單及逐字稿邊界，命令白名單沒有新增', d.includes('常用名稱表') && d.includes('公司概覽') && d.includes('記住這個名稱') && d.includes('要不要交給 Zero') && d.includes('改動清單') && d.includes('會議紀錄只可寫逐字稿的內容') && !/--(?:term|names|remember)\b/.test(d));
 const minutesFormat = read(path.join(PROTO, 'meeting-minutes-format.md'));
-ok('TS2 會議紀錄規格列明名單、常用名稱表、公司概覽的次序，別名校正及逐字稿邊界', ['錯字及專有名詞只可按名單、常用名稱表及已確認公司概覽校正', '次序為名單、常用名稱表、公司概覽', '包括名單列出的別名，改用正式名字', '逐字稿出現常用名稱表列出的「另一個寫法」時，改用正式名稱', '不可寫入會議紀錄'].every(k => minutesFormat.includes(k)), minutesFormat);
+ok('TS2 會議紀錄規格列明名單、常用名稱表、公司概覽的次序，別名校正及逐字稿邊界', ['錯字及專有名詞只可按聯絡人、常用名稱表及已確認公司概覽校正', '次序為聯絡人、常用名稱表、公司概覽', '包括聯絡人列出的別名，改用正式名字', '逐字稿出現常用名稱表列出的「另一個寫法」時，改用正式名稱', '不可寫入會議紀錄'].every(k => minutesFormat.includes(k)), minutesFormat);
 ok('TS3 會議紀錄規格寫明同音或近似名稱的上下文判斷及正式寫法', ['讀音相同或只差一兩個字', '視為同一個名稱'].every(k => minutesFormat.includes(k)), minutesFormat);
 const minutesTask = read(path.join(PROTO, 'ai-minutes-draft.md'));
 ok('S3 草稿工作說明提及名稱清單、明示不是會議內容，不誤列完整概覽或重抄人名規則', minutesTask.includes('company-names.md') && minutesTask.includes('不是會議內容') && !minutesTask.includes('confirmed-page.md') && !minutesTask.includes('人名以名單為準'), minutesTask);

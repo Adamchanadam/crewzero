@@ -40,6 +40,7 @@ const waitFor = async (fn, ms = 30000, step = 300) => { const t = Date.now(); wh
 const healthy = async base => waitFor(async () => { try { return (await fetch(base + '/api/health', { signal: AbortSignal.timeout(1500) })).ok; } catch { return false; } }, 20000, 250);
 const postTo = (base) => async (p, body) => { const r = await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base }, body: JSON.stringify(body) }); let j = null; try { j = await r.json(); } catch { } return { code: r.status, j }; };
 
+const NAMES = (await imp('ask-lib.mjs')).NAMES;
 const lops = await imp('ledger-ops.mjs');
 const pace = await imp('pace-lib.mjs');
 const inb = await imp('inbound-lib.mjs');
@@ -269,7 +270,7 @@ await attempt('1 伺服器：示範實例與其他', async () => {
   resetState({ demo: true });
   for (const [o, t, v] of [['setPace', 'company', { pace: 'fast' }], ['pauseZero', 'company', {}], ['resumeZero', 'company', {}], ['rolePause', 'tm-a', {}], ['roleResume', 'tm-c', {}], ['rolesSync', 'roles', {}]]) {
     const r = await op(o, t, v);
-    ok(`1 示範實例拒絕 ${o}`, r.code === 400 && r.j && r.j.ok === false && r.j.error === 'demo' && queue().length === 0, r);
+    ok(`1 示範實例拒絕 ${o}`, r.code === 409 && r.j && r.j.ok === false && r.j.error === 'demo' && r.j.message === NAMES.ui.founderDemoDenied && queue().length === 0, r);
   }
   resetState();
   const r1 = await op('snooze', 'no-such-item', { until: localDay(3) }), r2 = await postA('/api/founder-op', { op: 'rolePauseAll', target: 'company', value: {} });

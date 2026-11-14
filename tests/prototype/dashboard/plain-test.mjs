@@ -20,7 +20,7 @@ try {
   const ctx = { claims: { B1: '有餐廳願意付較高價錢' }, routes: { S2: '先辦試食會' }, assumptions: { H1: '餐廳願意為來源付錢' }, tasks: { t5: '約見三間餐廳' }, milestones: { m2: '首張訂單' }, attacks: { R1: '餐廳只看價錢' } };
   const src = '建議以 S2 為主線，先處理 H1 同 B1（R1 已回應）；跟進 t5，目標 m2；證據二級、3 級、said；見 §3.2 及 plan.md；founderAction 欄；10-29 前完成；R99 查不到；D20 查不到。';
   const out = P.deCode(src, ctx);
-  ok('查得到嘅編號換成名稱或標題（路線、假設、論點、攻擊、工作、站點）', /「先辦試食會」路線/.test(out) && /假設「餐廳願意為來源付錢」/.test(out) && /論點「有餐廳願意付較高價錢」/.test(out) && /紅方攻擊「餐廳只看價錢」/.test(out) && /工作「約見三間餐廳」/.test(out) && /站點「首張訂單」/.test(out), out);
+  ok('查得到嘅編號換成名稱或標題（路線、假設、論點、攻擊、工作、里程碑）', /「先辦試食會」路線/.test(out) && /假設「餐廳願意為來源付錢」/.test(out) && /論點「有餐廳願意付較高價錢」/.test(out) && /紅方攻擊「餐廳只看價錢」/.test(out) && /工作「約見三間餐廳」/.test(out) && /里程碑「首張訂單」/.test(out), out);
   ok('級數同機器值換成五級名稱、數字縮寫日期寫完整', /「實際行動」/.test(out) && /「付出成本」/.test(out) && /「口頭表示」/.test(out) && /10 月 29 日/.test(out) && !/二級|3 級|\bsaid\b|10-29/.test(out), out);
   ok('查唔到嘅編號同英文欄位名原樣保留，該行加「含內部用語」標記；章節符號同檔名清走（主線 2026-10-28：畫面唔顯示檔名同 §）', /R99/.test(out) && /D20/.test(out) && !/§/.test(out) && !/plan\.md/.test(out) && /見相關章節/.test(out) && /founderFrom|founderAction/.test(out) && out.endsWith(MARK), out);
   const row = P.deCode('| 農場甲 | 接觸餐廳 | 商議中（有人講過） | 你原話（farm-notes.md §3）：「農場甲 仍有意 S2 嘅做法」；10-27 開會 |', ctx);
@@ -54,7 +54,7 @@ try {
   fs.writeFileSync(path.join(o, 'a.md'), '# 草稿\n\n跟進 t5，目標 m2。\n\n參考 §4。\n');
   const fx = SC.fixOutput(o, ctx);
   const rc = JSON.parse(fs.readFileSync(path.join(o, 'receipt.json'), 'utf8')), md = fs.readFileSync(path.join(o, 'a.md'), 'utf8');
-  ok('一般工作：收據同產出查得到嘅編號換名稱，查唔到嘅標記，章節符號清走', /工作「約見三間餐廳」/.test(rc.summary) && rc.summary.endsWith(MARK) && /站點「首張訂單」/.test(md) && /參考相關章節。/.test(md) && !/§/.test(md) && fx.marked.length === 1, { rc, md, fx });
+  ok('一般工作：收據同產出查得到嘅編號換名稱，查唔到嘅標記，章節符號清走', /工作「約見三間餐廳」/.test(rc.summary) && rc.summary.endsWith(MARK) && /里程碑「首張訂單」/.test(md) && /參考相關章節。/.test(md) && !/§/.test(md) && fx.marked.length === 1, { rc, md, fx });
 
   /* ---------- 4. 試驗資料夾顯示用版本（外殼 --plain；假 AI 交唔出 → 機械步、health.warnings） ---------- */
   const DATA = path.join(OUT, 'data'), TRIAL = path.join(OUT, 'trial');

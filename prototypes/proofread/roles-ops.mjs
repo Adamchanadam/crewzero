@@ -34,8 +34,8 @@ const CJK = /^[㐀-鿿豈-﫿]+$/;
 /* ---------- 三格權限預設（原規劃書 3.7；寫入 company.permissions，角色卡由此繼承） ---------- */
 export const PERMISSIONS_DEFAULT = {
   self: ['讀取與分析公司紀錄內的檔案', '上網研究、核對與查證，每條引用附出處', '起草內部文件與草稿（訊息草稿、簡介、清單、研究摘要）', '有訊號時草擬路線建議，不自行啟動', '更新工作、事件與系統狀態', '處理交來的資料並歸檔', '準備訪問問題'],
-  tellAfter: ['因訪問或資料而更新商業模式讀解與假設', '同一站內新增或重排工作', '擬新崗位卡及其啟用任務', '為對話或筆記中的事實建立確認題', '清走「等待對方回覆」標記'],
-  askFirst: ['任何對外發送（電郵、訊息、填表、登入、留言、發布、付款、提交）', '花錢或簽約', '作出承諾（價格、日期、條件）', '啟用崗位', '同時開第二站', '把暫定值定案', '改變站的次序或目標', '改動已確認站的標題、事件、證明、交付條件或目標日期', '採用路線選項、撤回站、轉向', '刪除或移走你的檔案', '安裝軟件或其他不可回復的操作', '新功能', '最終交付品質驗收']
+  tellAfter: ['因訪問或資料而更新商業模式讀解與假設', '同一個里程碑內新增或重排工作', '擬新崗位卡及其啟用任務', '為對話或筆記中的事實建立確認題', '清走「等待對方回覆」標記'],
+  askFirst: ['任何對外發送（電郵、訊息、填表、登入、留言、發布、付款、提交）', '花錢或簽約', '作出承諾（價格、日期、條件）', '啟用崗位', '同時開第二個里程碑', '把暫定值定案', '改變里程碑的次序或目標', '改動已確認里程碑的標題、事件、證明、交付條件或目標日期', '採用路線選項、撤回里程碑、轉向', '刪除或移走你的檔案', '安裝軟件或其他不可回復的操作', '新功能', '最終交付品質驗收']
 };
 // 公司概覽確認後（或已確認舊公司缺此欄）寫入預設；已有即原樣（不覆寫創辦人收窄後的內容）。只寫 state.company，不碰 page／confirmed。
 export function ensurePermissions(state, { source = 'default' } = {}) {
@@ -80,8 +80,8 @@ export function checkTitle(title, { actors = [], extraNames = [], styleIssues = 
   for (const a of actors || []) {
     if (!a || actorMerged(a) || !SUPPORT_KINDS.includes(kindOf(a))) continue;
     const keys = nameKeys(a);
-    if (keys.some(x => x && (x === k || x.includes(k) || k.includes(x)))) { errors.push('稱號與名單內「' + a.name + '」相似'); break; }
-    if (a.role && norm(a.role) === k) { errors.push('稱號不可用名單內真人的職銜「' + a.role + '」'); break; }
+    if (keys.some(x => x && (x === k || x.includes(k) || k.includes(x)))) { errors.push('稱號與聯絡人中「' + a.name + '」相似'); break; }
+    if (a.role && norm(a.role) === k) { errors.push('稱號不可用聯絡人中真人的職銜「' + a.role + '」'); break; }
   }
   for (const n of extraNames || []) { const x = norm(n); if (x && (x === k || x.includes(k) || k.includes(x))) { errors.push('稱號與擱置中的新對象「' + n + '」相似'); break; } }
   if ((existingTitles || []).some(x => norm(x) === k)) errors.push('已有同名崗位');
@@ -132,13 +132,13 @@ export function checkRoleCards(raw, ctx = {}) {
     if (!tc.ok) return bad(at, tc.errors[0], title);
     if (titlesSeen.has(norm(title))) return bad(at, '同一批內稱號重複', title); titlesSeen.add(norm(title));
     if (!str(c.mission, 60)) return bad(at, '缺少使命 mission（一句，最多 60 字）', title);
-    if (!Array.isArray(c.milestoneIds) || !c.milestoneIds.length) return bad(at, '崗位跟站走：milestoneIds 不可為空', title);
-    if (c.milestoneIds.some(id => !msIds.has(id))) return bad(at, '有不存在或已撤回的站', title);
-    for (const id of c.milestoneIds) { if (ownerByStation.has(id)) return bad(at, `站已有負責崗位「${ownerByStation.get(id)}」，每站只可一個`, title); }
+    if (!Array.isArray(c.milestoneIds) || !c.milestoneIds.length) return bad(at, '崗位跟里程碑走：milestoneIds 不可為空', title);
+    if (c.milestoneIds.some(id => !msIds.has(id))) return bad(at, '有不存在或已撤回的里程碑', title);
+    for (const id of c.milestoneIds) { if (ownerByStation.has(id)) return bad(at, `里程碑已有負責崗位「${ownerByStation.get(id)}」，每個里程碑只可一個`, title); }
     if (!Array.isArray(c.how) || !c.how.length || c.how.length > 3 || c.how.some(x => !str(x, 40))) return bad(at, '做法 how 須為 1 至 3 條，每條最多 40 字', title);
     if (!str(c.strategy, 80)) return bad(at, '缺少策略 strategy（一句，最多 80 字）', title);
     const supports = Array.isArray(c.supports) ? c.supports : [];
-    if (supports.some(id => !liveActorIds.has(resolveActorId(actors, id)))) return bad(at, 'supports 只可指向名單內的團隊成員或顧問', title);
+    if (supports.some(id => !liveActorIds.has(resolveActorId(actors, id)))) return bad(at, 'supports 只可指向聯絡人中的團隊成員或顧問', title);
     const targets = Array.isArray(c.targets) ? c.targets : [];
     if (targets.some(k => !TARGET_KINDS.includes(k))) return bad(at, 'targets 只可是 ' + TARGET_KINDS.join('、'), title);
     const sources = Array.isArray(c.sources) ? c.sources : [];
@@ -153,7 +153,7 @@ export function checkRoleCards(raw, ctx = {}) {
     for (const f of ['mission', 'strategy']) if (hasContactInfo(c[f]) || styleIssues(c[f]).length) return bad(at, f + ' 有聯絡方式、內部用語、編號或口語', title);
     for (const x of [...c.how, ...knowledge.map(k => k.text)]) if (hasContactInfo(x) || styleIssues(x).length) return bad(at, '做法或知識背景有聯絡方式、內部用語、編號或口語', title);
     const act = c.activation && typeof c.activation === 'object' ? c.activation : null;
-    if (!act || !str(act.title, 40) || !str(act.deliverable, 80) || !c.milestoneIds.includes(act.milestoneId)) return bad(at, '啟用任務須有 title、deliverable，並屬該崗位負責的一站', title);
+    if (!act || !str(act.title, 40) || !str(act.deliverable, 80) || !c.milestoneIds.includes(act.milestoneId)) return bad(at, '啟用任務須有 title、deliverable，並屬該崗位負責的一個里程碑', title);
     for (const id of c.milestoneIds) ownerByStation.set(id, title);
     cards.push({ title, mission: c.mission.trim(), milestoneIds: [...new Set(c.milestoneIds)], supports: [...new Set(supports.map(id => resolveActorId(actors, id)))], targets: [...new Set(targets)], how: c.how.map(x => x.trim()), strategy: c.strategy.trim(),
       sources: [...new Set(['confirmedPage', ...sources])], deliverables: [...new Set(deliverables)], knowledge: knowledge.map(k => ({ text: k.text.trim(), source: k.source.trim() })), bounds: inheritBounds(permissions, c.bounds || {}),
@@ -163,7 +163,7 @@ export function checkRoleCards(raw, ctx = {}) {
   const un = Array.isArray(raw.unassigned) ? raw.unassigned.filter(u => u && msIds.has(u.milestoneId) && str(u.why, 80)).map(u => ({ milestoneId: u.milestoneId, why: u.why.trim() })) : [];
   const unSet = new Set(un.map(u => u.milestoneId));
   const missing = confirmedIds.filter(id => !ownerByStation.has(id) && !unSet.has(id));
-  if (missing.length && !lenient) errors.push('已確認的站沒有負責崗位亦沒有說明：' + missing.join('、') + '（寫入 unassigned 並說明由統籌承擔的原因）');
+  if (missing.length && !lenient) errors.push('已確認的里程碑沒有負責崗位亦沒有說明：' + missing.join('、') + '（寫入 unassigned 並說明由統籌承擔的原因）');
   return { ok: !errors.length, errors, cards, unassigned: lenient ? un.concat(missing.map(id => ({ milestoneId: id, why: '暫由統籌承擔' }))) : un, dropped };
 }
 /* ---------- 擬崗位觸發（Z1）：state.rolesSync 照 peopleSync 形狀 { for, at, requested, packId, pending[], declined{}, lastTry, suggestedFor{} } ---------- */
@@ -403,7 +403,7 @@ export function recardAfterRoute(state, { now = '' } = {}) {
   const s = clone(state || {}); let changed = false;
   const live = (s.milestones || []).filter(m => m && m.pathStatus !== 'retired').map(m => m.id);
   for (const t of liveCards(s)) {
-    if ((t.milestoneIds || []).length && !(t.milestoneIds || []).some(id => live.includes(id)) && t.lifecycle !== 'paused') { t.lifecycleBefore = t.lifecycle || 'planned'; t.lifecycle = 'paused'; t.pausedReason = '負責的站已撤回'; if (now) t.updatedAt = now; changed = true; }
+    if ((t.milestoneIds || []).length && !(t.milestoneIds || []).some(id => live.includes(id)) && t.lifecycle !== 'paused') { t.lifecycleBefore = t.lifecycle || 'planned'; t.lifecycle = 'paused'; t.pausedReason = '負責的里程碑已撤回'; if (now) t.updatedAt = now; changed = true; }
   }
   const owned = new Set(liveCards(s).filter(t => t.lifecycle !== 'paused').flatMap(t => t.milestoneIds || [])), un = unassignedIds(s);
   // 已確認站無崗位、不在 J1 的未分配清單、創辦人沒有拒絕過、而且是上次擬崗位後才出現的站 → 標記重擬（必修 5：未分配站及已知站不會令每次路線改變都重擬）

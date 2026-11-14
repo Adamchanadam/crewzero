@@ -337,7 +337,7 @@ if ((type === 'event' || type === 'event-repair') && /^event-text-(money|money-a
   const items = labels.map(([label, turns], index) => {
     const quote = String((turns || [])[0] || '').slice(0, 10);
     if (index === 0) return { label, kind: 'founder', why: '第一位講者以創辦人身分說明安排。', quote };
-    if (index === 1 && actors[0]) return { label, kind: 'actor', actorId: actors[0].id, name: actors[0].name, why: '原話內容與名單內的職責相符。', quote };
+    if (index === 1 && actors[0]) return { label, kind: 'actor', actorId: actors[0].id, name: actors[0].name, why: '原話內容與聯絡人中的職責相符。', quote };
     return { label, kind: 'unknown', why: '原話不足以可靠判斷身分。', quote };
   });
   if (M === 'bad' && items.length) {
@@ -655,7 +655,7 @@ if ((type === 'event' || type === 'event-repair') && /^event-text-(money|money-a
       else items.push({ kind: 'newActor', name, role: M === 'people-contact' && type === 'people-sync' ? role + ' 電話 91234567' : role, actorKind: 'team', teamType: /已答應加入/.test(paren) ? 'fulltime' : 'parttime', why: '已有人負責的事寫明他負責' + role + '。' });
     }
   }
-  const legacyLines = sec('現有名單').split(/\r?\n/).filter(l => /類別未經核對/.test(l)).map(l => l.replace(/^- /, '').split('（')[0].trim());
+  const legacyLines = sec('現有聯絡人').split(/\r?\n/).filter(l => /類別未經核對/.test(l)).map(l => l.replace(/^- /, '').split('（')[0].trim());
   const legacy = legacyLines.find(n => /[A-Za-z]/.test(n)) || legacyLines[0] || '';
   if (legacy) items.push({ kind: 'actorKind', name: legacy, actorKind: 'advisor', why: '按公司概覽的描述，他提供意見而不負責營運，較接近顧問或協助者。' });
   if (M === 'people-ghost') items.push({ kind: 'newActor', name: '周先生', role: '送貨', actorKind: 'team', teamType: 'parttime', why: '測試：原文沒有的名字。' });
@@ -760,7 +760,7 @@ if ((type === 'event' || type === 'event-repair') && /^event-text-(money|money-a
   // 商機掃描：兩項測試機會（附出處）；模式 opp-bad 交錯格式；opp-code 理由夾帶假設編號（外殼要換成假設內容先放上 Founder Desk）
   const fbN = job.feedback || 0;
   const op = { summary: '（測試）找到 2 個時間窗' + (fbN ? '；已考慮你的 ' + fbN + ' 條意見' : ''), list: [
-    { kind: '時間窗', as: 'task', title: '（測試）換季菜單前一個月', why: M === 'opp-code' ? '測試理由：同 H1 有關。' : '測試理由：主廚會試用新食材。', firstTest: '（測試）本週發三個試食邀請', window: '下個月前', source: '（測試）外部事實：測試資料，查閱日期 ' + job.today },
+    { kind: '時間窗', as: 'task', title: '（測試）換季菜單前一個月', why: M === 'opp-code' ? '測試理由：同 ' + (() => { try { const a = JSON.parse(fs.readFileSync('ledger.json', 'utf8')).assumptions || []; return (a.find(x => x.text === '上班族在超市買不到新鮮烘焙的咖啡豆') || a[0] || {}).id || 'H1'; } catch { return 'H1'; } })() + ' 有關。' : '測試理由：主廚會試用新食材。', firstTest: '（測試）本週發三個試食邀請', window: '下個月前', source: '（測試）外部事實：測試資料，查閱日期 ' + job.today },
     { kind: '資助', as: 'path', title: '（測試）本地農業資助計劃', why: '測試理由：可抵銷冷藏成本。', firstTest: '（測試）下載申請指引', window: '未定', source: '（測試）外部事實：測試資料', url: 'https://example.com/test' }] };
   if (M === 'past-window') op.list[0].windowDate = '2000-01-01';
   fs.writeFileSync('out/opportunities.json', M === 'opp-bad' ? '{"list": 1' : JSON.stringify(op, null, 2));

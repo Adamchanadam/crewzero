@@ -229,7 +229,7 @@ try {
     await waitFor(() => S.c.ev(`[...document.querySelectorAll('.dq .rc-av')].every(i=>i.complete)`), 5000);
     const av = await S.c.ev(`[...document.querySelectorAll('.dq .rc-av')].map(i=>i.getAttribute('src')+':'+(i.naturalWidth>0))`);
     ok('3 頭像 URL 為 /assets/crew-role-<類別>.webp 且載入成功', av.join('|') === '/assets/crew-role-procurement.webp:true|/assets/crew-role-outreach.webp:true', av);
-    ok('3 頂部有「照 Zero 建議，全部確認」鍵（role_confirmAll）', (await texts(S.c, '#follow-all'))[0] === N.t('role_confirmAll'), await texts(S.c, '#follow-all'));
+    ok('3 頂部有「照 Zero 建議，全部確認」鍵（role_confirmAll）', (await texts(S.c, '#follow-all'))[0] === N.ui.role_confirmAll, await texts(S.c, '#follow-all'));
     ok('3 畫面沒有內部編號、短日期、內部用語', (await hygiene(S.c)).length === 0, await hygiene(S.c));
   });
 
@@ -245,7 +245,7 @@ try {
     await S.c.type(`#q-${qb.id} textarea`, '餐廳拓展主任');
     await S.c.click(`#q-${qb.id} .foot .btn.primary`);
     await S.c.click('#follow-all');
-    ok('4 「照 Zero 建議，全部確認」：直接開預覽', await waitFor(() => S.c.ev(`!!document.querySelector('#do-confirm')`), 5000), null);
+    ok('4 批量採納後直接開啟預覽並保留已修改答案', await waitFor(() => S.c.ev(`!!document.querySelector('#do-confirm')`), 5000), null);
     await S.c.click('#do-confirm');
     const m = await waitFor(() => machineOf(S.c), 8000);
     const a = m && Object.fromEntries(m.answers.map(x => [x.id, x]));
@@ -313,11 +313,7 @@ try {
     let dlg = await waitFor(() => S.c.ev(`!!document.querySelector('#do-confirm')`), 3000);
     if (!dlg) { try { await S.c.shot(path.join(OUT, 'dbg-step6.png'), null, { full: true }); } catch { } B.dbg6 = await S.c.ev(`document.querySelector('#app').innerText.slice(0, 900)`); fs.writeFileSync(path.join(OUT, 'dbg-step6.txt'), String(B.dbg6)); }
     const diag = await S.c.ev(`({ goMain: document.querySelector('#go-main')?.innerText.trim(), qs: [...document.querySelectorAll('.dq')].map(q => q.id + ':' + q.classList.contains('done')), modal: document.querySelector('.modal, #mt, dialog')?.innerText?.slice(0, 120), btns: [...document.querySelectorAll('.btn')].filter(b => b.offsetParent).map(b => b.id + ':' + b.innerText.trim()) })`);
-    ok('6 只選「接受」後可確認並開出預覽（0.40.2 的行為：選接受即可，「退回原因」題是選填）', dlg, diag);
-    if (!dlg) {   // 實際行為：選填的退回原因題也被當作必答，要再點「不用改」才開得出預覽；照創辦人的操作走完
-      await S.c.click('#q-reason .opt:nth-of-type(1)'); await S.c.click('#go-main');
-      dlg = await waitFor(() => S.c.ev(`!!document.querySelector('#do-confirm')`), 5000);
-    }
+    ok('6 只選接受即可，退回原因題選填', dlg, diag);
     if (dlg) await S.c.click('#do-confirm');
     const m = await waitFor(() => machineOf(S.c), 8000);
     ok('6 送出的答案：accept＝「接受」', m && m.answers.find(a => a.id === 'accept') && m.answers.find(a => a.id === 'accept').value === '接受', m);
@@ -346,15 +342,22 @@ try {
     if (!acc) return;
     B.accRet = acc;
     await openAsk(S.c, acc.id); await captureSubmit(S.c);
+    // 先採用其餘建議，再選退回，核對已採用的原因被清除。
+    if (await S.c.ev(`!!document.querySelector('#adopt-remaining')`)) await S.c.click('#adopt-remaining');
+    await S.c.ev(`document.querySelector('.u03-summary button')?.click()`);
+    await S.c.ev(`[...document.querySelectorAll('#q-reason button')].find(b=>b.textContent.trim()==='不對')?.click()`);
+    await S.c.ev(`[...document.querySelectorAll('#q-reason button')].find(b=>b.textContent.includes('自訂答案'))?.click()`);
     await S.c.click('#q-accept .opt:nth-of-type(2)');
     const qIds = await S.c.ev(`[...document.querySelectorAll('.dq')].map(q=>q.id)`);
-    // 「退回」之後的原因題（kind: text）：看畫面怎樣提供輸入
-    const hasBox = await S.c.ev(`!!document.querySelector('#q-reason textarea, #q-reason input')`);
-    if (!hasBox) { const rb = await S.c.ev(`document.querySelector('#q-reason') ? [...document.querySelectorAll('#q-reason .btn')].map(b=>b.id+':'+b.innerText.trim()) : null`); B.reasonUi = { qIds, hasBox, rb }; }
+    const hasBox = await S.c.ev(`!!document.querySelector('#q-reason textarea')`);
+    const hasSuggestion = await S.c.ev(`document.querySelector('#q-reason')?.innerText.includes('不用改')`);
+    if (await S.c.ev(`!!document.querySelector('#adopt-remaining')`)) await S.c.click('#adopt-remaining');
+    await S.c.ev(`document.querySelector('#toast').textContent=''`);
+    await S.c.click('#go-main');
+    const blocked = await S.c.ev(`!document.querySelector('#do-confirm') && document.querySelector('#toast')?.textContent.includes('請先回答')`);
+    ok('7 選退回後原因必填，沒有不用改建議，也不可批量採用', hasBox && !hasSuggestion && blocked, {qIds, hasBox, hasSuggestion, blocked});
     const REASON = '價錢要寫清楚每公斤多少';
     try {
-      if (!hasBox && await S.c.ev(`!!document.querySelector('#q-reason .btn')`)) { await S.c.click('#q-reason .btn'); }
-      await waitFor(() => S.c.ev(`!!document.querySelector('#q-reason textarea')`), 3000);
       await S.c.type('#q-reason textarea', REASON);
       await S.c.click('#q-reason .foot .btn.primary');
     } catch (e) { B.reasonUiErr = String(e).slice(0, 200); }
@@ -456,19 +459,17 @@ try {
     ok('9 看板今日產出的任務與帳本 items 一致（逐件對應 title）', T && T.items.map(x => x.taskId).sort().join() === ledgerIds, T && T.items.map(x => x.taskId));
     ok('9 pace：current sprint、用量 a／b＝10／80（與 ai-starts 行數及保險絲一致）', d.pace && d.pace.current === 'sprint' && d.pace.usage.used === 10 && d.pace.usage.fuse === 80, d.pace && d.pace.usage);
     ok('9 未看數一致：看板 pace.unread、deliveries 的待決驗收數、帳本未答驗收包數三者相同', d.pace.unread === PACE.unreadCount(w.openPacks()) && T.decisions.length === PACE.unreadCount(w.openPacks()), { unread: d.pace.unread, decisions: T && T.decisions.length, ledger: PACE.unreadCount(w.openPacks()) });
-    // ---- 首頁 ----
-    await S.c.go(BASE + '/#/log', 1440, 500); await S.c.go(BASE + '/#/', 1440, 1800);
-    ok('9 首頁有 #deliveries', await waitFor(() => S.c.ev(`!!document.querySelector('#deliveries')`), 12000), await S.c.ev(`document.querySelector('#app')?.innerText.slice(0,200)`));
-    const sm = (await texts(S.c, '#dv-summary'))[0] || '';
+    // 近期交付已移到公司現況。
+    await S.c.go(BASE + '/#/', 1440, 1800);
+    ok('9 待決事項沒有近期交付，並說明新位置', await S.c.ev(`!document.querySelector('#deliveries') && document.querySelector('#next-list')?.innerText.includes(window.SOS_NAMES.ui.u04Moved)`));
+    await S.c.go(BASE + '/dashboard', 1440, 2500);
+    const gotDeliveries = await waitFor(() => S.c.ev(`!!document.querySelector('#dv-today')`), 12000);
+    await waitFor(() => S.c.ev(`!!document.querySelector('#dv-meta')`), 12000);
+    const sm = (await texts(S.c, '#dv-meta'))[0] || '';
     const expectSm = [N.t('pace_sprintUntil', { d: ((+until.slice(5, 7)) + ' 月 ' + (+until.slice(8)) + ' 日') }), N.t('dv_doneN', { n: 10, m: 10 }), d.pace.usage.line, N.t('dv_stopLabel', { r: N.t('stop_itemsCap', { n: 10 }) })];
-    ok('9 首頁摘要：衝刺至…、今日做了 10 件（上限 10 件）、用量、停止原因 今日已滿 10 件 —— 全部與帳本一致', expectSm.every(x => sm.includes(x)), { sm, expectSm });
-    ok('9 首頁摘要的「做了 N 件」＝帳本 items 件數；沒有互相矛盾的件數', (sm.match(/做了\s*(\d+)\s*件/) || [])[1] === String(its.length) && (sm.match(/已滿\s*(\d+)\s*件/) || [])[1] === String(its.length), sm);
-    await expandDv(S.c);
-    await waitFor(() => S.c.ev(`document.querySelectorAll('#deliveries .dv').length>0`), 5000);
-    const outs = await S.c.ev(`[...document.querySelectorAll('#deliveries .dv-sub')].map(s=>({h:s.querySelector('.eyebrow').innerText,n:s.querySelectorAll('.dv').length}))`);
-    const outSec = outs.find(x => x.h.startsWith(N.ui.dv_outputsTitle));
-    ok('9 首頁展開：今日產出一覽件數＝10（與帳本 items 相同）', outSec && outSec.n === 10, outs);
-    ok('9 首頁交付區沒有內部編號、短日期、內部用語', (await hygiene(S.c, '#deliveries')).length === 0, await hygiene(S.c, '#deliveries'));
+    ok('9 公司現況摘要與帳本一致', gotDeliveries && expectSm.every(x => sm.includes(x)), { sm, expectSm });
+    ok('9 公司現況今日產出一覽與帳本一致', await S.c.ev(`document.querySelectorAll('#dv-items .dv').length`) === 10, T.items.length);
+    ok('9 公司現況交付區字句檢查', (await hygiene(S.c, '#dv-today')).length === 0, await hygiene(S.c, '#dv-today'));
     // ---- 團隊頁 ----
     await S.c.go(BASE + '/dashboard/team', 1440, 2500);
     ok('9 團隊頁有崗位卡', await waitFor(() => S.c.ev(`document.querySelectorAll('.mcard.tm[data-role]').length>=3`), 15000), await S.c.ev(`document.querySelectorAll('.mcard.tm').length`));
@@ -534,8 +535,11 @@ try {
     ok('10b 外殼套用：health.pausedByFounder true；其餘工作仍是 planned（沒有被偷偷做）', s.health.pausedByFounder === true && s.tasks.filter(t => /^tp/.test(t.id) && t.status === 'planned').length === 4, { h: s.health, tp: s.tasks.filter(t => /^tp/.test(t.id)).map(t => t.status) });
     const d = await getJ(BASE, '/api/dashboard'), T = d.deliveries.today;
     ok('10b 看板：停止原因＝「你已暫停 Zero，今日停止」；pace.zero.paused true；今日件數與帳本一致', T.stopReason === 'paused' && T.stopText === N.t('stop_paused') && d.pace.zero.paused === true && T.count === 2, { stopReason: T.stopReason, stopText: T.stopText, count: T.count, zero: d.pace.zero });
-    const sm = await (async () => { await S.c.go(BASE + '/#/log', 1440, 500); await S.c.go(BASE + '/#/', 1440, 1800); await waitFor(() => S.c.ev(`!!document.querySelector('#dv-summary')`), 10000); return (await texts(S.c, '#dv-summary'))[0] || ''; })();
-    ok('10b 首頁摘要：做了 2 件、停止原因為暫停', sm.includes(N.t('dv_doneN', { n: 2, m: 10 })) && sm.includes(N.t('dv_stopLabel', { r: N.t('stop_paused') })), sm);
+    await S.c.go(BASE + '/dashboard', 1440, 2500);
+    await waitFor(() => S.c.ev(`!!document.querySelector('#dv-meta')`), 12000);
+    const sm = (await texts(S.c, '#dv-meta'))[0] || '';
+    ok('10b 公司現況摘要：做了 2 件、停止原因為暫停', sm.includes(N.t('dv_doneN', { n: 2, m: 10 })) && sm.includes(N.t('dv_stopLabel', { r: N.t('stop_paused') })), sm);
+    ok('10b 公司現況交付區字句檢查', (await hygiene(S.c, '#dv-today')).length === 0, await hygiene(S.c, '#dv-today'));
     // 暫停期間再開工：跳過；恢復後可再做
     const before = w.calls().length; w.rhythm();
     ok('10b 暫停期間再開工：skipReason pausedByFounder，不開 AI', w.lastRun().skipReason === 'pausedByFounder' && w.calls().length === before, w.lastRun());
@@ -556,15 +560,14 @@ try {
     ok('9c 外殼按「處理過的件」計上限：10 件（含卡住的 1 件）即停，stopReason itemsCap', its.length === 10 && run.stopReason === 'itemsCap' && delivered === 9, { n: its.length, delivered, stop: run.stopReason });
     const d = await getJ(BASE, '/api/dashboard'), T = d.deliveries.today;
     ok('9c 看板件數與外殼同一個數：deliveries.today.count＝run.items 件數＝上限；停止原因「今日已滿 10 件」', T.count === its.length && T.cap === 10 && T.stopText === N.t('stop_itemsCap', { n: 10 }), { count: T.count, cap: T.cap, stopText: T.stopText });
-    await S.c.go(BASE + '/#/log', 1440, 500); await S.c.go(BASE + '/#/', 1440, 1800); await waitFor(() => S.c.ev(`!!document.querySelector('#dv-summary')`), 10000);
-    const sm = (await texts(S.c, '#dv-summary'))[0] || '';
-    ok('9c 首頁摘要內部一致：「做了 N 件」與「已滿 K 件」的 N＝K＝10，不出現 9 件配已滿 10 件', (sm.match(/做了\s*(\d+)\s*件/) || [])[1] === '10' && (sm.match(/已滿\s*(\d+)\s*件/) || [])[1] === '10', { sm });
-    await expandDv(S.c);
-    await waitFor(() => S.c.ev(`document.querySelectorAll('#deliveries .dv').length>0`), 5000);
-    const outs = await S.c.ev(`[...document.querySelectorAll('#deliveries .dv-sub')].map(s=>({h:s.querySelector('.eyebrow').innerText,n:s.querySelectorAll('.dv').length}))`);
-    const outSec = outs.find(x => x.h.startsWith(N.ui.dv_outputsTitle));
-    ok('9c 今日產出一覽件數＝實際交付件數（卡住的沒有產出，不在清單）', outSec && outSec.n === delivered && T.items.length === delivered, { outs, delivered, items: T.items.length });
-    B.blockedNote = { summaryN: (sm.match(/做了\s*(\d+)\s*件/) || [])[1], listN: outSec && outSec.n };
+    await S.c.go(BASE + '/dashboard', 1440, 2500);
+    await waitFor(() => S.c.ev(`!!document.querySelector('#dv-meta')`), 12000);
+    const sm = (await texts(S.c, '#dv-meta'))[0] || '';
+    const listN = await S.c.ev(`document.querySelectorAll('#dv-items .dv').length`);
+    ok('9c 公司現況摘要件數一致，今日產出只列實際交付', sm.includes(N.t('dv_doneN', { n: 10, m: 10 })) && sm.includes(N.t('dv_stopLabel', { r: T.stopText })) && listN === delivered && T.items.length === delivered, { sm, listN, delivered });
+    ok('9c 公司現況交付區字句檢查', (await hygiene(S.c, '#dv-today')).length === 0, await hygiene(S.c, '#dv-today'));
+    B.blockedNote = { summaryN: String(T.count), listN };
+
   });
 
   /* =====================================================================

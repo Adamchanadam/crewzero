@@ -21,7 +21,7 @@ let state = { company: { assumptions: [
   { id: 'boundary', changedAt: '2026-10-09T12:00:00Z' },
   { id: 'retired', status: 'retired', milestoneIds: ['m1'], changedAt: '2020-01-01' }
 ] }, milestones: [{ id: 'm3', order: 3, pathStatus: 'confirmed' }, { id: 'm2', order: 2, pathStatus: 'confirmed' }, { id: 'm1', order: 1, pathStatus: 'confirmed' }] };
-const ctx = { ...ops, NAMES, Date, clockNow: () => fixedNow, loadState: () => state, listMatches: () => [], brainSource: () => null, DIR: {}, OPP_KINDS: ['政策','資助','時間窗','競爭空隙'] };
+const ctx = { ...ops, ...((itemList) => ({ forZeroIds: (state, today) => new Set(itemList(state, { today, forZero: true }).map(item => `${item.kind}:${item.id}`)) }))((await import(pathToFileURL(path.join(root, 'item-ops.mjs')))).itemList), NAMES, Date, todayIso: () => '2026-11-06', clockNow: () => fixedNow, loadState: () => state, listMatches: () => [], brainSource: () => null, DIR: {}, OPP_KINDS: ['政策','資助','時間窗','競爭空隙'] };
 vm.createContext(ctx);
 vm.runInContext(part(run, 'const opportunityTitle =', 'const checkupStale') + part(run, 'function brainLedger()', '// 創辦人上次對呢一項') + '\nthis.brainLedger=brainLedger; this.checkOpportunities=checkOpportunities; this.rejectedOpportunities=rejectedOpportunities;', ctx);
 const hints = ctx.brainLedger().hints;
@@ -32,7 +32,7 @@ assert.equal(ctx.brainLedger().hints.lowestForNextStations.length, 0);
 assert.equal(ctx.brainLedger().hints.unchanged28Days.length, 0);
 
 // 經收到準備要求的正式函數，讀回收件匣，再由外殼函數寫出 request.md。
-const tmp = makeTestTemp('crewzero-ticket3-');
+const tmp = process.argv[3] ? fs.mkdtempSync(path.join(path.resolve(process.argv[3]), 'crewzero-ticket3-')) : makeTestTemp('crewzero-ticket3-');
 try {
   const inbox = path.join(tmp, 'inbox'), sb = path.join(tmp, 'sandbox');
   fs.mkdirSync(inbox); fs.mkdirSync(sb);
@@ -40,7 +40,7 @@ try {
   const oldCardMarkers = ['舊身份標記', '舊背景標記', '舊立場標記', '舊利益標記', '舊決策標記', '舊顧慮標記', '舊風格標記'];
   person.persona = Object.fromEntries(['identity','background','stance','interests','decision','concerns','style'].map((k,i) => [k, { text: oldCardMarkers[i] }]));
   const dirs = { inbox, data: tmp, company: tmp, ledger: tmp }; let sequence = 0;
-  const x = { fs, path, DIR: dirs, ROOT: root, NOTE_TYPES: ['practice-prep'], counterpartsOf: () => [person], fileStamp: () => 'test' + (++sequence), U: NAMES.ui, localIso: () => '2026-11-06', getTask: () => null, loadState: () => ({ company: { actors: [{ id: 'P1', name: person.name }] } }), step() {}, newSandbox: () => sb, brainSource: () => null, writeConfirmedPage() {}, writeJSON: (p,v) => fs.writeFileSync(p, JSON.stringify(v)), runAIStep: async () => {}, NAMES };
+  const x = { fs, path, DIR: dirs, ROOT: root, NOTE_TYPES: ['practice-prep'], counterpartsOf: () => [person], fileStamp: () => 'test' + (++sequence), newInputId: () => { const ref = 'test' + (++sequence); return { ref, id: 'in-' + ref }; }, U: NAMES.ui, localIso: () => '2026-11-06', getTask: () => null, loadState: () => ({ company: { actors: [{ id: 'P1', name: person.name }] } }), step() {}, newSandbox: () => sb, brainSource: () => null, writeConfirmedPage() {}, writeJSON: (p,v) => fs.writeFileSync(p, JSON.stringify(v)), runAIStep: async () => {}, NAMES };
   vm.createContext(x);
   vm.runInContext(part(server, 'function receiveNote(', 'function chatHost()') + part(run, 'async function handlePracticePrep(', 'async function handleDebrief(').split('async function finishPracticePrep(')[0] + '\nthis.receiveNote=receiveNote; this.handlePracticePrep=handlePracticePrep;', x);
   async function prepare(body) {
@@ -70,9 +70,11 @@ try {
   assert.equal(mem[path.join('ledger', 'opportunity-decisions.json')].first.laterCount, 1);
   let out = ctx.checkOpportunities({ list: [{ ...item, previousId: 'first' }] }, '2026-11-06', { counterparts: [], rejectedOpportunities: [], knownOpportunityIds: ['first'] });
   assert.equal(out.ok, true); assert.equal(out.result.list[0].previousId, 'first');
-  Object.assign(ctx, { plainOf: x => x, loadPage: () => ({}), offered: () => false, openRhythm: () => false, rhythmPack: (_name, pack) => pack, placePacks: (_dirs, packs) => packs, noteOffer() {}, log() {} });
+  let offeredPack;
+  Object.assign(ctx, { plainOf: x => x, loadPage: () => ({}), offered: () => false, openRhythm: () => false, rhythmPack: (_name, pack) => pack, placeTyped: packs => { offeredPack = packs[0]; return [{ id: 'test-pack', title: offeredPack.title, count: offeredPack.questions.length }]; }, noteOffer() {}, log() {} });
   vm.runInContext(part(run, 'function offerOpportunities(', '// 外殼代你交要求') + '\nthis.offerOpportunities=offerOpportunities;', ctx);
-  const offeredPack = ctx.offerOpportunities({ id: 'run' }, { updatedAt: 'now', list: [{ ...out.result.list[0], title: '改寫標題' }] });
+  const placed = ctx.offerOpportunities({ id: 'run' }, { updatedAt: 'now', list: [{ ...out.result.list[0], title: '改寫標題' }] });
+  assert.equal(placed.id, 'test-pack');
   assert.equal(offeredPack.questions[0].oppData.previousId, 'first');
   offeredPack.questions[0].opp = 'second';
   ctx.answer({}, offeredPack, { answers: { o1: { value: U.oppLater } } });
@@ -102,5 +104,5 @@ try {
   assert.equal(out.ok, true); assert.equal(Object.hasOwn(out.result.list[0], 'previousId'), false);
   out = ctx.checkOpportunities({ list: [{ ...item, title: '新機會', previousId: 'last-result' }] }, '2026-11-06', { knownOpportunityIds: ['last-result'] });
   assert.equal(out.result.list[0].previousId, 'last-result');
-} finally { assertTestOut(tmp); fs.rmSync(tmp, { recursive: true, force: true }); }
+} finally { if (!process.argv[3]) { assertTestOut(tmp); fs.rmSync(tmp, { recursive: true, force: true }); } }
 console.log('PASS 工作票 3 補完：hints、準備要求、暫不次數');

@@ -6,7 +6,7 @@
 // 戊：修正後仍不合格而丟棄 → 修正提示指出欄位及可用的值；回饋頁及首頁不顯示「沒有影響」，改為說明款項未能記入及「記一筆」。
 // 己：收據跟進（FOLLOWUP.md）：只有文字的款項兩種狀態均提示「款項未能記入」、目標數字反例不提示；確認入帳後不再「沒有影響」、不入帳照舊。
 // 庚：0.44.0 R 線（docs/evidence/journey-0440/dispatch/brief-r1.md；impl-plan.md 第 9.8 節）：支出對方寫自己公司、退款單、月結單、
-//     早於事件日期的跟進（寬鬆丟棄）、可能重複入帳提示（收據確認題及「記一筆」），及沒有相近紀錄時不提示的反例。截圖放 <輸出>/shots-dup/。
+//     早於事件日期的跟進轉為雜項、可能重複入帳提示（收據確認題及「記一筆」），及沒有相近紀錄時不提示的反例。截圖放 <輸出>/shots-dup/。
 // 用法：node receipt-event-test.mjs <chrome> <輸出資料夾> <原型資料夾> <假 adapter> <port>
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +15,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { freshTestOut } from '../lib/out-guard.mjs';
 import { openChrome, sleep } from '../lib/cdp-lib.mjs';
-import { certifyDirect, seedCompany, usePass } from '../lib/testkit.mjs';
+import { certifyDirect, seedCompany, usePass, forgetPass } from '../lib/testkit.mjs';
 
 const [CHROME, OUT, PROTO_ARG, ADAPTER, PORT_TEXT] = process.argv.slice(2);
 const PROTO = path.resolve(PROTO_ARG), PORT = Number(PORT_TEXT);
@@ -63,6 +63,7 @@ else {
 
 /* 丙至戊：真實伺服器及外殼（假 AI） */
 const servers = [];
+const activePorts = new Map();
 function instance(name, port, prep) {
   const DATA = path.join(OUT, name, 'data');
   fs.mkdirSync(DATA, { recursive: true });
@@ -74,9 +75,15 @@ function instance(name, port, prep) {
   return { DATA, BASE: `http://127.0.0.1:${port}`, port };
 }
 async function start(inst) {
+  const old = activePorts.get(inst.port);
+  if (old && old.exitCode === null && old.signalCode === null) {
+    const ended = new Promise(resolve => old.once('exit', resolve));
+    old.kill(); await ended;
+    forgetPass(inst.BASE);
+  }
   await certifyDirect(inst.DATA, PROTO, ADAPTER);
-  const srv = spawn(process.execPath, [path.join(PROTO, 'server.mjs'), '--port', String(inst.port)], { cwd: PROTO, env: { ...process.env, SOS_DATA: inst.DATA, SOS_ADAPTER: ADAPTER, SOS_NO_OPEN: '1' }, stdio: 'ignore', windowsHide: true });
-  servers.push(srv);
+  const srv = spawn(process.execPath, [path.join(PROTO, 'server.mjs'), '--port', String(inst.port)], { cwd: PROTO, env: { ...process.env, SOS_DATA: inst.DATA, SOS_ADAPTER: ADAPTER, SOS_SHEETS: '1', SOS_NO_OPEN: '1' }, stdio: 'ignore', windowsHide: true });
+  servers.push(srv); activePorts.set(inst.port, srv);
   await waitFor(async () => (await fetch(inst.BASE + '/api/health')).ok, 20000);
   await usePass(inst.BASE);
 }
@@ -90,9 +97,33 @@ async function tell(inst, data = JPEG) {
 const moneyQs = (inst, input) => { const pack = input && input.packId ? readJSON(path.join(inst.DATA, 'asks', input.packId + '.json')) : null; return { pack, qs: (pack && pack.questions || []).filter(q => q.kind === 'money') }; };
 const idle = inst => waitFor(async () => { const d = (await api(inst.BASE, '/api/dashboard')).j; return d && d.ai && !d.ai.busy; }, 60000, 500);
 const recordsOf = async (inst, inputId) => ((await api(inst.BASE, '/api/money')).j?.records || []).filter(r => (r.evidence || []).some(e => e.inputId === inputId));
+// 確認單以事件發生日期作依據；收支行使用產品提供的選項。
+async function answerSheet(inst, pack, choices = {}) {
+  const view = await api(inst.BASE, '/api/ask?id=' + encodeURIComponent(pack.id));
+  if (view.code !== 200) throw new Error('讀取確認單失敗：' + view.code);
+  const answers = pack.questions.map(q => ({ id: q.id, value: q.value, ...(q.kind !== 'money' ? { choice: 'accept' } : {}), ...(choices[q.id] || {}) }));
+  const now = new Date().toISOString();
+  const machine = { format: 'startup-os.ask-reply/0.1', pack: pack.id, confirmedAt: now, batch: answers.map(a => a.id), answers, sheet: { basisDate: '2026-11-12', basisAssumed: false } };
+  const text = ['kind: ask-answer', 'ref: ' + pack.id, 'option: confirm', 'rev: 1', 'hash: ' + view.j.hash, 'batch: false', 'shownAt: ' + now, '', '```json', JSON.stringify(machine), '```', ''].join('\n');
+  const seen = new Set(((await api(inst.BASE, '/api/status')).j?.runs || []).map(r => r.id));
+  const sent = await api(inst.BASE, '/api/submit', { kind: 'ask-answer', ref: pack.id, text });
+  if (sent.code !== 200) throw new Error('確認單送出失敗：' + sent.code + ' ' + JSON.stringify(sent.j));
+  const run = await waitFor(async () => ((await api(inst.BASE, '/api/status')).j?.runs || []).find(r => !seen.has(r.id) && r.kind === 'ask' && r.ref === pack.id && ['done', 'failed'].includes(r.state)), 60000);
+  if (!run || run.state !== 'done') throw new Error('確認單處理失敗：' + JSON.stringify(run));
+  return sent;
+}
+// 已答的入帳題：舊版卡內有 #money-answer-<題號>；0.45.0 起答完整組收起為「已答」摘要（.u03-summary），內容同由 moneySummary 產生
+const answeredText = qid => `(document.querySelector('#money-answer-${qid}')||{}).innerText||[...document.querySelectorAll('.u03-summary .qa li')].map(e=>e.innerText).join(' ')||''`;
 async function answer(chrome, inst, packId, qid, edit) {
   await usePass(inst.BASE, chrome);
   await chrome.go(inst.BASE + '/#/ask/' + packId, 1440, 1500);
+  const pack = readJSON(path.join(inst.DATA, 'asks', packId + '.json'));
+  if (pack?.type === 'changeList') {
+    const shown = await waitFor(() => chrome.ev(`!!document.querySelector('#q-${qid}')`), 15000);
+    const text = shown ? await chrome.ev(`document.querySelector('#q-${qid}').innerText`) : '';
+    if (!edit) await answerSheet(inst, pack);
+    return { shown: !!shown, text, done: !edit };
+  }
   const shown = await waitFor(() => chrome.ev(`(()=>{const q=document.querySelector('#q-${qid}');return !!q&&!!document.querySelector('#money-confirm-${qid}')})()`), 15000);
   const text = shown ? await chrome.ev(`document.querySelector('#q-${qid}').innerText`) : '';
   if (shown && edit) {
@@ -101,7 +132,7 @@ async function answer(chrome, inst, packId, qid, edit) {
     await chrome.ev(`(()=>{const e=document.querySelector('#money-category-${qid}');e.value=${JSON.stringify(edit)};e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return e.value;})()`);
     await chrome.click('#money-edit-save-' + qid);
   } else if (shown) await chrome.click('#money-confirm-' + qid);
-  const done = shown && await waitFor(() => chrome.ev(`(document.querySelector('#money-answer-${qid}')||{}).innerText||''`), 10000);
+  const done = shown && await waitFor(() => chrome.ev(answeredText(qid)), 10000);
   if (done) { await chrome.click('#go-main'); await sleep(600); await chrome.click('#do-confirm'); }
   return { shown: !!shown, text, done };
 }
@@ -116,14 +147,21 @@ try {
   const r1 = await tell(real), m1 = moneyQs(real, r1.input), q1 = m1.qs[0];
   ok('RE-09 重播真實原輸出：出一條入帳題，金額 HK$1,293.50、日期 2026-11-06、類別改用 otherOut', r1.input && r1.input.status === 'awaitingFounder' && m1.qs.length === 1 && q1.money.amountCents === 129350 && q1.money.date === '2026-11-06' && q1.money.dir === 'out' && q1.money.category === 'otherOut', { status: r1.input && r1.input.status, qs: m1.qs.map(q => q.money) });
   if (q1) {
-    const a1 = await answer(chrome, real, r1.input.packId, q1.id, 'tools');
+    // 主線 11-14 01:4x 裁決：確認單收支行只有「入帳」「不入帳」（原型 02 已批）；改類別在入帳後用 F05「修改」（makeEdit）
+    const a1 = await answer(chrome, real, r1.input.packId, q1.id, '');
     ok('RE-10 確認題顯示所用類別（其他支出）', a1.text.includes(N.ui.mnyCat_otherOut), a1.text.slice(0, 400));
     await sleep(1500); await idle(real);
-    const done1 = await waitFor(() => { const i = ((readJSON(path.join(real.DATA, 'ledger', 'state.json')) || {}).inputs || []).find(x => x.id === r1.id); return i && i.status === 'processed' ? i : null; });
-    const recs1 = await waitFor(async () => { const r = await recordsOf(real, r1.id); return r.length ? r : null; }, 30000);
+    const done1 = a1.done && await waitFor(() => { const i = ((readJSON(path.join(real.DATA, 'ledger', 'state.json')) || {}).inputs || []).find(x => x.id === r1.id); return i && i.status === 'processed' ? i : null; });
+    const recs1 = a1.done && await waitFor(async () => { const r = await recordsOf(real, r1.id); return r.length ? r : null; }, 30000);
     await sleep(3000);
-    const again1 = await recordsOf(real, r1.id);
-    ok('RE-11 「修改後入帳」改類別為 tools 後只入一筆（來源收據、金額及類別正確）', !!done1 && again1.length === 1 && again1[0].amountCents === 129350 && again1[0].category === 'tools' && again1[0].source === 'receipt', { status: done1 && done1.status, recs: (recs1 || []).map(r => [r.amountCents, r.category, r.source]), again: again1.map(r => [r.amountCents, r.category]) });
+    const booked1 = (recs1 || []).find(r => r.status === 'confirmed');
+    const edit1 = booked1 ? await api(real.BASE, '/api/money', { action: 'edit', id: booked1.id, category: 'tools' }) : null;
+    const after1 = edit1?.code === 202 && await waitFor(async () => {
+      const all = await recordsOf(real, r1.id), next = all.find(r => r.replaces === booked1.id && r.status === 'confirmed'), old = all.find(r => r.id === booked1.id);
+      return next && old && old.status !== 'confirmed' ? all : null;
+    }, 30000);
+    const again1 = (after1 || await recordsOf(real, r1.id)).filter(r => r.status === 'confirmed');
+    ok('RE-11 照原類別入帳一筆，之後用「修改」改類別為 tools：只餘一筆有效紀錄（來源收據、金額及類別正確）', !!done1 && booked1?.category === 'otherOut' && again1.length === 1 && again1[0].replaces === booked1.id && again1[0].amountCents === 129350 && again1[0].category === 'tools' && again1[0].source === 'receipt', { status: done1 && done1.status, booked: booked1 && [booked1.amountCents, booked1.category, booked1.source], edit: edit1, again: again1.map(r => [r.amountCents, r.category, r.replaces]) });
   }
 
   /* 丁：假 AI 照真實形狀交回 */
@@ -141,18 +179,29 @@ try {
   }
 
   /* 戊：修正後仍不合格（附件名不是今次附件）而丟棄 */
-  const dropped = instance('dropped', PORT + 4, DATA => { const ev = readJSON(FIXTURE); ev.items[0].file = 'IMG_9999.jpg'; fs.writeFileSync(path.join(DATA, 'replay-event.json'), JSON.stringify(ev, null, 2)); });
+  const dropped = instance('dropped', PORT + 3, DATA => { const ev = readJSON(FIXTURE); ev.items[0].file = 'IMG_9999.jpg'; fs.writeFileSync(path.join(DATA, 'replay-event.json'), JSON.stringify(ev, null, 2)); });
   await start(dropped);
   const r3 = await tell(dropped);
   await idle(dropped);
-  const sb = path.join(dropped.DATA, 'sandbox'), repair = (fs.existsSync(sb) ? fs.readdirSync(sb) : []).map(d => path.join(sb, d, 'task.md')).filter(f => fs.existsSync(f)).map(f => fs.readFileSync(f, 'utf8')).find(t => t.includes('修正真實事件建議')) || '';
-  ok('RE-14 修正提示指出 file 不合格並列出今次附件 IMG_2041.jpg，不再用籠統一句', /file/.test(repair) && repair.includes('IMG_2041.jpg') && !repair.includes('方向、金額、幣別、日期、類別、對方、內容或附件不符合格式'), repair.slice(0, 600));
-  ok('RE-15 最終丟棄：輸入已處理，沒有入帳紀錄', r3.input && r3.input.status === 'processed' && (await recordsOf(dropped, r3.id)).length === 0, r3.input && r3.input.status);
+  // 主線 11-14 01:4x 裁決：確認單路線按設計沒有「AI 修正」一輪；改為核對確認單雜項行的 moneyIssue（頁面字句待畫面線加好再核對）
+  const p3 = r3.input && r3.input.packId ? readJSON(path.join(dropped.DATA, 'asks', r3.input.packId + '.json')) : null;
+  const issue3 = ((p3 && p3.questions || []).find(q => q.row?.to?.moneyIssue) || {}).row?.to?.moneyIssue || {};
+  ok('RE-14 確認單雜項行指出附件不合格：file 為 IMG_9999.jpg，今次附件有 IMG_2041.jpg', p3?.type === 'changeList' && issue3.file === 'IMG_9999.jpg' && Array.isArray(issue3.files) && issue3.files.includes('IMG_2041.jpg'), { type: p3?.type, rows: (p3?.questions || []).map(q => q.row) });
+  // 地基甲 69：帶 moneyIssue 的確認單不自動確認，交創辦人確認；確認後才是「已處理」
+  const waiting3 = r3.input?.status === 'awaitingFounder';
+  if (p3 && waiting3) await answerSheet(dropped, p3);
+  await idle(dropped);
+  const in3 = await waitFor(() => { const i = ((readJSON(path.join(dropped.DATA, 'ledger', 'state.json')) || {}).inputs || []).find(x => x.id === r3.id); return i && i.status === 'processed' ? i : null; }, 30000);
+  ok('RE-15 款項有問題的確認單：確認前等你確認，確認後輸入已處理，沒有入帳紀錄', waiting3 && in3?.status === 'processed' && (await recordsOf(dropped, r3.id)).length === 0, { before: r3.input && r3.input.status, after: in3 && in3.status });
   await usePass(dropped.BASE, chrome);
   await chrome.go(dropped.BASE + '/#/feedback/' + r3.id, 1440, 1500);
   const fb = await waitFor(() => chrome.ev(`(()=>{const c=document.querySelector('#fb-card');return c?c.innerText:''})()`), 15000) || '';
   const toMoney = await chrome.ev(`[...document.querySelectorAll('#fb-card a')].some(a=>(a.getAttribute('href')||'').includes('/dashboard/money'))`);
-  ok('RE-16 回饋頁不顯示「沒有影響」，改為說明款項未能記入並建議「記一筆」，有連結到業績報告', !!N.ui.mnyNotRecorded && !fb.includes('沒有影響') && fb.includes(N.ui.mnyNotRecorded) && N.ui.mnyNotRecorded.includes('記一筆') && toMoney, fb.slice(0, 700));
+  // 工作票 77b：輸入帶款項原因資料時，回饋卡改為逐項說明原因（畫面線 R35），否則用通用句；兩者都要建議「記一筆」並連到業績報告。
+  const moneyLines = [N.ui.mnyNotRecorded, N.ui.r35MoneyCheck, N.ui.r35MoneyAmount, N.ui.sheetMoneyIssue].filter(Boolean);
+  const shownMoney = moneyLines.find(line => fb.includes(line.includes('{') ? line.slice(0, line.indexOf('{')) : line));
+  // Sol R5：模板只比前綴會假通過，另須確實寫明款項未能或未有記入。
+  ok('RE-16 回饋頁不顯示「沒有影響」，改為說明款項未能記入並建議「記一筆」，有連結到業績報告', !fb.includes('沒有影響') && !!shownMoney && shownMoney.includes('記一筆') && fb.includes('記一筆') && /未能記入|未有記入/.test(fb) && toMoney, fb.slice(0, 700));
   await chrome.shot(path.join(OUT, 'dropped-feedback.png'), '#fb-card');
   await chrome.go(dropped.BASE + '/#/', 1440, 1500);
   const row = await waitFor(() => chrome.ev(`(()=>{const e=document.querySelector('[data-input="${r3.id}"]');return e?e.textContent:''})()`), 15000) || '';
@@ -168,7 +217,7 @@ try {
     return { id, input, intake: r };
   }
   // 第 1 項（甲）：只有文字的款項，沒有其他改動
-  const textOnly = instance('text-money', PORT + 6, DATA => fs.writeFileSync(path.join(DATA, 'fake-mode.txt'), 'event:event-text-money\n'));
+  const textOnly = instance('text-money', PORT + 4, DATA => fs.writeFileSync(path.join(DATA, 'fake-mode.txt'), 'event:event-text-money\n'));
   await start(textOnly);
   const t1 = await tellText(textOnly, '乙餐廳今日以現金付清首月訂金 HK$800，沒有收據。');
   await idle(textOnly);
@@ -176,14 +225,14 @@ try {
   ok('RE-20 只有文字的款項（沒有其他改動）：輸入記 moneyNotRecorded；回饋頁不顯示「沒有影響」，有「款項未能記入」及「記一筆」說明及業績報告連結', !!t1.input && !!stateInput(textOnly, t1.id)?.moneyNotRecorded && !fb1.text.includes('沒有影響') && fb1.text.includes(N.ui.mnyNotRecorded) && fb1.link, { status: t1.input && t1.input.status, moneyNotRecorded: stateInput(textOnly, t1.id)?.moneyNotRecorded, feedback: fb1.text.slice(0, 600), link: fb1.link });
   ok('RE-21 只有文字的款項：首頁「最近交給 Zero 的事」不顯示「沒有影響」，標示款項未記入', !!row1 && !row1.includes('沒有影響') && row1.includes(N.ui.inStMoneyNotRecorded), row1.slice(0, 300));
   // 第 1 項（乙）：同一件事另有確認題（新對象）
-  const withActor = instance('text-money-actor', PORT + 7, DATA => fs.writeFileSync(path.join(DATA, 'fake-mode.txt'), 'event:event-text-money-actor\n'));
+  const withActor = instance('text-money-actor', PORT + 5, DATA => fs.writeFileSync(path.join(DATA, 'fake-mode.txt'), 'event:event-text-money-actor\n'));
   await start(withActor);
   const t2 = await tellText(withActor, '乙餐廳的黃小姐今日以現金付清首月訂金 HK$800，沒有收據。');
   await idle(withActor);
   const fb2 = await feedbackOf(withActor, t2.id);
   ok('RE-22 只有文字的款項而同一件事另有確認題：回饋頁同樣出現「款項未能記入」一步', !!t2.input && t2.input.status === 'awaitingFounder' && !!stateInput(withActor, t2.id)?.moneyNotRecorded && fb2.text.includes(N.ui.mnyNotRecorded), { status: t2.input && t2.input.status, moneyNotRecorded: stateInput(withActor, t2.id)?.moneyNotRecorded, feedback: fb2.text.slice(0, 600) });
   // 反例：原話只是目標數字，假 AI 不加旗號
-  const target = instance('text-target', PORT + 8, DATA => fs.writeFileSync(path.join(DATA, 'fake-mode.txt'), 'event:event-text-target\n'));
+  const target = instance('text-target', PORT + 6, DATA => fs.writeFileSync(path.join(DATA, 'fake-mode.txt'), 'event:event-text-target\n'));
   await start(target);
   const t3 = await tellText(target, '我希望下個月每月多賺三千元。');
   await idle(target);
@@ -194,27 +243,28 @@ try {
     const in2 = stateInput(shaped, r2.id), fb4 = await feedbackOf(shaped, r2.id);
     ok('RE-24 確認入帳後：這件事有一項款項改動（targetKind money），回饋頁不顯示「沒有影響」', (in2?.effects || []).some(e => e && e.targetKind === 'money') && !fb4.text.includes('沒有影響'), { effects: in2 && in2.effects, feedback: fb4.text.slice(0, 500) });
   }
-  const rejected = instance('reject', PORT + 9, DATA => fs.writeFileSync(path.join(DATA, 'fake-mode.txt'), 'event:event-receipt\n'));
+  const rejected = instance('reject', PORT + 7, DATA => fs.writeFileSync(path.join(DATA, 'fake-mode.txt'), 'event:event-receipt\n'));
   await start(rejected);
   const r5 = await tell(rejected), q5 = moneyQs(rejected, r5.input).qs[0];
   if (q5) {
-    await usePass(rejected.BASE, chrome);
-    await chrome.go(rejected.BASE + '/#/ask/' + r5.input.packId, 1440, 1500);
-    if (await waitFor(() => chrome.ev(`!!document.querySelector('#money-reject-${q5.id}')`), 15000)) {
-      await chrome.click('#money-reject-' + q5.id);
-      if (await waitFor(() => chrome.ev(`(document.querySelector('#money-answer-${q5.id}')||{}).innerText||''`), 10000)) { await chrome.click('#go-main'); await sleep(600); await chrome.click('#do-confirm'); }
-    }
+    const pack = moneyQs(rejected, r5.input).pack;
+    if (pack?.type === 'changeList') await answerSheet(rejected, pack, { [q5.id]: { value: N.ui.mnyReject } });
+    else throw new Error('預期確認單');
     await sleep(1500); await idle(rejected);
     await waitFor(() => stateInput(rejected, r5.id)?.status === 'processed', 30000);
   }
   const in5 = stateInput(rejected, r5.id);
-  ok('RE-25 拒絕入帳（不入帳）照舊：沒有入帳紀錄，也沒有款項改動', !!q5 && in5?.status === 'processed' && (await recordsOf(rejected, r5.id)).length === 0 && !(in5?.effects || []).some(e => e && e.targetKind === 'money'), { question: !!q5, status: in5 && in5.status, effects: in5 && in5.effects });
+  ok('RE-25 拒絕入帳（不入帳）照舊：沒有入帳紀錄，也沒有款項改動', !!q5 && in5?.status === 'processed' && (await recordsOf(rejected, r5.id)).length === 0 && !(in5?.effects || []).some(e => e && e.targetKind === 'money' && e.how !== 'skip'), { question: !!q5, status: in5 && in5.status, effects: in5 && in5.effects });
 
   /* 庚：0.44.0 R 線 */
   const SHOTS = path.join(OUT, 'shots-dup');
   const setMode = (inst, text) => fs.writeFileSync(path.join(inst.DATA, 'fake-mode.txt'), text);
-  const packsFor = (inst, inputId) => { const dir = path.join(inst.DATA, 'asks'); return (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter(f => f.endsWith('.json')).map(f => readJSON(path.join(dir, f))).filter(p => p && p.realEvent && p.realEvent.inputId === inputId); };
-  const moneyQsOf = (inst, inputId) => packsFor(inst, inputId).flatMap(p => (p.questions || []).filter(q => q.kind === 'money').map(q => ({ ...q, packId: p.id })));
+  const packsFor = (inst, inputId) => { const dir = path.join(inst.DATA, 'asks'); return (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter(f => f.endsWith('.json')).map(f => readJSON(path.join(dir, f))).filter(p => p && (p.realEvent?.inputId === inputId || p.sheet?.inputId === inputId)); };
+  const moneyQsOf = async (inst, inputId) => {
+    const packs = packsFor(inst, inputId);
+    const views = await Promise.all(packs.map(p => api(inst.BASE, '/api/ask?id=' + encodeURIComponent(p.id))));
+    return packs.flatMap((p, i) => (views[i].j?.pack?.questions || p.questions || []).filter(q => q.kind === 'money').map(q => ({ ...q, packId: p.id })));
+  };
   const allRecords = async inst => ((await api(inst.BASE, '/api/money')).j?.records || []);
   const countOf = (text, part) => String(text || '').split(part).length - 1;
   const PAYER_NOTE = `（${N.ui.mnyPayerNote}）`;
@@ -226,44 +276,60 @@ try {
   async function openCard(inst, packId, qid, width = 1440) {
     await usePass(inst.BASE, chrome);
     await chrome.go(inst.BASE + '/#/ask/' + packId, width, 1500);
-    await waitFor(() => chrome.ev(`!!document.querySelector('#money-confirm-${qid}')`), 15000);
+    await waitFor(() => chrome.ev(`!!document.querySelector('#q-${qid}')`), 15000);
     return await chrome.ev(`(()=>{const c=document.querySelector('#q-${qid}');if(!c)return null;const kv={};c.querySelectorAll('.money-receipt-kv dt').forEach(dt=>{kv[dt.innerText.trim()]=(dt.nextElementSibling&&dt.nextElementSibling.innerText||'').trim();});
-      const n=c.querySelector('.note.warn'),bs=[...c.querySelectorAll('.money-receipt-actions button')];
-      return {text:c.innerText,kv,note:n?n.innerText.trim():null,prevGrid:n?!!(n.previousElementSibling&&n.previousElementSibling.classList.contains('money-receipt-grid')):null,nextActions:n?!!(n.nextElementSibling&&n.nextElementSibling.classList.contains('money-receipt-actions')):null,
+      const n=c.querySelector('.note.warn'),bs=[...c.querySelectorAll('.money-receipt-actions button, .sr-acts button')];
+      return {text:c.innerText,kv,note:n?n.innerText.trim():null,prevGrid:n?!!(n.previousElementSibling&&n.previousElementSibling.classList.contains('money-receipt-grid')):null,nextActions:n?!!(n.nextElementSibling&&(n.nextElementSibling.classList.contains('money-receipt-actions')||n.nextElementSibling.classList.contains('sr-acts'))):null,
         rows:n?n.querySelectorAll('li').length:0,buttons:bs.map(b=>b.innerText.trim()),btnH:bs.map(b=>Math.round(b.getBoundingClientRect().height)),page:document.body.innerText,sw:document.documentElement.scrollWidth,iw:window.innerWidth};})()`);
   }
   const confirmedOf = async (inst, inputId) => { await sleep(1500); await idle(inst); await waitFor(async () => (await recordsOf(inst, inputId)).length, 30000); await sleep(1500); return await recordsOf(inst, inputId); };
 
   // 1. 支出的對方寫自己公司（月月鮮烘）
-  const selfPay = instance('r-self-payer', PORT + 10, DATA => setMode({ DATA }, 'event:event-receipt-self-payer\n'));
+  const selfPay = instance('r-self-payer', PORT, DATA => setMode({ DATA }, 'event:event-receipt-self-payer\n'));
   await start(selfPay);
-  const sp = await tell(selfPay), spQ = moneyQsOf(selfPay, sp.id)[0];
+  const sp = await tell(selfPay), spQ = (await moneyQsOf(selfPay, sp.id))[0];
   ok('RE-26 支出 payer 寫自己公司：確認題的對方改為「' + N.ui.mnyPayerUnknown + '」，事項末尾有一次（不重複）說明', !!spQ && spQ.money.payer === N.ui.mnyPayerUnknown && spQ.money.what.endsWith(PAYER_NOTE) && countOf(spQ.money.what, PAYER_NOTE) === 1, { status: sp.input && sp.input.status, money: spQ && spQ.money });
   if (spQ) {
     const c = await openCard(selfPay, spQ.packId, spQ.id) || {};
-    ok('RE-27 確認題頁面：對方一欄顯示「' + N.ui.mnyPayerUnknown + '」，內容一欄末尾有一次說明', (c.kv?.[N.ui.mnyFieldWho] || '').startsWith(N.ui.mnyPayerUnknown) && (c.kv?.[N.ui.mnyFieldWhat] || '').endsWith(PAYER_NOTE) && countOf(c.kv?.[N.ui.mnyFieldWhat], PAYER_NOTE) === 1, c.kv);
+    ok('RE-27 確認單頁面：顯示對方「' + N.ui.mnyPayerUnknown + '」及一次說明', String(c.text || '').includes(N.ui.mnyPayerUnknown) && countOf(c.text, PAYER_NOTE) === 1, c.text);
     ok('RE-28 反例（收據）：沒有相近紀錄時，問題沒有 dup，頁面不顯示重複提示', !('dup' in spQ) && c.note === null && !String(c.text || '').includes(N.ui.mnyDupLead), { dup: spQ.dup, note: c.note });
     await answer(chrome, selfPay, spQ.packId, spQ.id, '');
     const recs = await confirmedOf(selfPay, sp.id);
+    ok('RE-64 自己公司作付款人時，入帳對方不是自己公司', recs.length === 1 && recs[0].payer === N.ui.mnyPayerUnknown && recs[0].payer !== readJSON(path.join(selfPay.DATA, 'company', 'page.json')).company.name, recs.map(r => r.payer));
     ok('RE-29 確認入帳後紀錄同樣：對方「' + N.ui.mnyPayerUnknown + '」，內容末尾說明只有一次', recs.length === 1 && recs[0].payer === N.ui.mnyPayerUnknown && recs[0].what.endsWith(PAYER_NOTE) && countOf(recs[0].what, PAYER_NOTE) === 1, recs.map(r => [r.payer, r.what]));
   }
 
   // 2. 退款單（貸記單）：確認入帳及修改後入帳兩條路
-  const refund = instance('r-refund', PORT + 11, DATA => setMode({ DATA }, 'event:event-receipt-refund\n'));
+  const refund = instance('r-refund', PORT + 3, DATA => setMode({ DATA }, 'event:event-receipt-refund\n'));
   await start(refund);
-  const rf1 = await tell(refund), rfQ1 = moneyQsOf(refund, rf1.id)[0];
+  const rf1 = await tell(refund), rfQ1 = (await moneyQsOf(refund, rf1.id))[0];
   ok('RE-30 退款單：確認題 money.refund 為 true（方向 out、HK$300）', !!rfQ1 && rfQ1.money.refund === true && rfQ1.money.dir === 'out' && rfQ1.money.amountCents === 30000, rfQ1 && rfQ1.money);
-  let rfRecs = [];
+  let rfRecs = [], refundEdit = null, refundAfter = [];
   if (rfQ1) {
     const c = await openCard(refund, rfQ1.packId, rfQ1.id) || {};
-    ok('RE-31 退款確認題：資料表種類一欄顯示「' + N.ui.mnyRefundTag + '」', (c.kv?.[N.ui.mnyFieldDir] || '').includes(N.ui.mnyRefundTag), c.kv);
+    ok('RE-31 退款確認單顯示「' + N.ui.mnyRefundTag + '」', String(c.text || '').includes(N.ui.mnyRefundTag), c.text);
     await answer(chrome, refund, rfQ1.packId, rfQ1.id, '');
     rfRecs = rfRecs.concat(await confirmedOf(refund, rf1.id));
+    const firstRefund = rfRecs[0];
+    const metric = moneyLib.monthMetrics(rfRecs, '2026-11', 'HKD');
+    ok('RE-62 確認退款後方向、金額及退款標記正確', rfRecs.length === 1 && firstRefund.dir === 'out' && firstRefund.amountCents === 30000 && firstRefund.refund === true, firstRefund);
+    ok('RE-63 確認退款後業績按退款扣減支出', rfRecs.length === 1 && metric.expense === -30000 && metric.net === 30000, metric);
     setMode(refund, 'event:event-receipt-refund\n');
-    const rf2 = await tell(refund, Buffer.concat([Buffer.from(JPEG, 'base64'), Buffer.from('r2')]).toString('base64')), rfQ2 = moneyQsOf(refund, rf2.id)[0];
-    if (rfQ2) { await answer(chrome, refund, rfQ2.packId, rfQ2.id, 'shipping'); rfRecs = rfRecs.concat(await confirmedOf(refund, rf2.id)); }
+    const rf2 = await tell(refund, Buffer.concat([Buffer.from(JPEG, 'base64'), Buffer.from('r2')]).toString('base64')), rfQ2 = (await moneyQsOf(refund, rf2.id))[0];
+    if (rfQ2) {
+      // 主線 11-14 01:4x 裁決：確認單沒有「修改後入帳」，第二筆同樣照原類別入帳；
+      // 入帳後改類別用 F05「修改」，但退款紀錄按創辦人 11-13 08:07 批准不可修改（makeEdit refundNotEditable），要作廢後再記
+      const plain = await answer(chrome, refund, rfQ2.packId, rfQ2.id, '');
+      if (!plain.done) await answerSheet(refund, readJSON(path.join(refund.DATA, 'asks', rfQ2.packId + '.json')));
+      rfRecs = rfRecs.concat(await confirmedOf(refund, rf2.id));
+      if (rfRecs[1]) {
+        refundEdit = await api(refund.BASE, '/api/money', { action: 'edit', id: rfRecs[1].id, category: 'shipping' });
+        await sleep(1500);
+        refundAfter = (await recordsOf(refund, rf2.id)).filter(r => r.status === 'confirmed');
+      }
+    }
   }
-  ok('RE-32 退款入帳紀錄 refund: true（「確認入帳」及「修改後入帳」各一筆，後者類別改為 shipping）', rfRecs.length === 2 && rfRecs.every(r => r.refund === true && r.source === 'receipt') && rfRecs[1].category === 'shipping', rfRecs.map(r => [r.refund, r.category, r.amountCents]));
+  ok('RE-32 兩筆退款照原類別入帳 refund: true；退款紀錄按設計不可修改（回「作廢後再記」），類別不變', rfRecs.length === 2 && rfRecs.every(r => r.refund === true && r.source === 'receipt') && rfRecs[1].category === rfRecs[0].category && refundEdit?.code === 400 && refundEdit.j?.message === N.ui.mnyErrRefundNotEditable && refundAfter.length === 1 && refundAfter[0].id === rfRecs[1].id && refundAfter[0].category === rfRecs[1].category, { recs: rfRecs.map(r => [r.refund, r.category, r.amountCents]), edit: refundEdit, after: refundAfter.map(r => [r.id, r.category]) });
   {
     const live = (await allRecords(refund)).filter(r => r.status === 'confirmed');
     const mm = moneyLib.monthMetrics(live, '2026-11', 'HKD'), plainMm = moneyLib.monthMetrics(live.map(r => ({ ...r, refund: false })), '2026-11', 'HKD');
@@ -271,49 +337,93 @@ try {
   }
 
   // 3. 月結單一張三項
-  const stmt = instance('r-statement', PORT + 12, DATA => setMode({ DATA }, 'event:event-receipt-statement\n'));
+  const stmt = instance('r-statement', PORT + 4, DATA => setMode({ DATA }, 'event:event-receipt-statement\n'));
   await start(stmt);
-  const st = await tell(stmt), stQs = moneyQsOf(stmt, st.id);
+  const st = await tell(stmt), stQs = await moneyQsOf(stmt, st.id);
   ok('RE-34 月結單一張三項：出三條入帳題，各自日期（11-03、11-04、11-05）及金額，不合併；彼此沒有重複提示', stQs.length === 3 && JSON.stringify(stQs.map(q => q.money.date).sort()) === '["2026-11-03","2026-11-04","2026-11-05"]' && JSON.stringify(stQs.map(q => q.money.amountCents).sort((a, b) => a - b)) === '[16000,18000,20000]' && stQs.every(q => !('dup' in q)), { status: st.input && st.input.status, qs: stQs.map(q => [q.money.date, q.money.amountCents, q.dup]) });
 
-  // 4. 早於事件日期的 followUp：修正那次仍然一樣（兩行模式，修正工作亦用同一模式）
-  const fpast = instance('r-followup-past', PORT + 13, DATA => setMode({ DATA }, 'event:event-followup-past\nevent-repair:event-followup-past\n'));
+  if (stQs.length === 3) {
+    const pack = readJSON(path.join(stmt.DATA, 'asks', stQs[0].packId + '.json'));
+    await answerSheet(stmt, pack);
+    const records = await confirmedOf(stmt, st.id);
+    ok('RE-59 月結單確認後分三筆入帳，各自日期和金額不合併', records.length === 3 && JSON.stringify(records.map(r => [r.date, r.amountCents]).sort()) === JSON.stringify([['2026-11-03', 18000], ['2026-11-04', 16000], ['2026-11-05', 20000]]), records.map(r => [r.date, r.amountCents]));
+  } else ok('RE-59 月結單確認後分三筆入帳，各自日期和金額不合併', false, stQs.length);
+
+  // 4. 早於事件日期的跟進轉為雜項。
+  const fpast = instance('r-followup-past', PORT + 5, DATA => setMode({ DATA }, 'event:event-followup-past\nevent-repair:event-followup-past\n'));
   await start(fpast);
   const fp = await tellText(fpast, '供應商要求在本月初跟進付款安排。');
   await idle(fpast);
   const fpIn = stateInput(fpast, fp.id);
-  ok('RE-35 只有一項早於事件日期的跟進（修正後仍一樣）：寬鬆模式丟棄該項，事件不失敗（已處理、沒有確認題）', repairRan(fpast) && !fs.existsSync(path.join(fpast.DATA, 'fake-mode.txt')) && fpIn?.status === 'processed' && packsFor(fpast, fp.id).length === 0, { repair: repairRan(fpast), status: fpIn && fpIn.status, error: fpIn && (fpIn.error || fpIn.failReason), packs: packsFor(fpast, fp.id).length });
-  // 同一事件另有入帳項目：重播（事件及修正工作原樣交回）＝真實 AI 收據 + 一項早於事件日期的跟進
-  const fmix = instance('r-followup-mixed', PORT + 14, DATA => { const ev = readJSON(FIXTURE); ev.items.push({ kind: 'followUp', date: '2026-11-01', action: '跟進供應商付款安排', why: '文件列明要跟進付款安排。' }); fs.writeFileSync(path.join(DATA, 'replay-event.json'), JSON.stringify(ev, null, 2)); });
+  const fpQs = packsFor(fpast, fp.id).flatMap(p => p.questions || []);
+  ok('RE-35 早於事件日期的跟進轉為雜項，事件不失敗', fpIn?.status !== 'failed' && fpQs.some(q => q.row?.kind === 'misc' && q.row?.to?.reason === 'followUpBeforeEvent'), { status: fpIn?.status, questions: fpQs });
+  // 同一事件另有入帳項目：重播真實 AI 收據，加上一項早於事件日期的跟進。
+  const fmix = instance('r-followup-mixed', PORT + 6, DATA => { const ev = readJSON(FIXTURE); ev.items.push({ kind: 'followUp', date: '2026-11-01', action: '跟進供應商付款安排', why: '文件列明要跟進付款安排。' }); fs.writeFileSync(path.join(DATA, 'replay-event.json'), JSON.stringify(ev, null, 2)); });
   await start(fmix);
   const fm = await tell(fmix), fmPacks = packsFor(fmix, fm.id), fmQs = fmPacks.flatMap(p => p.questions || []);
-  ok('RE-36 同一事件另有入帳項目：只丟棄過期跟進，入帳題照常出（一條，HK$1,293.50），事件不失敗', repairRan(fmix) && fm.input?.status === 'awaitingFounder' && fmQs.filter(q => q.kind === 'money').length === 1 && fmQs.filter(q => q.kind === 'money')[0].money.amountCents === 129350 && !fmQs.some(q => /跟進供應商付款安排/.test(JSON.stringify(q))), { repair: repairRan(fmix), status: fm.input && fm.input.status, qs: fmQs.map(q => [q.kind, q.about]) });
+  ok('RE-36 同一事件的過期跟進轉為雜項，入帳行照常出（一條，HK$1,293.50），事件不失敗', fm.input?.status === 'awaitingFounder' && fmQs.filter(q => q.kind === 'money').length === 1 && fmQs.find(q => q.kind === 'money').money.amountCents === 129350 && fmQs.some(q => q.row?.kind === 'misc' && q.row?.to?.reason === 'followUpBeforeEvent'), { status: fm.input?.status, qs: fmQs.map(q => [q.kind, q.row]) });
+
+  if (fm.input?.packId) {
+    const pack = readJSON(path.join(fmix.DATA, 'asks', fm.input.packId + '.json'));
+    const misc = pack?.questions?.find(q => q.row?.kind === 'misc' && q.row?.to?.reason === 'followUpBeforeEvent');
+    const money = pack?.questions?.find(q => q.kind === 'money');
+    ok('RE-60 過期跟進保留為雜項，同一事件仍有收支行', !!misc && !!money && money.money.amountCents === 129350, { misc: misc?.row, money: money?.money });
+    await answerSheet(fmix, pack);
+    const records = await confirmedOf(fmix, fm.id);
+    const processed = await waitFor(() => stateInput(fmix, fm.id)?.status === 'processed', 30000);
+    ok('RE-61 過期跟進與收支一併確認後入帳，事件完成', !!processed && records.length === 1 && records[0].amountCents === 129350, { status: stateInput(fmix, fm.id)?.status, records });
+  } else { ok('RE-60 過期跟進保留為雜項，同一事件仍有收支行', false); ok('RE-61 過期跟進與收支一併確認後入帳，事件完成', false); }
+
+  // 未付單據由 Zero 判為收據：到期日在事件日期之後，確認後建立工作。
+  {
+    const due = '2099-11-20', action = '跟進未付單據付款';
+    const ev = { formType: 'receipt', summary: '未付款單據寫明到期日。', grade: 'guess', read: { summary: '已讀取未付款單據。', highlights: [] }, contrasts: [], items: [{ kind: 'followUp', target: 'new', date: due, action, why: '單據寫明付款到期日。' }] };
+    fs.writeFileSync(path.join(fpast.DATA, 'replay-event.json'), JSON.stringify(ev));
+    const sent = await api(fpast.BASE, '/api/intake', { kind: 'note', text: '這張單據尚未付款，到期日為 2099 年 11 月 20 日。', date: '2026-11-12', files: [{ name: 'unpaid.jpg', data: JPEG }] });
+    const inputId = sent.j?.id ? 'in-' + sent.j.id : '';
+    const input = await waitFor(() => { const i = stateInput(fpast, inputId); return i && ['awaitingFounder', 'processed', 'failed'].includes(i.status) ? i : null; });
+    const packs = packsFor(fpast, inputId), pack = packs.find(p => (p.questions || []).some(q => q.row?.kind === 'followUp' || (q.options || []).some(o => o.apply?.op === 'addFollowUp')));
+    const rows = pack?.questions || [];
+    const follow = rows.filter(q => q.row?.kind === 'followUp' || (q.options || []).some(o => o.apply?.op === 'addFollowUp'));
+    ok('RE-57 未付收據到期日不早於事件日期：只有一條跟進，沒有雜項及入帳', input?.formType === 'receipt' && follow.length === 1 && !rows.some(q => q.row?.kind === 'misc' || q.kind === 'money') && (await recordsOf(fpast, inputId)).length === 0, { input, questions: rows });
+    let submitted = null, task = null;
+    if (pack && follow.length === 1) {
+      const view = await api(fpast.BASE, '/api/ask?id=' + encodeURIComponent(pack.id));
+      const answers = rows.map(q => ({ id: q.id, value: q.value, ...(pack.type === 'changeList' && q.kind !== 'money' ? { choice: 'accept' } : {}) }));
+      const now = new Date().toISOString();
+      const machine = { format: 'startup-os.ask-reply/0.1', pack: pack.id, confirmedAt: now, batch: answers.map(a => a.id), answers, ...(pack.type === 'changeList' ? { sheet: { basisDate: '2026-11-12', basisAssumed: false } } : {}) };
+      const text = ['kind: ask-answer', 'ref: ' + pack.id, 'option: confirm', 'rev: 1', 'hash: ' + view.j?.hash, 'batch: false', 'shownAt: ' + now, '', '```json', JSON.stringify(machine), '```', ''].join('\n');
+      submitted = await api(fpast.BASE, '/api/submit', { kind: 'ask-answer', ref: pack.id, text });
+      task = await waitFor(() => (readJSON(path.join(fpast.DATA, 'ledger', 'state.json'))?.tasks || []).find(t => t.title === action && t.dueAt === due), 30000);
+    }
+    ok('RE-58 創辦人確認後建立到期工作的日程', submitted?.code === 200 && !!task, { submitted: submitted?.code, task });
+  }
 
   // 5. 重複提示（收據）：已入帳同號發票，再交付款證明（原型同一組資料）
-  const dupR = instance('r-dup-receipt', PORT + 15, () => { });
+  const dupR = instance('r-dup-receipt', PORT, () => { });
   await start(dupR);
   const seedR = await api(dupR.BASE, '/api/money', { action: 'add', dir: 'out', amount: '4860', currency: 'HKD', date: '2026-10-20', payer: '綠山生豆貿易', counterpartId: '', category: 'goods', what: '生豆貨款 單據號碼 INV-2026-0187', files: [] });
   await waitFor(async () => (await allRecords(dupR)).length === 1, 15000);
   await idle(dupR);
   setMode(dupR, 'event:event-receipt-dup\n');
-  const d1 = await tell(dupR), dQ1 = moneyQsOf(dupR, d1.id)[0];
+  const d1 = await tell(dupR), dQ1 = (await moneyQsOf(dupR, d1.id))[0];
   const dRow1 = dQ1 && Array.isArray(dQ1.dup) ? dQ1.dup[0] : null;
   ok('RE-37 已入帳同號發票（相隔 21 日）→ 確認題有 dup 一條：已入帳、原因單據號碼、日期 2026-10-20、對方、金額；q.money 沒有 dup；不回傳紀錄編號', seedR.code === 202 && !!dRow1 && dQ1.dup.length === 1 && dRow1.where === 'ledger' && dRow1.why === 'number' && dRow1.date === '2026-10-20' && dRow1.amountCents === 486000 && dRow1.payer === '綠山生豆貿易' && !('dup' in dQ1.money) && !/mn-\d{4}/.test(JSON.stringify(dQ1.dup)) && Object.keys(dRow1).every(k => ['date', 'amountCents', 'currency', 'payer', 'where', 'why', 'no', 'noShown'].includes(k)), { seed: seedR.code, dup: dQ1 && dQ1.dup });
   if (dQ1) {
     const c = await openCard(dupR, dQ1.packId, dQ1.id, 1440) || {};
     await chrome.shot(path.join(SHOTS, 'receipt-dup-1440.png'), '#q-' + dQ1.id);
     const n = c.note || '';
-    ok('RE-38 頁面：提示在資料表與三個按鈕之間，以「重要：」開頭並有「' + N.ui.mnyDupLead + '」', c.prevGrid === true && c.nextActions === true && /^重要\s*[：:]/.test(n) && n.includes(N.ui.mnyDupLead), { note: n, prevGrid: c.prevGrid, nextActions: c.nextActions });
+    ok('RE-38 確認單：提示在選擇按鈕之前，以「重要：」開頭並有「' + N.ui.mnyDupLead + '」', c.nextActions === true && /^重要\s*[：:]/.test(n) && n.includes(N.ui.mnyDupLead), { note: n, prevGrid: c.prevGrid, nextActions: c.nextActions });
     ok('RE-39 相近紀錄一條，有完整日期（2026 年 10 月 20 日）、對方、金額、「' + N.ui.mnyDupWhereLedger + '」、原因；最後一句是收據提示', c.rows === 1 && n.includes(dupDay('2026-10-20')) && n.includes('綠山生豆貿易') && n.includes('HK$4,860.00') && n.includes(N.ui.mnyDupWhereLedger) && n.includes(N.ui.mnyDupWhyNumber.split('{no}')[0]) && n.endsWith(N.ui.mnyDupReceiptHint), n);
     ok('RE-40 原因內的單據號碼照單據寫法顯示（原型：單據號碼相同（INV-2026-0187））', n.includes(N.t('mnyDupWhyNumber', { no: 'INV-2026-0187' })), n);
     ok('RE-41 提示不出現紀錄編號、檔名或內部欄位名；整頁不出現紀錄編號', !FORBIDDEN.test(n) && !/mn-\d{4}-\d{2}-\d{2}-\d{6}/.test(c.page || ''), (n.match(FORBIDDEN) || [])[0] || '');
-    ok('RE-42 三個按鈕不變（確認入帳、修改後入帳、不入帳）', JSON.stringify(c.buttons) === JSON.stringify([N.ui.mnyConfirm, N.ui.mnyConfirmEdit, N.ui.mnyReject]), c.buttons);
+    ok('RE-42 確認單提供確認入帳及不入帳按鈕', JSON.stringify(c.buttons) === JSON.stringify([N.ui.mnyConfirm, N.ui.mnyReject]), c.buttons);
     const m = await openCard(dupR, dQ1.packId, dQ1.id, 390) || {};
     await chrome.shot(path.join(SHOTS, 'receipt-dup-390.png'), '#q-' + dQ1.id);
-    ok('RE-43 手機 390：有提示，沒有橫向捲動，三個按鈕高度 ≥ 44', !!m.note && m.sw <= m.iw && m.btnH.length === 3 && m.btnH.every(h => h >= 44), { sw: m.sw, iw: m.iw, btnH: m.btnH });
+    ok('RE-43 手機 390：有提示，沒有橫向捲動，兩個按鈕高度 ≥ 44', !!m.note && m.sw <= m.iw && m.btnH.length === 2 && m.btnH.every(h => h >= 44), { sw: m.sw, iw: m.iw, btnH: m.btnH });
     // 同一單據再交一次（另一份附件），第一題未答 → 第二題同時提示「等你確認」及「已入帳」
     setMode(dupR, 'event:event-receipt-dup\n');
-    const d2 = await tell(dupR, Buffer.concat([Buffer.from(JPEG, 'base64'), Buffer.from('d2')]).toString('base64')), dQ2 = moneyQsOf(dupR, d2.id)[0];
+    const d2 = await tell(dupR, Buffer.concat([Buffer.from(JPEG, 'base64'), Buffer.from('d2')]).toString('base64')), dQ2 = (await moneyQsOf(dupR, d2.id))[0];
     const c2 = dQ2 ? await openCard(dupR, dQ2.packId, dQ2.id, 1440) || {} : {};
     ok('RE-44 第一題未答時再交同號單據：第二題提示兩條，「' + N.ui.mnyDupWhereWaiting + '」（同日）在前、「' + N.ui.mnyDupWhereLedger + '」在後', !!dQ2 && (dQ2.dup || []).length === 2 && dQ2.dup[0].where === 'waiting' && dQ2.dup[1].where === 'ledger' && (c2.note || '').includes(N.ui.mnyDupWhereWaiting) && c2.rows === 2, { dup: dQ2 && dQ2.dup, note: c2.note });
     // 按「確認入帳」照樣入帳；帳本沒有 dup 欄
@@ -324,7 +434,7 @@ try {
   }
 
   // 6. 重複提示（記一筆）：業績報告頁表格及端點
-  const quick = instance('r-dup-quick', PORT + 16, () => { });
+  const quick = instance('r-dup-quick', PORT + 3, () => { });
   await start(quick);
   const seedQ = await api(quick.BASE, '/api/money', { action: 'add', dir: 'in', amount: '1280', currency: 'HKD', date: '2026-11-09', payer: 'Brew Lab 咖啡店', counterpartId: '', category: 'sales', what: '', files: [] });
   await waitFor(async () => (await allRecords(quick)).length === 1, 15000);

@@ -1,0 +1,87 @@
+async function handleAsk(run, file) {
+  run.kind = 'ask';
+  const parsed = parseFounderReply(fs.readFileSync(path.join(DIR.replies, file), 'utf8'));
+  const { head, machine, duplicateVia } = parsed;
+  const via = replyVia(head.via);
+  const pack = loadPack(DIR, head.ref);
+  run.ref = head.ref;
+  step(run, 'received', U.stepReceivedAns, 'done', pack ? pack.title : '');
+  let why = '';
+  if (!parsed.ok && duplicateVia) why = '這次答案未能記錄：答案來源重複。請按「重新載入」，再確認一次。';
+  else if (!parsed.ok) why = '這次答案未能記錄：頁面內容與最新紀錄不一致。請按「重新載入」，再確認一次。';
+  else if (head.kind !== 'ask-answer' || !machine) why = '這次答案未能記錄：頁面內容與最新紀錄不一致。請按「重新載入」，再確認一次。';
+  else if (!pack) why = '找不到此問題包';
+  else if (!validateAskReply(parsed, pack).ok) { log('拒收問題包答案：' + validateAskReply(parsed, pack).reason); why = U.errAnswerIdentity; }
+  else if (head.hash !== packHash(pack)) why = '問題包已經更改，請重新開啟頁面再作答';
+  if (why) { archive([file]); step(run, 'applied', U.stepApplyAns, 'failed', why); return finish(run, 'failed', why); }
+  if (!pack.debate) {
+    const mapping = readJSON(path.join(DIR.ledger, 'brain-decisions.json'), {}) || {};
+    const matchId = Object.keys(mapping).find(id => {
+      if (mapping[id] !== pack.id || !/^[\w-]{1,40}$/.test(id)) return false;
+      const decisions = viewOf(id)?.synthesis?.founderDecisions;
+      return Array.isArray(decisions) && pack.questions.length > 0 && pack.questions.every((q, i) => q.ask === String(decisions[i]?.question || '') && JSON.stringify((q.options || []).map(o => o.text)) === JSON.stringify((decisions[i]?.options || []).slice(0, 3).map(String)));
+    });
+    if (matchId) pack.debate = { matchId, kind: 'decision' };
+  }
+  const store = loadAnswers(DIR, pack.id);
+  const qs = Object.fromEntries(pack.questions.map(q => [q.id, q]));
+  const at = localIso(), entries = [], acceptedAnswers = [];
+  for (const a of machine.answers || []) {
+    const q = qs[a.id];
+    if (!q) continue;
+    if (requiresFounderAnswer(pack, q) && !hasAnswer({ value: a.value })) continue;
+    acceptedAnswers.push(a);
+    store.answers[a.id] = { value: a.value, changed: !!a.changed, at, reply: file, runId: run.id, ...(machine.allSame && !a.changed ? { confirmedSame: true } : {}) };
+    entries.push({ at, source: 'ask', via, packId: pack.id, packTitle: pack.title, qid: q.id, question: q.ask, ai: showAns(q, q.value), answer: showAns(q, a.value), changed: !!a.changed, effect: q.effect || 'tentative', reply: file, runId: run.id, ...(a.value === U.unknownLater ? { unknown: true } : {}), ...(machine.allSame && !a.changed ? { confirmedSame: true } : {}) });
+  }
+  writeJSON(path.join(DIR.answers, pack.id + '.json'), store);
+  archive([file]);
+  appendLog(DIR, entries);
+  markUnknowns(pack, acceptedAnswers, at);
+  if (pack.help) {
+    step(run, 'applied', U.stepAppliedAns, 'done', '已記錄求助答案');
+    return handleHelpAnswer(run, pack, store);
+  }
+  const left = pack.questions.filter(q => !store.answers[q.id] || requiresFounderAnswer(pack, q) && !hasAnswer(store.answers[q.id])).length;
+  const unanswered = requiredLeft(pack, store);
+  const applied = pack.request && pack.request.type === 'order' ? applyOrder(pack, store, run) : '';
+  if (pack.request && (pack.request.type === 'adhoc' || pack.request.type === 'order') && pack.questions.every(q => store.answers[q.id])) setRequestInput(pack.request.noteId, { status: 'processed' });
+  step(run, 'applied', U.stepAppliedAns, 'done', `今次回答了 ${entries.length} 條` + (left ? (unanswered.length ? `；尚有 ${left} 條未回答` : `；另有 ${left} 條暫按 Zero 建議`) : '；此問題包已全部回答') + (applied ? '；' + applied : ''));
+  if (pack.ideate) return handleIdeateAnswer(run, pack, store);
+  if (pack.rhythm) { const fresh = new Set((machine.answers || []).map(a => a.id)), k = pack.rhythm.kind;
+    if (k === 'interview') return handleInterviewAnswer(run, pack, store, fresh);
+    if (k === 'monthly') return handleMonthlyAnswer(run, pack, store);
+    if (k === 'trial') return handleTrialAnswer(run, pack, store);
+    if (k === 'second') return handleSecondAnswer(run, pack, store);
+    if (k === 'debate') return handleDebateOfferAnswer(run, pack, store);
+    if (k === 'opportunity') return handleOpportunityAnswer(run, pack, store);
+    if (k === 'autoStop' || k === 'paused') return handleStopAnswer(run, pack, store);
+    if (k === 'retire') return handleRetireAnswer(run, pack, store); }
+  if (pack.peopleSync) return handlePeopleSyncAnswer(run, pack, store);
+  if (pack.rolesSync) return handleRolesAnswer(run, pack, store);
+  if (pack.realEvent) return handleEventConfirm(run, pack, store);
+  if ((pack.questions || []).some(question => question && question.canvasSug)) return handleCanvasSuggestionAnswer(run, pack, store);
+  if (pack.depth) return handleDepthAnswer(run, pack, store);
+  if (pack.acceptance) return handleAcceptance(run, pack, store);
+  if (pack.actionConfirm) return handleActionConfirm(run, pack, store);
+  if (pack.debate) return handleDebateAnswer(run, pack, store);
+  if (pack.next && pack.next.task) return aiAfterAsk(run, pack);
+  if (applied) { run.result = { summary: applied, artifacts: [], founderNext: [] }; return finish(run, 'done'); }
+  run.result = { summary: '已記錄你的答案；此問題包沒有需要 Zero 即時跟進的工作。', artifacts: [], founderNext: [] };
+  finish(run, 'done');
+}
+
+// 你嘅現實行動（見客、打電話、線下交付）：只有你喺 CrewZero 確認先算完成，AI 冇得標
+function handleActionConfirm(run, pack, store) {
+  const t = getTask(pack.actionConfirm.taskId);
+  const answers = pack.questions.map(q => store.answers[q.id]);
+  const allAnswered = answers.every(Boolean);
+  const done = allAnswered && answers.every(a => a.value === U.actionDone);
+  const hasReschedule = answers.some(a => a && a.value === U.actionReschedule);
+  if (t) {
+    if (done) { upsertTask({ id: t.id, status: 'done', confirmedBy: 'founder', waitingFor: '' }); addEvent({ actor: 'founder', type: 'input', title: '你已完成：' + t.title, relatedIds: [t.id], moduleIds: ['now', 'evidence'] }); }
+    else upsertTask({ id: t.id, status: 'waiting', confirmedBy: null, packId: allAnswered ? '' : t.packId || '', waitingFor: !allAnswered ? '等待你確認是否完成' : hasReschedule ? '等待你改期' : '等待你完成', next: allAnswered ? '你表示尚未完成，需要改期' : t.next || '' });
+  }
+  run.result = { summary: t ? (done ? '已記錄：你已完成「' + t.title + '」。' : !allAnswered ? '尚待你確認「' + t.title + '」是否完成。' : hasReschedule ? '已記錄：「' + t.title + '」需要改期。' : '已記錄：「' + t.title + '」尚未完成。') : '已記錄你的答案。', artifacts: [], founderNext: [] };
+  return finish(run, 'done');
+}

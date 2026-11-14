@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { freshTestOut } from '../lib/out-guard.mjs';
 import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { usePass } from '../lib/testkit.mjs';
 const [CHROME, OUT, PROTO, ADAPTER, PORT, MODE] = process.argv.slice(2);
@@ -21,7 +22,7 @@ await usePass(BASE);
 for (let i = 0; i < 40; i++) { try { if ((await fetch(BASE + 'api/status')).ok) break; } catch { } await sleep(250); }
 const mode = m => fs.writeFileSync(path.join(DATA, 'fake-mode.txt'), m + '\n');
 
-const cport = 9361 + (MODE === 'errors' ? 1 : 0);
+const cport = Number(PORT) + 1;
 const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', `--remote-debugging-port=${cport}`, `--user-data-dir=${path.join(OUT, 'profile')}`, 'about:blank'], { stdio: 'ignore' });
 async function json(u) { for (let i = 0; i < 60; i++) { try { const r = await fetch(u); if (r.ok) return await r.json(); } catch { } await sleep(250); } throw new Error('devtools'); }
 const pg = (await json(`http://127.0.0.1:${cport}/json/list`)).find(t => t.type === 'page');
@@ -85,7 +86,10 @@ const bad = path.join(OUT, '程式.exe'); fs.writeFileSync(bad, 'x');
 
 try {
   await send('Page.navigate', { url: BASE }); await sleep(1800);
-  ok('第一次打開：直接去交資料頁', (await ev('location.hash')) === '#/intake', await ev('location.hash'));
+  const welcomed = (await ev('location.pathname')) === '/welcome' && await has('[data-welcome-setup]');
+  // run-all 設 CZ_NO_WELCOME=1，不出入門頁；單獨跑而未設時先經入門頁，再打開首頁
+  if (welcomed) { await send('Page.navigate', { url: BASE }); await sleep(1800); }
+  ok('第一次打開：直接去交資料頁', (await ev('location.hash')) === '#/intake', { welcomed, href: await ev('location.href') });
   ok('第一次打開：未設定 AI 時只見設定卡，交資料表格未顯示', await has('#intake-setup-first') && (await text('#intake-setup-first')).includes(N.ui.aiNotSet) && !(await has('#intake-form')));
   await click('#intake-anyway');
   ok('第一次打開：按次要入口後才顯示交資料表格', await has('#intake-form'));
@@ -125,7 +129,17 @@ try {
     ok('AI 跟進：有新問題包' + (REAL ? '（真 AI 只記錄）' : ''), REAL || (await text('#track')).includes(N.ui.aiFollowAsk), await text('#track'));
     await shot('j5-followup.png');
     await send('Page.navigate', { url: BASE }); await sleep(1500);
-    ok('待決事項：AI 問題包排第一' + (REAL ? '（真 AI 只記錄）' : ''), (await ev('location.hash')) !== '#/intake' && (REAL || (await text('.desk-count')) === String(1 + (fs.readdirSync(path.join(DATA, 'asks')).filter(f => { try { return !!JSON.parse(fs.readFileSync(path.join(DATA, 'asks', f), 'utf8')).depth; } catch { return false; } }).length))), await text('.desk-count'));
+    const askLib = await import(pathToFileURL(path.join(PROTO, 'ask-lib.mjs')).href);
+    const dashLib = await import(pathToFileURL(path.join(PROTO, 'dash-lib.mjs')).href);
+    const schema = createRequire(import.meta.url)(path.join(PROTO, 'schema.js'));
+    const previousData = process.env.SOS_DATA; process.env.SOS_DATA = DATA;
+    const dirs = askLib.dataDirs(PROTO);
+    if (previousData === undefined) delete process.env.SOS_DATA; else process.env.SOS_DATA = previousData;
+    const pending = dashLib.pendingContext(dirs);
+    const packs = pending.listed.map(row => askLib.loadPack(dirs, row.id)).filter(pack => pack && !pack.depth && !(['response', 'adopt'].includes(pack.debate?.kind) || (pack.brainItem && pack.rhythm)));
+    const answers = Object.fromEntries(packs.map(pack => [pack.id, askLib.loadAnswers(dirs, pack.id)]));
+    const expectedPending = schema.countPending(packs, answers, pending.ctx);
+    ok('待決事項：AI 問題包排第一' + (REAL ? '（真 AI 只記錄）' : ''), (await ev('location.hash')) !== '#/intake' && (REAL || (expectedPending > 0 && (await text('.desk-count')) === String(expectedPending))), { displayed: await text('.desk-count'), expectedPending });
     ok('交資料檔已整理（收件匣清空）', fs.readdirSync(path.join(DATA, 'founder', 'inbox')).length === 0);
   } else {
     // 出錯出口：AI 未設定（先交資料後設定）→ 自動續做；AI 失敗 → 重試；AI 超時 → 重試

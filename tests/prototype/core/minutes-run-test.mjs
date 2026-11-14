@@ -2,7 +2,7 @@
 // 用法：node minutes-run-test.mjs <原型資料夾> <輸出資料夾> <port（不使用）>
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { freshTestOut } from '../lib/out-guard.mjs';
+import { assertTestOut } from '../lib/out-guard.mjs';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { writeAdapters } from '../lib/adapters.mjs';
@@ -15,6 +15,7 @@ const imp = file => import(pathToFileURL(path.join(PROTO, file)).href);
 const lib = await imp('ask-lib.mjs');
 const minutes = await imp('minutes-lib.mjs');
 const transcript = await imp('transcript-lib.mjs');
+const sheetConfirm = await imp('sheet-confirm.mjs');
 const results = [];
 const ok = (name, pass, info = null) => { results.push({ name, pass: !!pass, info }); console.log((pass ? 'PASS ' : 'FAIL ') + name + (pass ? '' : '  ' + JSON.stringify(info).slice(0, 700))); };
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -30,20 +31,19 @@ const zeroAssumptionsSection = markdown => {
 };
 let seq = 0;
 
-freshTestOut(OUT);
-fs.mkdirSync(OUT, { recursive: true });
+assertTestOut(OUT); fs.mkdirSync(OUT, { recursive: true });
 const adapters = writeAdapters(path.join(OUT, 'adapters'));
 const fake = read(adapters.fake);
 fake.args = [path.join(HERE, '..', 'lib', 'fake-ai.mjs')];
 const ADAPTER = path.join(OUT, 'adapters', 'minutes-fake.json');
 fs.writeFileSync(ADAPTER, JSON.stringify(fake, null, 2));
 
-async function world(name) {
+async function world(name, legacy = false) {
   const root = path.join(OUT, String(++seq).padStart(2, '0') + '-' + name), data = path.join(root, 'data');
   fs.mkdirSync(path.join(data, 'company'), { recursive: true });
   fs.mkdirSync(path.join(data, 'ledger'), { recursive: true });
   oldInstall(data, PROTO);
-  const env = { ...process.env, SOS_DATA: data, SOS_ADAPTER: ADAPTER, SOS_NO_OPEN: '1', CZ_NO_WELCOME: '1' };
+  const env = { ...process.env, SOS_DATA: data, SOS_ADAPTER: ADAPTER, SOS_NO_OPEN: '1', CZ_NO_WELCOME: '1', ...(legacy ? { SOS_SHEETS: '0' } : {}) };
   const shell = (...a) => spawnSync(process.execPath, [path.join(PROTO, 'run.mjs'), ...a], { cwd: PROTO, env, encoding: 'utf8', timeout: 120000 });
   // 先讓外殼由舊安裝同步帳本（未認證 → 只同步帳本，不開工；做法同 roles-run-test）；認證後才會開假 AI。
   shell('--type', 'rhythm', '--trigger', 'manual');
@@ -91,9 +91,17 @@ function note(W, id, type, body = '', date = EVENT_DAY) {
 }
 function runs(W) { try { return read(path.join(W.DIR.ledger, 'status.json')).runs || []; } catch { return []; } }
 function latest(W) { return runs(W)[0] || null; }
-function answer(W, pack, pick) {
-  const answers = pack.questions.map(q => ({ id: q.id, value: pick ? pick(q) : q.value, ai: q.value, changed: false }));
-  const machine = { format: 'startup-os.ask-reply/0.1', pack: pack.id, confirmedAt: lib.localIso(), batch: answers.map(a => a.id), answers };
+function answer(W, pack, pick, include = () => true) {
+  const answers = pack.questions.filter(include).map(q => {
+    const value = pick ? pick(q) : q.value;
+    if (pack.type === 'changeList') if (q.kind === 'money') return { id: q.id, value };
+    if (value && typeof value === 'object') return { id: q.id, value: value.choice, ...value };
+    if (value === 'skip') return { id: q.id, value: 'skip', choice: 'skip' };
+    if (value !== q.value) return { id: q.id, value: 'edit', choice: 'edit', to: q.row?.kind === 'followUp' && typeof q.row.to === 'object' ? { ...q.row.to, date: value } : value };
+    return { id: q.id, value: 'accept', choice: 'accept' };
+    return { id: q.id, value, ai: q.value, changed: false };
+  });
+  const machine = { format: 'startup-os.ask-reply/0.1', pack: pack.id, confirmedAt: lib.localIso(), batch: answers.map(a => a.id), answers, ...(pack.type === 'changeList' ? { sheet: { basisDate: pack.sheet.basisDate, basisAssumed: pack.sheet.basisAssumed } } : {}) };
   const head = ['kind: ask-answer', 'ref: ' + pack.id, 'option: confirm', 'rev: 1', 'hash: ' + (lib.packHash ? lib.packHash(pack) : lib.fnv(JSON.stringify(pack))), 'batch: false', 'shownAt: ' + lib.localIso()];
   fs.mkdirSync(W.DIR.replies, { recursive: true });
   fs.writeFileSync(path.join(W.DIR.replies, `${Date.now()}-ask-answer-${pack.id}.md`), head.join('\n') + '\n\n# 答案\n\n```json\n' + JSON.stringify(machine) + '\n```\n');
@@ -135,7 +143,7 @@ try {
   ok('M1 已確認公司概覽名稱清單寫入草稿資料夾，包含公司及十二格的確認值', !!aNames && fs.existsSync(aNames) && fs.readFileSync(aNames, 'utf8').includes('月月鮮烘') && fs.readFileSync(aNames, 'utf8').includes('星塵慢烘禮盒'), aRun);
   ok('M2 名稱清單不退回頁面原值，且草稿資料夾沒有完整公司概覽', !!aNames && !fs.readFileSync(aNames, 'utf8').includes('銀杏速遞行') && !fs.existsSync(path.join(aSandbox, 'confirmed-page.md')), aSandbox);
   ok('M3 草稿工作說明列出公司名稱清單', !!aSandbox && fs.readFileSync(path.join(aSandbox, 'task-seen.md'), 'utf8').includes('company-names.md'), aSandbox);
-  const aInput = aSandbox && fs.readFileSync(path.join(aSandbox, 'minutes-input.md'), 'utf8'), aRoster = (aInput && aInput.match(/^- 名單：(.*)$/m) || [])[1] || '';
+  const aInput = aSandbox && fs.readFileSync(path.join(aSandbox, 'minutes-input.md'), 'utf8'), aRoster = (aInput && aInput.match(/^- 聯絡人：(.*)$/m) || [])[1] || '';
   const aAliases = ((aRoster.match(/陳經理（(?:[^；）]*；)?別名：([^）]+)）/) || [])[1] || '').split('、').filter(Boolean);
   ok('M6 名單只列有效別名：略過數字、空白及正式名字，並按加入次序保留首五個', !!aInput && !aRoster.includes('123') && aAliases.join('、') === '北角陳記、甲1、甲2、甲3、甲4' && !/(?:別名：|、)\s*(?:、|）)/.test(aRoster), { roster: aRoster, aliases: aAliases });
   const D = await world('draft-bad'); const md = meeting(D, '004');
@@ -169,50 +177,29 @@ try {
   const pRun = latest(P), pSandbox = pRun && path.join(P.DIR.sandbox, pRun.id);
   ok('M7 已確認頁面編號不符時草稿仍完成，且工作資料夾不寫名稱清單', rec.state === 'ready' && pRun && pRun.state !== 'failed' && pSandbox && !fs.existsSync(path.join(pSandbox, 'company-names.md')), { rec, run: pRun });
 
-  // 定稿附件：四項分兩包，⚠️ 保留為確認題、✏️ 負責人不當作已知；每包答案均須實際寫入帳本。
+  // 定稿附件：五項在同一張確認單，確認前不寫入。
   const E = await world('event-batches');
-  // 對話路徑交來的定稿沒有會議資料：按格式要有標示說明行，外殼才當作 CrewZero 整理的會議紀錄
   const final = ['# 會議紀錄：測試（2026 年 11 月 10 日）', '> ⚠️ 不肯定，請核對（共 1 處）　✏️ 待你補充（共 1 處）', '', '## 已發生的事實', '', '⚠️（數字不確定）對方口頭表示首批約二百件。', '', '## 待辦', '', '- ✏️（請補負責人）確認首批數量。', '- 供應商負責在 2026 年 11 月 24 日寄出首批樣本。', '', '## 改動清單', '', '沒有。', ''].join('\n');
   const eid = 'R20261110-100000-1';
   note(E, eid, 'event', '會議紀錄：測試');
   fs.writeFileSync(path.join(E.DIR.inbox, `${eid}-note-event-file-1-會議紀錄.md`), final);
-  E.shell(); let input = E.state().inputs.find(x => x.id === 'in-' + eid); let first = read(path.join(E.DIR.asks, input.packId + '.json'));
-  // 假 AI 交四項一般事項（假設、站點、兩項跟進），另加「下一個對外動作」（按現有設計另開一包問）
-  ok('定稿事件：第一包最多三題，其餘兩項（第二條跟進及下一個對外動作）保留隊列，未答前沒有寫入', first.questions.length === 3 && Array.isArray(input.pendingEventItems) && input.pendingEventItems.length === 2 && (input.effects || []).length === 0, { questions: first.questions.map(q => q.id), pending: input.pendingEventItems, effects: input.effects });
-  // 第一包：假設、站點及第一項日程均要實際生效。
-  const seenPacks = new Set([first.id]), askedQ = [...first.questions.map(q => q.id)];
-  const firstAssumption = first.questions.find(q => (q.options || []).some(o => o.apply && o.apply.op === 'setAssumptionGrade'));
-  const firstMilestone = first.questions.find(q => (q.options || []).some(o => o.apply && o.apply.op === 'markDone'));
-  answer(E, first, q => (q.options || []).some(o => o.apply && o.apply.op === 'addFollowUp') ? '2026-11-24' : q.value);
-  let afterFirst = E.state(); input = afterFirst.inputs.find(x => x.id === 'in-' + eid);
-  const second = input.packId && read(path.join(E.DIR.asks, input.packId + '.json'));
-  ok('第一包答案已寫入帳本：假設、站點及指定日程均生效', !!firstAssumption && !!firstMilestone
-    && afterFirst.company.assumptions.find(a => a.id === firstAssumption.options[0].apply.id).grade === firstAssumption.options[0].apply.grade
-    && afterFirst.milestones.find(m => m.id === firstMilestone.options[0].apply.id).state === 'done'
-    && afterFirst.tasks.some(task => task.dueAt === '2026-11-24'), { tasks: afterFirst.tasks.map(t => [t.title, t.dueAt]) });
-  // 第二包一定使用另一組題號，否則 appliedQids 會把答案當成第一包已處理。
-  seenPacks.add(second.id); askedQ.push(...second.questions.map(q => q.id));
-  const secondFollow = second.questions.find(q => (q.options || []).some(o => o.apply && o.apply.op === 'addFollowUp'));
-  const secondNext = second.questions.find(q => (q.options || []).some(o => o.apply && o.apply.op === 'setNextExternalAction'));
-  answer(E, second, q => q === secondFollow ? '2026-12-01' : q.value);
-  let afterSecond = E.state(); input = afterSecond.inputs.find(x => x.id === 'in-' + eid);
-  ok('第二包答案有獨立帳本效果：題號不重用、第二日程及下一個對外動作均生效', !!secondFollow && !!secondNext
-    && second.questions.every(q => !first.questions.some(old => old.id === q.id))
-    && afterSecond.tasks.some(task => task.dueAt === '2026-12-01')
-    && afterSecond.company.nextExternalAction.text === secondNext.options.find(o => o.rec).apply.text, { first: first.questions.map(q => q.id), second: second.questions.map(q => q.id), tasks: afterSecond.tasks.map(t => [t.title, t.dueAt]) });
-  let pack = input.packId && !seenPacks.has(input.packId) && fs.existsSync(path.join(E.DIR.asks, input.packId + '.json')) ? read(path.join(E.DIR.asks, input.packId + '.json')) : null;
-  for (let i = 0; i < 4 && pack && !seenPacks.has(pack.id); i++) {
-    seenPacks.add(pack.id); askedQ.push(...pack.questions.map(q => q.id)); answer(E, pack);
-    input = E.state().inputs.find(x => x.id === 'in-' + eid);
-    pack = input.packId && !seenPacks.has(input.packId) && fs.existsSync(path.join(E.DIR.asks, input.packId + '.json')) ? read(path.join(E.DIR.asks, input.packId + '.json')) : null;
-  }
-  ok('四項一般事項沒有丟失：隊列清空，所有題號在同一件輸入內唯一', !input.pendingEventItems && (input.askedEventItemIds || []).length === 5 && new Set(askedQ).size === askedQ.length, { asked: input.askedEventItemIds, questions: askedQ });
+  E.shell(); let input = E.state().inputs.find(x => x.id === 'in-' + eid); const first = read(path.join(E.DIR.asks, input.packId + '.json'));
+  const firstAssumption = first.questions.find(q => q.row?.kind === 'assumption');
+  const firstMilestone = first.questions.find(q => q.row?.kind === 'milestone');
+  const follows = first.questions.filter(q => q.row?.kind === 'followUp');
+  const nextAction = first.questions.find(q => q.row?.kind === 'nextAction');
+  ok('定稿事件：一張確認單列齊五行，確認前沒有寫入', first.type === 'changeList' && first.sheet.inputId === input.id && first.questions.length === 5 && (input.effects || []).length === 0, first.questions.map(q => q.row));
+  answer(E, first);
+  const afterFirst = E.state(); input = afterFirst.inputs.find(x => x.id === 'in-' + eid);
+  ok('確認後假設、站點及第一項日程均生效', !!firstAssumption && !!firstMilestone && afterFirst.company.assumptions.find(a => a.id === firstAssumption.row.target)?.grade === firstAssumption.row.to && afterFirst.milestones.find(m => m.id === firstMilestone.row.target)?.state === 'done' && afterFirst.tasks.some(task => task.dueAt === '2026-11-24'), { tasks: afterFirst.tasks.map(t => [t.title, t.dueAt]) });
+  ok('同一張單的第二項日程及下一個對外動作均生效', follows.length === 2 && !!nextAction && afterFirst.tasks.some(task => task.dueAt === '2026-12-01') && afterFirst.company.nextExternalAction.text === nextAction.row.to, { tasks: afterFirst.tasks.map(t => [t.title, t.dueAt]), nextAction: afterFirst.company.nextExternalAction });
+  ok('五項均已處理、題號唯一，沒有後續包', input.status === 'processed' && input.packId === first.id && !input.pendingEventItems?.length && new Set(first.questions.map(q => q.id)).size === 5 && first.questions.every(q => input.sheetApplied?.[first.id]?.includes(q.id)), { status: input.status, sheetApplied: input.sheetApplied });
 
   // nextAction 單獨交回時亦有穩定識別碼，不可在已問篩選前被靜默丟棄。
   const H = await world('next-action'); const hid = 'R20261110-100000-next'; H.mode('event:event-next-only'); note(H, hid, 'event', '已定下寄出樣本的下一步。'); H.shell();
   let hInput = H.state().inputs.find(x => x.id === 'in-' + hid), hPack = hInput && read(path.join(H.DIR.asks, hInput.packId + '.json'));
   answer(H, hPack); hInput = H.state().inputs.find(x => x.id === 'in-' + hid);
-  ok('nextAction 單獨一項會出題並寫入帳本', hPack && hPack.realEvent.itemIds[0].startsWith('nextAction:') && H.state().company.nextExternalAction.text === '測試：先寄出樣本給對方', { itemIds: hPack && hPack.realEvent.itemIds, input: hInput });
+  ok('nextAction 單獨一項會出題並寫入帳本', hPack?.sheet?.inputId === hInput.id && hPack.questions.some(q => q.row?.kind === 'nextAction') && H.state().company.nextExternalAction.text === '測試：先寄出樣本給對方', { rows: hPack?.questions.map(q => q.row), input: hInput });
 
   // ✏️ 實際日子／日期待定：AI 自行給的日期不得成為日程。
   const I = await world('unknown-date'); const iid = 'R20261110-100000-date'; I.mode('event:event-minute-unknown-date'); note(I, iid, 'event', '請整理會議紀錄。');
@@ -224,16 +211,20 @@ try {
   const K = await world('known-date'); const kid = 'R20261110-100000-known-date'; K.mode('event:event-minute-known-date'); note(K, kid, 'event', '請整理會議紀錄。');
   fs.writeFileSync(path.join(K.DIR.inbox, `${kid}-note-event-file-1-會議紀錄.md`), '# 會議紀錄：測試\n> ⚠️ 不肯定，請核對（共 0 處）　✏️ 待你補充（共 0 處）\n\n## 待辦\n\n- 供應商負責在 2026 年 11 月 30 日寄出樣本。\n'); K.shell();
   const kInput = K.state().inputs.find(x => x.id === 'in-' + kid), kPack = kInput && kInput.packId ? read(path.join(K.DIR.asks, kInput.packId + '.json')) : null;
-  ok('可定位且明確日期的日程：仍會出加入日程題', kPack && kPack.questions.length === 1 && kPack.questions[0].options.some(option => option.apply && option.apply.op === 'addFollowUp' && option.apply.date === '2026-11-30'), { input: kInput, pack: kPack });
+  ok('可定位且明確日期的日程：仍會出加入日程題', kPack && kPack.questions.length === 1 && kPack.questions[0].row?.kind === 'followUp' && kPack.questions[0].row?.to?.date === '2026-11-30', { input: kInput, pack: kPack });
 
   // 項目文字出現未對照講者標籤，即使附件本身沒有標籤也必須退回。
   const J = await world('unmapped-item'); const jid = 'R20261110-100000-unmapped-item'; J.mode('event:event-unmapped-item\nevent-repair:event-unmapped-item'); note(J, jid, 'event', '請整理這次事件。'); J.shell();
-  ok('AI 項目 why 含未對照講者：checkEvent 拒絕，沒有問題包', latest(J) && latest(J).state === 'failed' && !packs(J).some(pack => pack.realEvent && pack.realEvent.inputId === 'in-' + jid), latest(J));
+  const jPack = packs(J).find(pack => pack.sheet?.inputId === 'in-' + jid);
+  ok('確認單：未對照講者項目保留為雜項行，沒有更新假設', latest(J)?.state === 'done' && jPack?.questions.some(q => q.row?.kind === 'misc') && !J.state().company.assumptions.some(a => a.sourceId === 'in-' + jid), jPack);
+  // 確認單路線不重試；本項驗舊路線。
+  const JL = await world('unmapped-item-legacy', true); JL.mode('event:event-unmapped-item\nevent-repair:event-unmapped-item'); note(JL, jid, 'event', '請整理這次事件。'); JL.shell();
+  ok('AI 項目 why 含未對照講者：checkEvent 拒絕，沒有問題包', latest(JL)?.state === 'failed' && !packs(JL).some(pack => pack.sheet?.inputId === 'in-' + jid || pack.realEvent?.inputId === 'in-' + jid), latest(JL));
 
   // 未對照標籤必須阻止事件包；對話同樣只靠附件也走同一守門。
   const F = await world('unmapped'); const fid = 'R20261110-100000-2';
   note(F, fid, 'event', '請整理附件'); fs.writeFileSync(path.join(F.DIR.inbox, `${fid}-note-event-file-1-會議紀錄.md`), final + '\nSpeaker 9：未確認。\n'); F.shell();
-  ok('會議紀錄含未對照標籤：checkEvent 拒絕，沒有問題包', latest(F) && latest(F).state === 'failed' && !packs(F).some(pack => pack.realEvent && pack.realEvent.inputId === 'in-' + fid), latest(F));
+  ok('會議紀錄含未對照標籤：checkEvent 拒絕，沒有問題包', latest(F) && latest(F).state === 'failed' && !packs(F).some(pack => pack.sheet?.inputId === 'in-' + fid || pack.realEvent?.inputId === 'in-' + fid), latest(F));
 
   // 修改版全流程：第一版交出並確認，第二版機讀區以 revisionOf 指向第一件輸入；不可手設舊 inputId。
   const G = await world('revision'); const mg = meeting(G, '005');
@@ -250,7 +241,7 @@ try {
   G.mode('event:event-revision'); note(G, gid, 'event', '修訂內容\n\n```json\n' + JSON.stringify({ minutes: { id: mg.id, version: 2, revisionOf: oldInput.id } }) + '\n```');
   fs.writeFileSync(path.join(G.DIR.inbox, `${gid}-note-event-file-1-會議紀錄.md`), '# 會議紀錄：新版\n\n修訂內容：對方改為只作口頭表示。\n\n修訂內容：另一項建議不屬舊版已寫入事項。\n'); G.shell();
   const revised = G.state().inputs.find(input => input.id === 'in-' + gid), revisedPack = revised && revised.packId ? read(path.join(G.DIR.asks, revised.packId + '.json')) : null;
-  ok('修改版只問牽動已寫入項目，並在新輸入保留 previous', affected && revised && revised.minutes.revisionOf === oldInput.id && Array.isArray(revised.previous) && revised.previous.some(entry => /v1\.md$/.test(entry.file)) && revisedPack && revisedPack.questions.length === 1 && revisedPack.realEvent.itemIds[0] === 'assumption:' + affected.targetId, { oldInput, revised, revisedPack });
+  ok('修改版只問牽動已寫入項目，並在新輸入保留 previous', affected && revised && revised.minutes.revisionOf === oldInput.id && Array.isArray(revised.previous) && revised.previous.some(entry => /v1\.md$/.test(entry.file)) && revisedPack && revisedPack.questions.length === 1 && revisedPack.sheet?.inputId === revised.id && revisedPack.questions[0].row?.kind === 'assumption' && revisedPack.questions[0].row?.target === affected.targetId, { oldInput, revised, revisedPack });
 
   // 修改版的跟進事項要按站點／原來源行對應上一版，而非用會改動的日期或文字作識別。
   async function revisedFollowUp(name, mode, before, after, pickOld) {
@@ -261,22 +252,25 @@ try {
     fs.writeFileSync(path.join(W.DIR.inbox, `${oldRef}-note-event-file-1-會議紀錄.md`), before); W.shell();
     let oldInput = W.state().inputs.find(input => input.id === 'in-' + oldRef), oldPack = read(path.join(W.DIR.asks, oldInput.packId + '.json'));
     answer(W, oldPack, pickOld); oldInput = W.state().inputs.find(input => input.id === 'in-' + oldRef);
+    const oldTasks = W.state().tasks;
     const newRef = 'R20261110-100000-' + name + '-new'; W.mode('event:' + mode);
     note(W, newRef, 'event', '修訂版\n\n```json\n' + JSON.stringify({ minutes: { id: mt.id, version: 2, revisionOf: oldInput.id } }) + '\n```');
     fs.writeFileSync(path.join(W.DIR.inbox, `${newRef}-note-event-file-1-會議紀錄.md`), after); W.shell();
     const revisedInput = W.state().inputs.find(input => input.id === 'in-' + newRef), revisedPack = revisedInput && revisedInput.packId ? read(path.join(W.DIR.asks, revisedInput.packId + '.json')) : null;
-    return { W, oldInput, revisedInput, revisedPack };
+    return { W, oldInput, oldPack, oldTasks, revisedInput, revisedPack };
   }
   const dateChange = await revisedFollowUp('rev-date', 'event-revision-followup-date', '# 會議紀錄：首版\n\n- 供應商負責在 2026 年 11 月 20 日寄出樣本。\n', '# 會議紀錄：修訂版\n\n- 供應商負責在 2026 年 11 月 27 日寄出樣本。\n');
   const dateQuestion = dateChange.revisedPack && dateChange.revisedPack.questions[0];
-  ok('修改待辦日期：仍會出修訂確認題', dateQuestion && /11 月 20 日改為 11 月 27 日/.test(dateQuestion.ask) && dateQuestion.options.some(option => option.apply && option.apply.revisionOfTaskId), { input: dateChange.revisedInput, pack: dateChange.revisedPack });
+  const sourceRows = dateChange.oldPack.questions.filter(q => q.row?.kind === 'followUp' && q.row.op === 'add');
+  ok('會議跟進行及確認後日程保留相同會議來源與原文行', sourceRows.length > 0 && sourceRows.every(q => q.row.to.minutesSource?.id === dateChange.oldInput.minutes.id && !!q.row.to.minutesSource.line && dateChange.oldTasks.some(t => t.id === 'fu-' + dateChange.oldInput.id + '-' + q.id && t.minutesSource?.id === q.row.to.minutesSource.id && t.minutesSource?.line === q.row.to.minutesSource.line)), sourceRows.map(q => q.row.to));
+  ok('修改待辦日期：仍會出修訂確認題', dateQuestion?.row?.kind === 'followUp' && dateQuestion.row.field === 'dueAt' && dateQuestion.row.from === '2026-11-20' && dateQuestion.row.to === '2026-11-27' && dateQuestion.row.target !== 'new', { input: dateChange.revisedInput, pack: dateChange.revisedPack });
   answer(dateChange.W, dateChange.revisedPack);
   const dateTasks = dateChange.W.state().tasks.filter(task => task && task.title === '寄出樣本');
   ok('同意修改日期後：原有日程更新，不新增重複項目', dateTasks.length === 1 && dateTasks[0].dueAt === '2026-11-27', dateTasks);
 
   const textChange = await revisedFollowUp('rev-text', 'event-revision-followup-text', '# 會議紀錄：首版\n\n- 供應商負責寄出樣本。\n', '# 會議紀錄：修訂版\n\n- 供應商負責預約試用。\n');
-  const textQuestion = textChange.revisedPack && textChange.revisedPack.questions[0];
-  ok('修改待辦文字：仍會出修訂確認題', textQuestion && /寄出樣本.*預約試用/.test(textQuestion.ask), { input: textChange.revisedInput, pack: textChange.revisedPack });
+  const textQuestion = textChange.revisedPack?.questions.find(q => q.row?.field === 'title');
+  ok('修改待辦文字：仍會出修訂確認題', textQuestion?.row?.from === '寄出樣本' && textQuestion.row.to === '預約試用', { input: textChange.revisedInput, pack: textChange.revisedPack });
 
   const unrelated = await revisedFollowUp('rev-unrelated', 'event-revision-followup-unrelated', '# 會議紀錄：首版\n\n- 供應商負責在 2026 年 11 月 20 日寄出樣本。\n- 備註：首版。\n', '# 會議紀錄：修訂版\n\n- 供應商負責在 2026 年 11 月 20 日寄出樣本。\n- 備註：只改這一句。\n');
   ok('不相關文字修改：不出題，修改版標為已處理', unrelated.revisedInput && unrelated.revisedInput.status === 'processed' && !unrelated.revisedPack, { input: unrelated.revisedInput });
@@ -286,7 +280,7 @@ try {
   const shiftedQuestion = shifted.revisedPack && shifted.revisedPack.questions[0];
   answer(shifted.W, shifted.revisedPack);
   const shiftedTasks = shifted.W.state().tasks.filter(task => task && /^(寄出樣本|回覆報價)$/.test(task.title));
-  ok('插入空行後只更新寄出樣本：同站回覆報價不被覆寫、沒有重複日程', shiftedQuestion && shifted.revisedPack.questions.length === 1 && shiftedQuestion.options.some(option => option.apply && option.apply.revisionOfTaskId)
+  ok('插入空行後只更新寄出樣本：同站回覆報價不被覆寫、沒有重複日程', shiftedQuestion && shifted.revisedPack.questions.length === 1 && shiftedQuestion.row?.kind === 'followUp' && shiftedQuestion.row.target !== 'new' && shiftedQuestion.row.field === 'dueAt'
     && shiftedTasks.filter(task => task.title === '寄出樣本').length === 1 && shiftedTasks.find(task => task.title === '寄出樣本').dueAt === '2026-11-27'
     && shiftedTasks.filter(task => task.title === '回覆報價').length === 1 && shiftedTasks.find(task => task.title === '回覆報價').dueAt === '2026-11-21', shiftedTasks);
 
@@ -295,22 +289,22 @@ try {
   const blankQuestion = blankShift.revisedPack && blankShift.revisedPack.questions[0];
   if (blankShift.revisedPack) answer(blankShift.W, blankShift.revisedPack);
   const blankTasks = blankShift.W.state().tasks.filter(task => task && /^(寄出樣本|回覆報價)$/.test(task.title));
-  ok('原有空行再加空行：仍出一條修訂題，同意後只更新寄出樣本', !!blankQuestion && blankShift.revisedPack.questions.length === 1 && blankQuestion.options.some(option => option.apply && option.apply.revisionOfTaskId)
+  ok('原有空行再加空行：仍出一條修訂題，同意後只更新寄出樣本', !!blankQuestion && blankShift.revisedPack.questions.length === 1 && blankQuestion.row?.kind === 'followUp' && blankQuestion.row.target !== 'new' && blankQuestion.row.field === 'dueAt'
     && blankTasks.filter(task => task.title === '寄出樣本').length === 1 && blankTasks.find(task => task.title === '寄出樣本').dueAt === '2026-11-27'
     && blankTasks.find(task => task.title === '回覆報價').dueAt === '2026-11-21', { pack: blankShift.revisedPack && blankShift.revisedPack.questions.map(q => q.ask), tasks: blankTasks });
 
   // 最後核對必修：上一版拒絕「寄出樣本」、只接受同站「回覆報價」；修訂版把寄樣改為 27 日，不可改到報價日程
-  const notAdd = q => { const keep = (q.options || []).find(o => !(o.apply && o.apply.op === 'addFollowUp')); return keep ? keep.text : q.value; };
+  const notAdd = q => { if (q.row) return 'skip'; const keep = (q.options || []).find(o => !(o.apply && o.apply.op === 'addFollowUp')); return keep ? keep.text : q.value; };
   const rejected = await revisedFollowUp('rev-rejected', 'event-revision-followup-shift', '# 會議紀錄：首版\n\n- 供應商負責在 2026 年 11 月 20 日寄出樣本。\n- 供應商負責在 2026 年 11 月 21 日回覆報價。\n', '# 會議紀錄：修訂版\n\n- 供應商負責在 2026 年 11 月 27 日寄出樣本。\n- 供應商負責在 2026 年 11 月 21 日回覆報價。\n', q => /寄出樣本/.test(q.ask || '') ? notAdd(q) : q.value);
   const rejectedBefore = rejected.W.state().tasks.filter(task => task && task.title === '回覆報價').map(task => task.id + ':' + task.dueAt).join();
   if (rejected.revisedPack) answer(rejected.W, rejected.revisedPack);
   const rejectedTasks = rejected.W.state().tasks.filter(task => task && /^(寄出樣本|回覆報價)$/.test(task.title));
   ok('上一版拒絕寄樣、只接受報價：修訂版改寄樣日期不會改到報價日程', rejectedTasks.filter(task => task.title === '回覆報價').length === 1 && rejectedTasks.find(task => task.title === '回覆報價').dueAt === '2026-11-21' && rejectedTasks.filter(task => task.title === '回覆報價').map(task => task.id + ':' + task.dueAt).join() === rejectedBefore
-    && !(rejected.revisedPack && rejected.revisedPack.questions.some(q => (q.options || []).some(o => o.apply && o.apply.revisionOfTaskId && rejectedBefore.includes(o.apply.revisionOfTaskId)))), { tasks: rejectedTasks, pack: rejected.revisedPack && rejected.revisedPack.questions.map(q => q.ask) });
+    && !(rejected.revisedPack && rejected.revisedPack.questions.some(q => q.row?.kind === 'followUp' && rejectedBefore.includes(q.row.target))), { tasks: rejectedTasks, pack: rejected.revisedPack && rejected.revisedPack.questions.map(q => q.ask) });
 
   // 最後核對必修：下一個對外動作改動後，修訂題要能真正更新（不是只有「維持」）
   const nextRev = await revisedFollowUp('rev-next', 'event-revision-next', '# 會議紀錄：首版\n\n下一步：先寄出樣本給對方。\n', '# 會議紀錄：修訂版\n\n下一步：先為對方預約試用。\n');
-  const nextQ = nextRev.revisedPack && nextRev.revisedPack.questions.find(q => (q.options || []).some(o => o.apply && /NextExternalAction|nextAction/i.test(String(o.apply.op || ''))));
+  const nextQ = nextRev.revisedPack && nextRev.revisedPack.questions.find(q => q.row?.kind === 'nextAction');
   if (nextRev.revisedPack) answer(nextRev.W, nextRev.revisedPack);
   const nextNow = (nextRev.W.state().company || {}).nextExternalAction || {};
   ok('下一個對外動作的修訂題可更新，答「採用」後改為新動作', !!nextQ && /預約試用/.test(String(nextNow.text || '')), { pack: nextRev.revisedPack && nextRev.revisedPack.questions.map(q => ({ ask: q.ask, ops: (q.options || []).map(o => o.apply && o.apply.op) })), nextAction: nextNow });
@@ -320,27 +314,33 @@ try {
   const noStationQuestion = noStation.revisedPack && noStation.revisedPack.questions[0];
   answer(noStation.W, noStation.revisedPack);
   const noStationTasks = noStation.W.state().tasks.filter(task => task && task.title === '寄出樣本');
-  ok('沒有站點的日期修改仍正確對應，不會丟失或重複日程', noStationQuestion && noStationQuestion.options.some(option => option.apply && option.apply.revisionOfTaskId)
+  ok('沒有站點的日期修改仍正確對應，不會丟失或重複日程', noStationQuestion && noStationQuestion.row?.kind === 'followUp' && noStationQuestion.row.target !== 'new' && noStationQuestion.row.field === 'dueAt'
     && noStationTasks.length === 1 && noStationTasks[0].dueAt === '2026-11-27', noStationTasks);
 
-  // 同一差異區塊兩行同時改，不能憑站點或行號猜配；帳本保持原狀，交由一般修訂題核對。
+  // 主線 2026-11-14 裁決：確認單必答保護；自動配對修訂延 0.46.0。
   const multi = await revisedFollowUp('rev-multi', 'event-revision-followup-multi', '# 會議紀錄：首版\n\n- 供應商負責在 2026 年 11 月 20 日寄出樣本。\n- 供應商負責在 2026 年 11 月 21 日回覆報價。\n', '# 會議紀錄：修訂版\n\n- 供應商負責在 2026 年 11 月 27 日寄出樣本。\n- 供應商負責在 2026 年 11 月 28 日回覆報價。\n');
   const multiTasks = multi.W.state().tasks.filter(task => task && /^(寄出樣本|回覆報價)$/.test(task.title));
-  ok('同區塊兩行修改不猜配：出一般修訂題而帳本未改', multi.revisedPack && multi.revisedPack.questions.length === 2
-    && multi.revisedPack.questions.every(question => question.revisionAmbiguity)
+  const multiPlan = multi.revisedPack && sheetConfirm.sheetPlan(multi.revisedPack, { answers: {} }, multi.W.state(), { moneyOptions: [lib.NAMES.ui.mnyConfirm, lib.NAMES.ui.mnyReject] });
+  ok('同區塊兩行修改不猜配：相關行必答，確認前帳本未改', multi.revisedPack?.questions.length === 2
+    && multi.revisedPack.questions.every(q => q.sameThing || (q.row?.kind === 'followUp' && q.row.op === 'update'))
+    && multi.revisedPack.questions.every(q => multiPlan.missingRequired.includes(q.id)) && !sheetConfirm.sheetConfirmable(multiPlan)
+    && JSON.stringify(multi.W.state().tasks) === JSON.stringify(multi.oldTasks)
     && multiTasks.filter(task => task.title === '寄出樣本').length === 1 && multiTasks.find(task => task.title === '寄出樣本').dueAt === '2026-11-20'
-    && multiTasks.filter(task => task.title === '回覆報價').length === 1 && multiTasks.find(task => task.title === '回覆報價').dueAt === '2026-11-21', { pack: multi.revisedPack, tasks: multiTasks });
+    && multiTasks.filter(task => task.title === '回覆報價').length === 1 && multiTasks.find(task => task.title === '回覆報價').dueAt === '2026-11-21', { pack: multi.revisedPack, plan: multiPlan, tasks: multiTasks });
 
-  // 第六輪必修：有多項可選的修訂題，創辦人自行填日期而沒有選定哪一項——任何日程都不改，回饋寫明未有改動
+  // 主線 2026-11-14 裁決：確認單必答保護；自動配對修訂延 0.46.0。
   const tasksBefore = JSON.stringify(multi.W.state().tasks);
-  if (multi.revisedPack) answer(multi.W, multi.revisedPack, q => q.id === multi.revisedPack.questions[1].id ? '2026-11-30' : q.value);
+  if (multi.revisedPack?.questions.length === 2) answer(multi.W, multi.revisedPack, () => 'skip', q => q.id === multi.revisedPack.questions[0].id);
   const multiAfter = multi.W.state(), multiInput = multiAfter.inputs.find(input => input.id === (multi.revisedInput || {}).id) || {};
-  ok('多項可選的修訂題自行填日期：不套用到任何一項，日程原封不動，回饋寫明未能確定', JSON.stringify(multiAfter.tasks) === tasksBefore
-    && (multiInput.effects || []).some(effect => /未能確定要更新哪一項日程/.test(effect.change || '')), { tasks: multiAfter.tasks, effects: multiInput.effects });
+  const multiStore = multi.revisedPack && lib.loadAnswers(multi.W.DIR, multi.revisedPack.id);
+  const partialPlan = multi.revisedPack && sheetConfirm.sheetPlan(multi.revisedPack, multiStore, multiAfter, { moneyOptions: [lib.NAMES.ui.mnyConfirm, lib.NAMES.ui.mnyReject] });
+  ok('只答部分行：未答必答行仍待處理，原日程不變', multi.revisedPack?.questions.length === 2 && partialPlan.missingRequired.includes(multi.revisedPack.questions[1].id)
+    && !sheetConfirm.sheetConfirmable(partialPlan) && multiInput.status === 'awaitingFounder' && JSON.stringify(multiAfter.tasks) === tasksBefore,
+    { tasks: multiAfter.tasks, status: multiInput.status, plan: partialPlan });
 
   // 第六輪必修：下一個對外動作修訂題自行填寫新內容，要寫入，不可只記「維持不變」
   const nextOwn = await revisedFollowUp('rev-next-own', 'event-revision-next', '# 會議紀錄：首版\n\n下一步：先寄出樣本給對方。\n', '# 會議紀錄：修訂版\n\n下一步：先為對方預約試用。\n');
-  const ownQ = nextOwn.revisedPack && nextOwn.revisedPack.questions.find(q => (q.options || []).some(o => o.apply && o.apply.op === 'setNextExternalAction'));
+  const ownQ = nextOwn.revisedPack && nextOwn.revisedPack.questions.find(q => q.row?.kind === 'nextAction');
   if (nextOwn.revisedPack) answer(nextOwn.W, nextOwn.revisedPack, q => ownQ && q.id === ownQ.id ? '先約對方試飲新豆' : q.value);
   const ownNow = (nextOwn.W.state().company || {}).nextExternalAction || {};
   ok('下一個對外動作修訂題自行填寫：以填寫內容作為新的下一個對外動作', !!ownQ && ownNow.text === '先約對方試飲新豆', { nextAction: ownNow });
@@ -352,7 +352,7 @@ try {
   const silent = await revisedFollowUp('rev-silent', 'event-revision-silent', baseText, movedText);
   const silentFirst = sampleTasks(silent.W)[0] || {}, silentQs = (silent.revisedPack || {}).questions || [];
   ok('修訂版 AI 沒有交回事項：外殼按改動行出一條日期修訂題（精確日程編號），同一行的下一步在回饋寫明沒有自動更新',
-    silentQs.length === 1 && /11 月 20 日改為 11 月 27 日/.test(silentQs[0].ask) && silentQs[0].options.some(o => o.apply && o.apply.revisionOfTaskId === silentFirst.id)
+    silentQs.length === 1 && silentQs[0].row?.from === '2026-11-20' && silentQs[0].row?.to === '2026-11-27' && silentQs[0].row?.target === silentFirst.id
     && ((silent.revisedInput || {}).effects || []).some(effect => /下一個對外動作.*沒有自動更新/.test(effect.change || '')), { tasks: sampleTasks(silent.W), pack: silentQs.map(q => q.ask), effects: (silent.revisedInput || {}).effects });
   if (silent.revisedPack) answer(silent.W, silent.revisedPack);
   const silentAfter = sampleTasks(silent.W);
@@ -365,8 +365,8 @@ try {
   const sandboxes = fs.readdirSync(path.join(stale.W.data, 'sandbox')).map(d => path.join(stale.W.data, 'sandbox', d, 'event.md')).filter(f => fs.existsSync(f)).map(f => fs.readFileSync(f, 'utf8'));
   const toldAi = sandboxes.find(md => md.includes('修訂版')) || '';
   ok('修改版交給 AI 時寫明第幾版及改動行（舊行→新行）', /創辦人修改後的第 2 版/.test(toldAi) && toldAi.includes('「- 供應商負責在 2026 年 11 月 20 日寄出樣本。」改為「- 供應商負責在 2026 年 11 月 27 日寄出樣本。」'), toldAi.slice(0, 900));
-  ok('AI 沿用舊日期並引用未改動的行：仍出一條日期修訂題，不會沉默', staleQs.length === 1 && /11 月 20 日改為 11 月 27 日/.test(staleQs[0].ask), staleQs.map(q => q.ask));
-  if (stale.revisedPack) answer(stale.W, stale.revisedPack, q => ((q.options || []).find(o => !(o.apply && o.apply.op === 'addFollowUp')) || {}).text || q.value);
+  ok('AI 沿用舊日期並引用未改動的行：仍出一條日期修訂題，不會沉默', staleQs.length === 1 && staleQs[0].row?.from === '2026-11-20' && staleQs[0].row?.to === '2026-11-27', staleQs.map(q => q.ask));
+  if (stale.revisedPack) answer(stale.W, stale.revisedPack, q => q.row ? 'skip' : ((q.options || []).find(o => !(o.apply && o.apply.op === 'addFollowUp')) || {}).text || q.value);
   const staleAfter = sampleTasks(stale.W);
   ok('保底修訂題答「不更新」：日程維持 20 日，沒有新增', staleAfter.length === 1 && staleAfter[0].dueAt === '2026-11-20', staleAfter);
 
@@ -382,7 +382,7 @@ try {
   fs.writeFileSync(path.join(chain.W.DIR.inbox, `${thirdRef}-note-event-file-1-會議紀錄.md`), thirdText); chain.W.shell();
   const thirdInput = chain.W.state().inputs.find(input => input.id === 'in-' + thirdRef) || {}, thirdPack = thirdInput.packId ? read(path.join(chain.W.DIR.asks, thirdInput.packId + '.json')) : null;
   const thirdQs = (thirdPack || {}).questions || [];
-  ok('第三版（AI 不交回事項）：仍出一條日期修訂題，對應最初的同一項日程', sampleTasks(chain.W).length === 1 && sampleTasks(chain.W)[0].dueAt === '2026-11-27' && thirdQs.length === 1 && /11 月 27 日改為 11 月 30 日/.test(thirdQs[0].ask) && thirdQs[0].options.some(o => o.apply && o.apply.revisionOfTaskId === chainFirst.id), { tasks: sampleTasks(chain.W), pack: thirdQs.map(q => q.ask) });
+  ok('第三版（AI 不交回事項）：仍出一條日期修訂題，對應最初的同一項日程', sampleTasks(chain.W).length === 1 && sampleTasks(chain.W)[0].dueAt === '2026-11-27' && thirdQs.length === 1 && thirdQs[0].row?.from === '2026-11-27' && thirdQs[0].row?.to === '2026-11-30' && thirdQs[0].row?.target === chainFirst.id, { tasks: sampleTasks(chain.W), pack: thirdQs.map(q => q.ask) });
   if (thirdPack) answer(chain.W, thirdPack);
   const chainAfter = sampleTasks(chain.W);
   ok('第三版同意後：同一項日程改為 30 日，沒有重複', chainAfter.length === 1 && chainAfter[0].id === chainFirst.id && chainAfter[0].dueAt === '2026-11-30', chainAfter);
@@ -411,19 +411,19 @@ try {
   const wordText = movedText.replace('2026 年 11 月 27 日寄出樣本。', '2026 年 11 月 20 日寄出全部樣本。');
   const word = await revisedFollowUp('rev-word', 'event-revision-silent', baseText, wordText);
   const wordFirst = sampleTasks(word.W)[0] || {};
-  ok('第二版只改字眼：沒有日期題，回饋寫明未有自動更新', !(word.revisedPack && word.revisedPack.questions.some(q => q.options.some(o => o.apply && o.apply.op === 'addFollowUp'))) && changesOf(word.revisedInput || {}).some(change => /「寄出樣本」.*沒有自動更新/.test(change)), changesOf(word.revisedInput || {}));
+  ok('第二版只改字眼：沒有日期題，回饋寫明未有自動更新', !(word.revisedPack && word.revisedPack.questions.some(q => q.row?.kind === 'followUp')) && changesOf(word.revisedInput || {}).some(change => /「寄出樣本」.*沒有自動更新/.test(change)), changesOf(word.revisedInput || {}));
   if (word.revisedPack) answer(word.W, word.revisedPack);
   const word3 = nextVersion(word.W, word.revisedInput, 3, wordText, wordText.replace('2026 年 11 月 20 日寄出全部樣本。', '2026 年 11 月 30 日寄出全部樣本。'), 'event-revision-silent');
   const word3Qs = (word3.pack || {}).questions || [];
-  ok('第三版改日期（第二版只改字眼）：出一條日期修訂題，對應原日程', word3Qs.filter(q => q.options.some(o => o.apply && o.apply.revisionOfTaskId === wordFirst.id)).length === 1 && /11 月 20 日改為 11 月 30 日/.test((word3Qs[0] || {}).ask || ''), { pack: word3Qs.map(q => q.ask), effects: changesOf(word3.input) });
+  ok('第三版改日期（第二版只改字眼）：出一條日期修訂題，對應原日程', word3Qs.filter(q => q.row?.target === wordFirst.id && q.row?.from === '2026-11-20' && q.row?.to === '2026-11-30').length === 1, { pack: word3Qs.map(q => q.ask), effects: changesOf(word3.input) });
 
   // Sol 第七輪必修 2b：第二版改日期但答「不更新」；第三版再改日期 → 仍出題
   const no2 = await revisedFollowUp('rev-no2', 'event-revision-silent', baseText, movedText);
   const no2First = sampleTasks(no2.W)[0] || {};
-  if (no2.revisedPack) answer(no2.W, no2.revisedPack, q => ((q.options || []).find(o => !(o.apply && o.apply.op === 'addFollowUp')) || {}).text || q.value);
+  if (no2.revisedPack) answer(no2.W, no2.revisedPack, q => q.row ? 'skip' : ((q.options || []).find(o => !(o.apply && o.apply.op === 'addFollowUp')) || {}).text || q.value);
   const no3 = nextVersion(no2.W, no2.revisedInput, 3, movedText, movedText.replace('2026 年 11 月 27 日寄出樣本。', '2026 年 11 月 30 日寄出樣本。'), 'event-revision-silent');
   const no3Qs = (no3.pack || {}).questions || [];
-  ok('第二版答「不更新」後第三版再改日期：仍出一條題，由 20 日改為 30 日', sampleTasks(no2.W)[0].dueAt === '2026-11-20' && no3Qs.filter(q => q.options.some(o => o.apply && o.apply.revisionOfTaskId === no2First.id)).length === 1 && /11 月 20 日改為 11 月 30 日/.test((no3Qs[0] || {}).ask || ''), { pack: no3Qs.map(q => q.ask), effects: changesOf(no3.input) });
+  ok('第二版答「不更新」後第三版再改日期：仍出一條題，由 20 日改為 30 日', sampleTasks(no2.W)[0].dueAt === '2026-11-20' && no3Qs.filter(q => q.row?.target === no2First.id && q.row?.from === '2026-11-20' && q.row?.to === '2026-11-30').length === 1, { pack: no3Qs.map(q => q.ask), effects: changesOf(no3.input) });
 
   // Sol 第七輪必修 3：刪除已入帳事項的來源行 → 寫明未有更新；日程不變
   const del = await revisedFollowUp('rev-del', 'event-revision-silent', baseText, baseText.replace('首版', '修訂版').replace('- 供應商負責在 2026 年 11 月 20 日寄出樣本。\n', ''));
@@ -435,7 +435,7 @@ try {
   ok('不存在的日子：不出日期題，日程不變，寫明未有更新', !(bad.revisedPack && bad.revisedPack.questions.some(q => /2 月 30 日|3 月 2 日/.test(q.ask || ''))) && sampleTasks(bad.W)[0].dueAt === '2026-11-20' && changesOf(bad.revisedInput || {}).some(change => /「寄出樣本」.*沒有自動更新/.test(change)), { pack: bad.revisedPack && bad.revisedPack.questions.map(q => q.ask), effects: changesOf(bad.revisedInput || {}) });
 
   /* ---- TB4、TB5、TB11、TB12、TB14、TB15：名稱表與會議路線 ---- */
-  const termQuestion = P => P && (P.questions || []).find(q => (q.options || []).some(o => o.apply && o.apply.op === 'addTerm'));
+  const termQuestion = P => P && (P.questions || []).find(q => q.row?.kind === 'newTerm');
   const minuteEvent = (W, ref, body, mode) => {
     W.mode('event:' + mode); note(W, ref, 'event', '交出會議紀錄。');
     fs.writeFileSync(path.join(W.DIR.inbox, `${ref}-note-event-file-1-會議紀錄.md`), body); W.shell();
@@ -455,7 +455,7 @@ try {
   ok('TB4 會議紀錄內逐字出現的名稱，且 sourceQuote 定位行包含名稱時才出題', tm.run && tm.run.state === 'done' && !!termQuestion(tm.pack) && Array.isArray(tm.input.minuteItems), tm.pack);
   const TNoName = await world('term-minute-no-name');
   const noName = minuteEvent(TNoName, 'R20261110-100000-term-no-name', '# 會議紀錄：名稱測試\n> ⚠️ 不肯定，請核對（共 0 處）　✏️ 待你補充（共 0 處）\n\n晨霧冷萃禮盒下星期推出。\n供應商會在兩星期內回覆報價。\n', 'event-term-minute-no-name');
-  ok('TB4 反例：sourceQuote 可定位但所在行沒有名稱時不出題', noName.run && noName.run.state === 'done' && !termQuestion(noName.pack) && /sourceQuote 所在行沒有名稱/.test(fs.readFileSync(path.join(TNoName.DIR.ledger, 'runs.log'), 'utf8')), noName.pack);
+  ok('TB4 反例：sourceQuote 所在行沒有名稱時不出新名稱行，保留待決資料', noName.run && noName.run.state === 'done' && !termQuestion(noName.pack) && noName.pack?.questions.some(q => q.row?.kind === 'misc' && q.row.to?.reason === 'badShape' && /回覆報價/.test(q.row.to.text)), noName.pack);
   const TMark = await world('term-minute-marked');
   const marked = minuteEvent(TMark, 'R20261110-100000-term-marked', '# 會議紀錄：名稱測試\n> ⚠️ 不肯定，請核對（共 1 處）　✏️ 待你補充（共 0 處）\n\n⚠️（名稱待核對）晨霧冷萃禮盒下星期推出。\n', 'event-term-minute-marked');
   ok('TB5 帶 ⚠️ 或 ✏️ 的會議紀錄行不可成為新名稱來源', marked.run && marked.run.state === 'done' && !termQuestion(marked.pack) && Array.isArray(marked.input.minuteItems), marked.pack);
@@ -487,14 +487,14 @@ try {
   ok('TB11 沒有已確認公司概覽時，草稿資料夾仍有名稱表而沒有公司概覽段落', termsOnlyText && termsOnlyText.includes(lib.NAMES.ui.minReadTerms) && termsOnlyText.includes('月光慢烘禮盒') && !termsOnlyText.includes(lib.NAMES.ui.minReadOverview), termsOnlyText);
   const T14 = await world('term-bad-quote');
   const t14 = minuteEvent(T14, 'R20261110-100000-term-bad-quote', '# 會議紀錄：名稱測試\n> ⚠️ 不肯定，請核對（共 0 處）　✏️ 待你補充（共 0 處）\n\n晨霧冷萃禮盒下星期推出。\n供應商會在兩星期內回覆報價。\n', 'event-term-bad-quote');
-  ok('TB14 新名稱 sourceQuote 找不到時只丟棄該項，正常跟進題照出且沒有修正工作', t14.run && t14.run.state === 'done' && !termQuestion(t14.pack) && t14.pack && t14.pack.questions.some(q => (q.options || []).some(o => o.apply && o.apply.op === 'addFollowUp')) && JSON.parse(fs.readFileSync(path.join(T14.DIR.sandbox, t14.run.id, 'job.json'), 'utf8')).type === 'event' && Array.isArray(t14.input.minuteItems), t14);
+  ok('TB14 新名稱 sourceQuote 找不到時不出新名稱行，保留待決資料及正常跟進行', t14.run && t14.run.state === 'done' && !termQuestion(t14.pack) && t14.pack && t14.pack.questions.some(q => q.row?.kind === 'followUp' && q.row.op === 'add') && t14.pack.questions.some(q => q.row?.kind === 'misc' && q.row.to?.text === '找不到的來源句') && JSON.parse(fs.readFileSync(path.join(T14.DIR.sandbox, t14.run.id, 'job.json'), 'utf8')).type === 'event' && Array.isArray(t14.input.minuteItems), t14);
   const T16 = await world('term-transcript-only');
   const t16 = minuteEventWithTranscript(T16, 'R20261110-100000-term-transcript-only', '# 會議紀錄：名稱附件測試\n> ⚠️ 不肯定，請核對（共 0 處）　✏️ 待你補充（共 0 處）\n\n供應商會在兩星期內回覆報價。\n', '工房丙提到晨霧冷萃禮盒將於下月推出。\n', 'event-term-transcript-only');
-  ok('TB16 名稱只在逐字稿附件出現：會議紀錄路線丟棄名稱，普通跟進照常處理', t16.run && t16.run.state === 'done' && !termQuestion(t16.pack) && /新名稱已丟棄/.test(fs.readFileSync(path.join(T16.DIR.ledger, 'runs.log'), 'utf8')) && Array.isArray(t16.input.minuteItems), t16);
+  ok('TB16 名稱只在逐字稿附件出現：不出新名稱行，保留待決資料及普通跟進', t16.run && t16.run.state === 'done' && !termQuestion(t16.pack) && t16.pack?.questions.some(q => q.row?.kind === 'misc' && /晨霧冷萃禮盒/.test(q.row.to?.text || '')) && t16.pack.questions.some(q => q.row?.kind === 'followUp') && Array.isArray(t16.input.minuteItems), t16);
   const T17 = await world('term-change-list');
   const t17State = T17.state(); t17State.company.terms = [{ id: 'tn-correct', name: '晨霧冷萃禮盒', kind: 'product', aliases: [], addedAt: '2026-11-10', addedFrom: 'event' }]; T17.save(t17State);
   const t17 = minuteEvent(T17, 'R20261110-100000-term-change-list', '# 會議紀錄：名稱測試\n> ⚠️ 不肯定，請核對（共 0 處）　✏️ 待你補充（共 0 處）\n\n晨霧冷萃禮盒下星期推出。\n\n## 改動清單\n晨霧冷翠禮盒 → 晨霧冷萃禮盒\n', 'event-term-change-list');
-  ok('TB17 改動清單的錯寫法不出題，並記錄新名稱已丟棄', t17.run && t17.run.state === 'done' && !termQuestion(t17.pack) && /新名稱已丟棄/.test(fs.readFileSync(path.join(T17.DIR.ledger, 'runs.log'), 'utf8')), t17.pack);
+  ok('TB17 改動清單的錯寫法不出新名稱行，保留待決資料', t17.run && t17.run.state === 'done' && !termQuestion(t17.pack) && t17.pack?.questions.some(q => q.row?.kind === 'misc' && /晨霧冷翠禮盒/.test(q.row.to?.text || '')), t17.pack);
   const T17H3 = await world('term-change-list-h3');
   const t17H3State = T17H3.state(); t17H3State.company.terms = [{ id: 'tn-correct', name: '晨霧冷萃禮盒', kind: 'product', aliases: [], addedAt: '2026-11-10', addedFrom: 'event' }]; T17H3.save(t17H3State);
   const t17H3 = minuteEvent(T17H3, 'R20261110-100000-term-change-list-h3', '# 會議紀錄：名稱測試\n> ⚠️ 不肯定，請核對（共 0 處）　✏️ 待你補充（共 0 處）\n\n### 改動清單\n#### 人工核對\n晨霧冷翠禮盒 → 晨霧冷萃禮盒\n', 'event-term-change-list-h3');
@@ -528,11 +528,11 @@ try {
   const T23 = await world('term-minute-quote-marked');
   const t23State = T23.state(); t23State.company.terms = [{ id: 'tn-correct', name: '晨霧冷萃禮盒', kind: 'product', aliases: [], addedAt: '2026-11-10', addedFrom: 'event' }]; T23.save(t23State);
   const t23 = minuteEvent(T23, 'R20261110-100000-term-minute-quote-marked', '# 會議紀錄：名稱測試\n> ⚠️ 不肯定，請核對（共 0 處）　✏️ 待你補充（共 0 處）\n\n晨霧冷萃禮盒下星期推出。\n> ⚠️ 不肯定：晨霧冷翠禮盒下星期推出。\n', 'event-term-minute-quote-marked');
-  ok('TB23 帶 ⚠️ 的引用行不可成為新名稱來源，並記錄新名稱已丟棄', t23.run && t23.run.state === 'done' && !termQuestion(t23.pack) && /新名稱已丟棄/.test(fs.readFileSync(path.join(T23.DIR.ledger, 'runs.log'), 'utf8')), t23.pack);
+  ok('TB23 帶 ⚠️ 的引用行不可成為新名稱來源，保留待決資料', t23.run && t23.run.state === 'done' && !termQuestion(t23.pack) && t23.pack?.questions.some(q => q.row?.kind === 'misc' && /晨霧冷翠禮盒/.test(q.row.to?.text || '')), t23.pack);
   const T24 = await world('term-change-list-nested');
   const t24State = T24.state(); t24State.company.terms = [{ id: 'tn-correct', name: '晨霧冷萃禮盒', kind: 'product', aliases: [], addedAt: '2026-11-10', addedFrom: 'event' }]; T24.save(t24State);
   const t24 = minuteEvent(T24, 'R20261110-100000-term-change-list-nested', '# 會議紀錄：名稱測試\n> ⚠️ 不肯定，請核對（共 0 處）　✏️ 待你補充（共 0 處）\n\n晨霧冷萃禮盒下星期推出。\n\n## 改動清單\n### 改動清單\n### 名稱校正\n晨霧冷翠禮盒 → 晨霧冷萃禮盒\n', 'event-term-change-list-nested');
-  ok('TB24 巢狀同名標題不會結束改動清單，並記錄新名稱已丟棄', t24.run && t24.run.state === 'done' && !termQuestion(t24.pack) && /新名稱已丟棄/.test(fs.readFileSync(path.join(T24.DIR.ledger, 'runs.log'), 'utf8')), t24.pack);
+  ok('TB24 巢狀同名標題不會結束改動清單，保留待決資料', t24.run && t24.run.state === 'done' && !termQuestion(t24.pack) && t24.pack?.questions.some(q => q.row?.kind === 'misc' && /晨霧冷翠禮盒/.test(q.row.to?.text || '')), t24.pack);
   const T18No = await world('term-no-header-no-name');
   const t18No = minuteEventWithTranscript(T18No, 'R20261110-100000-term-no-header-no-name', '# 會議紀錄：名稱測試\n\n供應商會在兩星期內回覆報價。\n', '工房丙提到晨霧冷萃禮盒將於下月推出。\n', 'event-term-minute');
   const T18Yes = await world('term-no-header-name');
@@ -544,7 +544,7 @@ try {
   TR.mode('event:event-term-revision'); note(TR, firstRef, 'event', '首版\n\n```json\n' + JSON.stringify({ minutes: { id: trMeeting.id, version: 1 } }) + '\n```');
   fs.writeFileSync(path.join(TR.DIR.inbox, `${firstRef}-note-event-file-1-會議紀錄.md`), firstText); TR.shell();
   let firstInput = TR.state().inputs.find(x => x.id === 'in-' + firstRef), firstPack = firstInput && firstInput.packId ? read(path.join(TR.DIR.asks, firstInput.packId + '.json')) : null;
-  if (firstPack) answer(TR, firstPack, q => termQuestion({ questions: [q] }) ? lib.NAMES.ui.newTermNo : q.value);
+  if (firstPack) answer(TR, firstPack, q => termQuestion({ questions: [q] }) ? 'skip' : q.value);
   firstInput = TR.state().inputs.find(x => x.id === 'in-' + firstRef);
   const secondRef = 'R20261110-100000-term-revision-new', secondText = '# 會議紀錄：第二版\n\n晨霧冷萃禮盒明天推出。\n';
   TR.mode('event:event-term-revision'); note(TR, secondRef, 'event', '第二版\n\n```json\n' + JSON.stringify({ minutes: { id: trMeeting.id, version: 2, revisionOf: firstInput.id } }) + '\n```');
@@ -561,7 +561,7 @@ try {
   TU.mode('event:event-term-unchanged'); note(TU, tuFirstRef, 'event', '首版\n\n```json\n' + JSON.stringify({ minutes: { id: tuMeeting.id, version: 1 } }) + '\n```');
   fs.writeFileSync(path.join(TU.DIR.inbox, `${tuFirstRef}-note-event-file-1-會議紀錄.md`), tuText); TU.shell();
   let tuFirst = TU.state().inputs.find(x => x.id === 'in-' + tuFirstRef), tuFirstPack = tuFirst && tuFirst.packId ? read(path.join(TU.DIR.asks, tuFirst.packId + '.json')) : null;
-  if (tuFirstPack) answer(TU, tuFirstPack, q => termQuestion({ questions: [q] }) ? lib.NAMES.ui.newTermNo : q.value);
+  if (tuFirstPack) answer(TU, tuFirstPack, q => termQuestion({ questions: [q] }) ? 'skip' : q.value);
   tuFirst = TU.state().inputs.find(x => x.id === 'in-' + tuFirstRef);
   const tuSecondRef = 'R20261110-100000-term-unchanged-new';
   TU.mode('event:event-term-unchanged'); note(TU, tuSecondRef, 'event', '第二版\n\n```json\n' + JSON.stringify({ minutes: { id: tuMeeting.id, version: 2, revisionOf: tuFirst.id } }) + '\n```');
@@ -600,20 +600,20 @@ try {
   const cuQuestion = (cu.pack || {}).questions && cu.pack.questions[0], cuTask = (CUpdate.W.state().tasks || []).find(task => task.id === 'fu-context-update');
   if (cu.pack) answer(CUpdate.W, cu.pack);
   const cuAfter = (CUpdate.W.state().tasks || []).filter(task => task && /提供報價/.test(task.title));
-  ok('TC7 C5、情景 1：sameAsTask 出三選項；選更新後日程編號不變、日期更新且沒有重複', cuQuestion && cuQuestion.options.length === 3 && cuQuestion.options[0].rec && cuAfter.length === 1 && cuAfter[0].id === cuTask.id && cuAfter[0].dueAt === '2026-11-25', { mode: 'event-context-same', delivered: ['sameAsTask'], topLegend: true, quotesInMinutes: true, context: '原有日程及舊會議原句' });
+  ok('TC7 C5、情景 1：sameAsTask 出三選項；選更新後日程編號不變、日期更新且沒有重複', cuQuestion?.row?.kind === 'followUp' && cuQuestion.row.target === cuTask?.id && cuQuestion.row.to === '2026-11-25' && cuAfter.length === 1 && cuAfter[0].id === cuTask.id && cuAfter[0].dueAt === '2026-11-25', { mode: 'event-context-same', delivered: ['sameAsTask'], topLegend: true, quotesInMinutes: true, context: '原有日程及舊會議原句' });
   const CInvalid = await contextWorld('context-invalid');
   const ci = await submitContextMinute(CInvalid.W, 'R20261110-100000-context-invalid-now', contextBody('2026 年 11 月 10 日', ['陳經理會在 2026 年 11 月 25 日前提供報價。']), 'event-context-invalid-same', { id: 'm-context-invalid-now', version: 1 });
   const ciQuestion = (ci.pack || {}).questions && ci.pack.questions[0];
-  ok('TC8 C6、情景 6：不在 context.md 的 sameAsTask 被丟棄，退回一般兩選項題而不修正 AI', ci.run && ci.run.state === 'done' && ciQuestion && ciQuestion.options.length === 2 && !ciQuestion.options.some(option => option.apply && option.apply.revisionOfTaskId), { mode: 'event-context-invalid-same', delivered: ['不存在的 sameAsTask'], topLegend: true, quotesInMinutes: true, context: '只有另一項日程' });
+  ok('TC8 C6、情景 6：不在 context.md 的 sameAsTask 被丟棄，退回一般兩選項題而不修正 AI', ci.run && ci.run.state === 'done' && ciQuestion?.row?.kind === 'followUp' && ciQuestion.row.target === 'new', { mode: 'event-context-invalid-same', delivered: ['不存在的 sameAsTask'], topLegend: true, quotesInMinutes: true, context: '只有另一項日程' });
   const CAdd = await contextWorld('context-add');
   const ca = await submitContextMinute(CAdd.W, 'R20261110-100000-context-add-now', contextBody('2026 年 11 月 10 日', ['陳經理會在 2026 年 11 月 25 日前提供報價。']), 'event-context-same', { id: 'm-context-add-now', version: 1 });
-  if (ca.pack) answer(CAdd.W, ca.pack, question => question.options[1].text);
+  if (ca.pack) answer(CAdd.W, ca.pack, question => question.row?.kind === 'followUp' ? { choice: 'retarget', target: 'new' } : question.value);
   const caTasks = (CAdd.W.state().tasks || []).filter(task => task && /提供報價/.test(task.title));
   ok('TC9 C7、情景 4：選另加一項後新增日程，原有一項與來源維持不變', caTasks.length === 2 && caTasks.some(task => task.id === 'fu-context-add' && task.dueAt === '2026-11-18') && caTasks.some(task => task.id !== 'fu-context-add' && task.dueAt === '2026-11-25'), { mode: 'event-context-same', delivered: ['sameAsTask'], topLegend: true, quotesInMinutes: true, context: '原有日程及舊會議原句' });
   const CDuplicate = await contextWorld('context-duplicate');
   const cd = await submitContextMinute(CDuplicate.W, 'R20261110-100000-context-duplicate-now', contextBody('2026 年 11 月 10 日', ['陳經理會在 2026 年 11 月 25 日前提供報價。', '陳經理會補交報價附件。']), 'event-context-duplicate', { id: 'm-context-duplicate-now', version: 1 });
   const cdQs = (cd.pack || {}).questions || [];
-  ok('TC10 情景 7：同一事件兩項跟進指向同一日程時，只有第一項保留更新原有一項選項', cdQs.length === 2 && cdQs.filter(question => question.options.some(option => option.apply && option.apply.revisionOfTaskId)).length === 1, { mode: 'event-context-duplicate', delivered: ['兩項相同 sameAsTask'], topLegend: true, quotesInMinutes: true, context: '同一項既有日程' });
+  ok('TC10 情景 7：同一事件兩項跟進指向同一日程時，只有第一項保留更新原有一項選項', cdQs.length === 2 && cdQs.filter(question => question.row?.target === 'fu-context-duplicate').length === 1, { mode: 'event-context-duplicate', delivered: ['兩項相同 sameAsTask'], topLegend: true, quotesInMinutes: true, context: '同一項既有日程' });
 
   const CCompare = await contextWorld('context-compare', ['以往條件一。', '以往條件二。', '以往條件三。', '以往條件四。', '以往條件五。']);
   const compareBody = contextBody('2026 年 11 月 10 日', ['今次條件一：2026 年 11 月 25 日提供報價。', '今次條件二：付款安排不同。', '今次條件三：數量不同。', '今次條件四：條件不同。', '今次條件五：日期不同。']);
@@ -627,7 +627,8 @@ try {
   const CMerge = await contextWorld('context-merge', ['以往條件一。', '以往條件二。', '以往條件三。', '以往條件四。', '以往條件五。']);
   const cme = await submitContextMinute(CMerge.W, 'R20261110-100000-context-merge-now', compareBody, 'event-context-compare', { id: 'm-context-merge-now', version: 1 });
   const cmeInput = CMerge.W.state().inputs.find(item => item.id === cme.input.id) || {}, cmeQuestion = (cme.pack || {}).questions && cme.pack.questions[0];
-  ok('TC13 C12：同一來源行已有確認題時，第一項對照併入 why 而不另存；其餘有效對照保留', cme.run && cme.run.state === 'done' && cmeQuestion && Array.isArray(cmeInput.compare) && cmeInput.compare.length === 2 && cmeQuestion.why.length <= 200, { mode: 'event-context-compare', delivered: ['五項 contrasts、一項 followUp'], topLegend: true, quotesInMinutes: true, context: '五句以往引句' });
+  ok('原有要求 TC13：同一來源行的第一項對照併入 why', typeof cmeQuestion?.why === 'string' && cmeQuestion.why.includes('以往紀錄') && cmeQuestion.why.includes('提供報價') && cmeQuestion.why.length <= 200, cmeQuestion?.why);
+  ok('TC13 C12：同一來源行已有確認題時，第一項對照併入 why 而不另存；其餘有效對照保留', cme.run && cme.run.state === 'done' && cmeQuestion && Array.isArray(cmeInput.compare) && cmeInput.compare.length === 2 && String(cmeQuestion.why || '').length <= 200, { mode: 'event-context-compare', delivered: ['五項 contrasts、一項 followUp'], topLegend: true, quotesInMinutes: true, context: '五句以往引句' });
   const CReplace = await contextWorld('context-replace', ['以往條件一。', '以往條件二。', '以往條件三。', '以往條件四。', '以往條件五。']);
   const replaceId = 'm-context-replace-now', replaceV1 = contextBody('2026 年 11 月 10 日', ['今次條件一：2026 年 11 月 25 日提供報價。', '今次條件二：付款安排不同。', '今次條件三：數量不同。', '今次條件四：條件不同。', '今次條件五：日期不同。']);
   const cr1 = await submitContextMinute(CReplace.W, 'R20261110-100000-context-replace-v1', replaceV1, 'event-context-many', { id: replaceId, version: 1 });
@@ -659,32 +660,53 @@ try {
   const ctxAfterA = (CChain.state().tasks || []).find(task => task && task.id === (ctxChainTask || {}).id);
   const chainB2 = contextBody('2026 年 11 月 10 日', ['陳經理會在 2026 年 11 月 30 日前提供報價。']);
   const ctxRevB = await submitContextMinute(CChain, 'R20261110-100000-context-chain-b2', chainB2, 'event-context-revision', { id: chainB, version: 2, revisionOf: ctxChainSecond.input.id });
-  if (ctxRevB.pack) answer(CChain, ctxRevB.pack);
-  const ctxAfterB2 = (CChain.state().tasks || []).filter(task => task && task.id === (ctxChainTask || {}).id), ctxRevAStored = CChain.state().inputs.find(item => item.id === ctxRevA.input.id) || {};
-  ok('TC16 情景 1–3：乙更新原有日程後，修改甲不出修訂題並留下保護回饋；修改乙仍可修訂同一項', ctxChainTask && ctxAfterB && ctxAfterB.dueAt === '2026-11-25' && ctxAfterB.minutesSource && ctxAfterB.minutesSource.id === chainB && !ctxRevA.pack && ctxAfterA && ctxAfterA.dueAt === '2026-11-25' && (ctxRevAStored.effects || []).length > 0 && ctxRevB.pack && ctxAfterB2.length === 1 && ctxAfterB2[0].dueAt === '2026-11-30', { mode: 'event-context-same → event-context-revision', delivered: ['sameAsTask、修訂 followUp'], topLegend: true, quotesInMinutes: true, context: '甲、乙兩次會議及原有日程；反向核對：移除保護後甲會錯出修訂題' });
+  // 主線 2026-11-14 裁決：確認單必答保護；自動配對修訂延 0.46.0。
+  const ctxAQuestion = ctxRevA.pack?.questions.find(q => q.row?.kind === 'followUp');
+  const ctxBQuestion = ctxRevB.pack?.questions.find(q => q.row?.kind === 'followUp');
+  const ctxBeforeBCount = CChain.state().tasks.length;
+  if (ctxRevB.pack && ctxBQuestion?.suggest?.choice === 'retarget') answer(CChain, ctxRevB.pack, q => q.id === ctxBQuestion.id ? { choice: 'retarget', target: q.suggest.target } : 'skip');
+  const ctxAfterB2 = (CChain.state().tasks || []).filter(task => task && task.id === (ctxChainTask || {}).id);
+  ok('TC16：修改甲受保護；修改乙依建議更新同一日程', ctxChainTask && ctxAfterB?.dueAt === '2026-11-25'
+    && ctxAfterA?.dueAt === '2026-11-25' && (ctxAQuestion?.row?.op === 'timeline' || ctxAQuestion?.sameThing || ctxAQuestion?.conflict)
+    && ctxBQuestion?.sameThing && ctxBQuestion.suggest?.choice === 'retarget' && ctxBQuestion.suggest.target === ctxChainTask.id && ctxBQuestion.row.candidate === ctxChainTask.id
+    && CChain.state().tasks.length === ctxBeforeBCount && ctxAfterB2.length === 1 && ctxAfterB2[0].dueAt === '2026-11-30', { a: ctxAQuestion, b: ctxBQuestion, tasks: CChain.state().tasks });
 
   const CF4 = await contextWorld('context-revision-same'), f4Meeting = 'm-context-revision-same';
   const f4V1 = contextBody('2026 年 11 月 10 日', ['陳經理會在 2026 年 11 月 25 日前提供報價。']);
   fs.mkdirSync(minutes.sourceDir(CF4.W.DIR, f4Meeting), { recursive: true }); fs.writeFileSync(path.join(minutes.sourceDir(CF4.W.DIR, f4Meeting), 'v1.md'), f4V1);
   const f4First = await submitContextMinute(CF4.W, 'R20261110-100000-context-revision-same-v1', f4V1, 'event-context-same', { id: f4Meeting, version: 1 });
   const f4T = (CF4.W.state().tasks || []).find(task => task && task.id === 'fu-context-revision-same');
-  if (f4First.pack) answer(CF4.W, f4First.pack, question => question.options[1].text);
-  const f4U = (CF4.W.state().tasks || []).find(task => task && task.minutesSource && task.minutesSource.id === f4Meeting && task.id !== (f4T || {}).id);
+  if (f4First.pack) answer(CF4.W, f4First.pack, question => question.row?.kind === 'followUp' ? { choice: 'retarget', target: 'new' } : question.value);
+  const f4FirstStored = (CF4.W.state().inputs || []).find(input => input.id === f4First.input.id);
+  const f4AddedId = (f4FirstStored?.effects || []).find(effect => effect.targetKind === 'todo' && effect.how === 'add')?.targetId;
+  const f4U = (CF4.W.state().tasks || []).find(task => task && task.id === f4AddedId && task.id !== (f4T || {}).id);
   const f4V2 = contextBody('2026 年 11 月 10 日', ['陳經理會在 2026 年 11 月 30 日前提供報價。']);
   const f4Second = await submitContextMinute(CF4.W, 'R20261110-100000-context-revision-same-v2', f4V2, 'event-context-same', { id: f4Meeting, version: 2, revisionOf: f4First.input.id });
   const f4Question = (f4Second.pack || {}).questions && f4Second.pack.questions[0];
-  if (f4Second.pack) answer(CF4.W, f4Second.pack);
+  // 主線 2026-11-14 裁決：確認單必答保護；自動配對修訂延 0.46.0。
+  const f4Count = CF4.W.state().tasks.length;
+  if (f4Second.pack && f4Question?.suggest?.choice === 'retarget') answer(CF4.W, f4Second.pack, q => q.id === f4Question.id ? { choice: 'retarget', target: q.suggest.target } : 'skip');
   const f4AfterT = (CF4.W.state().tasks || []).find(task => task && task.id === (f4T || {}).id), f4AfterU = (CF4.W.state().tasks || []).find(task => task && task.id === (f4U || {}).id);
-  ok('TC30 情景 10：修改版丟棄 sameAsTask，只修訂首版另加的日程而不改原有 T', f4T && f4U && f4Question && f4Question.options.length === 2 && f4Question.options[0].apply && f4Question.options[0].apply.revisionOfTaskId === f4U.id && f4AfterT && f4AfterT.dueAt === '2026-11-18' && f4AfterU && f4AfterU.dueAt === '2026-11-30', { mode: 'event-context-same（首版選另加）→ event-context-same（修改版）', delivered: ['首版 sameAsTask（選另加）、修改版 sameAsTask'], topLegend: true, quotesInMinutes: true, context: '含原有日程 T；修改版不應用它出三選項題；反向核對：拿走修改版丟棄處後會改到 T' });
+  ok('TC30：依建議更新首版另加日程，原日程及數目不變', f4T && f4U && f4Question?.sameThing && f4Question.suggest?.choice === 'retarget' && f4Question.suggest.target === f4U.id && f4Question.row.candidate === f4U.id
+    && f4AfterT?.dueAt === f4T.dueAt && f4AfterU?.dueAt === '2026-11-30' && CF4.W.state().tasks.length === f4Count, { question: f4Question, tasks: CF4.W.state().tasks });
 
-  const c31State = CChain.state(), c31Task = (c31State.tasks || []).find(task => task && task.id === (ctxChainTask || {}).id);
+  // 主線 2026-11-14 裁決：確認單必答保護；自動配對修訂延 0.46.0。獨立建立已完成日程。
+  const C31 = await world('context-done-independent'), c31Meeting = 'm-context-done-independent';
+  const c31V1 = contextBody('2026 年 11 月 10 日', ['陳經理會在 2026 年 11 月 25 日前提供報價。']);
+  fs.mkdirSync(minutes.sourceDir(C31.DIR, c31Meeting), { recursive: true }); fs.writeFileSync(path.join(minutes.sourceDir(C31.DIR, c31Meeting), 'v1.md'), c31V1);
+  const c31First = await submitContextMinute(C31, 'R20261110-100000-context-done-v1', c31V1, 'event-context-same', { id: c31Meeting, version: 1 });
+  if (c31First.pack) answer(C31, c31First.pack);
+  const c31State = C31.state(), c31Task = (c31State.tasks || []).find(task => task.title === '提供報價' && task.minutesSource?.id === c31Meeting);
   if (c31Task) c31Task.status = 'done';
-  const c31TaskCount = (c31State.tasks || []).length; CChain.save(c31State);
-  fs.writeFileSync(path.join(minutes.sourceDir(CChain.DIR, chainB), 'v2.md'), chainB2);
-  const chainB3 = contextBody('2026 年 11 月 10 日', ['陳經理會在 2026 年 12 月 3 日前提供報價。']);
-  const c31 = await submitContextMinute(CChain, 'R20261110-100000-context-chain-b3', chainB3, 'event-context-revision', { id: chainB, version: 3, revisionOf: ctxRevB.input.id });
-  const c31After = CChain.state(), c31Stored = (c31After.inputs || []).find(item => item.id === c31.input.id) || {}, c31DoneText = c31Task && lib.NAMES.t('contextRevisionDone', { a: c31Task.title });
-  ok('TC31 情景 8：乙更新後日程已完成，再修改乙不出加入題、不新增日程，並寫完成／取消說明', c31Task && c31.run && c31.run.state === 'done' && !c31.pack && (c31After.tasks || []).length === c31TaskCount && (c31Stored.effects || []).some(effect => effect && effect.change === c31DoneText), { mode: 'event-context-revision', delivered: ['修訂 followUp'], topLegend: true, quotesInMinutes: true, context: '甲、乙會議及已完成的乙來源日程；反向核對：拿走不看狀態的來源查找後會重出加入題' });
+  C31.save(c31State); const c31Count = c31State.tasks.length;
+  const c31V2 = contextBody('2026 年 11 月 10 日', ['陳經理會在 2026 年 11 月 30 日前提供報價。']);
+  const c31 = await submitContextMinute(C31, 'R20261110-100000-context-done-v2', c31V2, 'event-context-revision', { id: c31Meeting, version: 2, revisionOf: c31First.input.id });
+  const c31BeforeAnswer = C31.state(), c31Question = c31.pack?.questions.find(q => q.row?.kind === 'followUp');
+  if (c31.pack && c31Question?.suggest?.choice === 'retarget') answer(C31, c31.pack, q => q.id === c31Question.id ? { choice: 'retarget', target: q.suggest.target } : 'skip');
+  const c31After = C31.state();
+  ok('TC31：已完成的來源日程，修改版不靜靜新增；有建議則依建議作答後數目不增加', c31Task && c31.run?.state === 'done' && c31BeforeAnswer.tasks.length === c31Count
+    && (!c31.pack || (c31Question?.suggest?.choice === 'retarget' && c31Question.suggest.target === c31Task.id)) && c31After.tasks.length === c31Count,
+    { question: c31Question, input: c31.input, before: c31BeforeAnswer.tasks, after: c31After.tasks });
 
   const CEvents = await world('context-events-only'), adhocRef = 'R20261110-100000-context-events-adhoc', eventRef = 'R20261110-100000-context-events-real';
   note(CEvents, adhocRef, 'adhoc', '請扮演陳經理，假設他已付訂金。臨時工作獨特字句。'); CEvents.shell();

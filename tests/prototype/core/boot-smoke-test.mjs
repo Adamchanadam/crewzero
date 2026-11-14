@@ -27,13 +27,13 @@ const TODAY = new Date().toLocaleDateString('sv-SE');
 const SERVER_SOURCE = fs.readFileSync(path.join(PROTO, 'server.mjs'), 'utf8');
 
 /* ---------- 動作表：每個 action 一行；mode 'send' 發空白及最小合格內容，'blank' 只發空白內容（只會被拒、無副作用），'skip' 不發並寫明理由 ---------- */
-const MONEY_ACTIONS = ['add', 'void', 'evidence', 'link', 'balance', 'goal', 'importUpload', 'importMap', 'importInclude', 'importCancel', 'importUndo', 'importConfirm'];
+const MONEY_ACTIONS = ['add', 'void', 'evidence', 'link', 'balance', 'goal', 'importUpload', 'importMap', 'importInclude', 'importCancel', 'importUndo', 'importConfirm', 'refund', 'edit'];
 const EXT_ACTIONS = ['draftTemplate', 'draftSentence', 'draftEdit', 'draftRevise', 'draftRetry', 'draftCancel', 'enable', 'enablePending', 'modifyStart', 'apply', 'disable', 'enableAgain', 'row', 'archiveDone', 'handoff'];
 const OTHER_ACTIONS = [
   ...['start', 'pickWho', 'pickModel', 'moreModels', 'setGoal', 'setCell', 'zeroCell', 'back', 'retry', 'submit'].map(action => ({ route: '/api/ideate', action, mode: 'blank' })),
   ...['edit', 'suggestion'].map(action => ({ route: '/api/canvas', action, mode: 'blank' })),
   { route: '/api/minutes', action: 'preflight', mode: 'send' },
-  ...['speakers', 'draft', 'save', 'open', 'submit', 'revise'].map(action => ({ route: '/api/minutes', action, mode: 'blank' })),
+  ...['speakers', 'draft', 'save', 'open', 'submit', 'revise', 'discard'].map(action => ({ route: '/api/minutes', action, mode: 'blank' })),
   ...['start', 'undo', 'say', 'end'].map(action => ({ route: '/api/practice', action, mode: 'blank' })),
   { route: '/api/logo', action: 'remove', mode: 'blank' },
   ...['observe', 'rhythm', 'schedule', 'phone-close', 'phone-accept', 'phone-reject', 'revoke', 'openFolder', 'certify'].map(action => ({ route: '/api/setup', action, mode: 'blank' })),
@@ -142,6 +142,8 @@ try {
   await step('業績', 'void', { id: recordId, reason: '重複記錄' }, 202, money);
   await step('業績', 'link', { payerKey: '林小姐', counterpartId: 'pc-1' }, 202, money);
   await step('業績', 'balance', { amount: '58,000', asOf: TODAY, currency: 'HKD' }, 202, money);
+  await step('業績', 'refund', null, null, money);
+  await step('業績', 'edit', null, null, money);
   await step('業績', 'goal', { metric: 'income', amount: '100,000', currency: 'HKD' }, 202, money);
   const shop = fs.readFileSync(path.join(FIXTURES, 'csv', 'shop.csv'));
   const upRes = await step('業績', 'importUpload', { name: 'shop.csv', data: shop.toString('base64'), kind: 'shop' }, 202, money);

@@ -94,6 +94,41 @@ for (const [name, setup] of [
   ok('新操作時間線不再落入舊的未知操作標題', child.status === 0 && titles.length === ops.length && titles.every(title => title && title !== ask.NAMES.ui.founderUnsnoozed), { status: child.status, titles });
 }
 
+{
+  const ctx = init('money-titles'), rec = record('mn-2026-11-09-100000-050');
+  write(ctx.paths.money, { schema: 1, records: [rec], importMaps: [], links: {}, mergedBatches: [], undoneBatches: [], balance: null });
+  write(ctx.paths.founderOps, [op('fo-title-refund', 'moneyAdd', 'missing-1', { kind: 'refund' }), op('fo-title-edit', 'moneyAdd', 'missing-2', { kind: 'edit' }), op('fo-title-unvoid', 'moneyUnvoid', rec.id)]);
+  const child = run(ctx.data), titles = read(path.join(ctx.paths.ledger, 'state.json')).events.map(item => item.title);
+  ok('退款、修改及取消作廢使用指定時間線標題', child.status === 0 && JSON.stringify(titles) === JSON.stringify([ask.NAMES.ui.mnyRefund, ask.NAMES.ui.mnyEdited, ask.NAMES.ui.mnyUnvoided]), { status: child.status, titles });
+}
+{
+  const ctx = init('unvoid'), rec = { ...record('mn-2026-11-09-100000-051'), status: 'void', voidedAt: '2026-11-09T10:00:00+08:00', voidReason: '測試' };
+  write(ctx.paths.money, { schema: 1, records: [rec], importMaps: [], links: {}, mergedBatches: [], undoneBatches: [], balance: null });
+  const bare = op('fo-unvoid', 'moneyUnvoid', rec.id); delete bare.value;
+  write(ctx.paths.founderOps, [bare]);
+  const child = run(ctx.data), saved = read(ctx.paths.money), after = store.readMoney(ctx.DIR);
+  ok('取消作廢寫入帳本，操作清走後仍是已確認', child.status === 0 && !fs.existsSync(ctx.paths.founderOps) && saved.records[0].status === 'confirmed' && after.records[0].status === 'confirmed', { status: child.status, saved: saved.records[0].status, after: after.records[0].status });
+}
+for (const empty of [false, true]) {
+  const ctx = init('undo-import-value-' + empty), batchId = 'mb-2026-11-09-100000-001';
+  const rec = { ...record('mn-2026-11-09-100000-053'), source: 'import', importBatch: batchId, importKey: '測試' };
+  write(ctx.paths.money, { schema: 1, records: [rec], importMaps: [], links: {}, mergedBatches: [batchId], undoneBatches: [], balance: null });
+  const undo = op('fo-undo-' + empty, 'moneyUndoImport', batchId); if (!empty) delete undo.value;
+  write(ctx.paths.founderOps, [undo]);
+  const child = run(ctx.data), saved = read(ctx.paths.money);
+  ok('撤銷匯入合併接受' + (empty ? '空物件' : '沒有 value') + '並寫入帳本', child.status === 0 && saved.records[0].status === 'void' && saved.undoneBatches.includes(batchId) && !fs.existsSync(ctx.paths.founderOps), { status: child.status, saved: saved.records[0].status });
+}
+{
+  const ctx = init('batch-order'), rec = record('mn-2026-11-09-100000-052');
+  write(ctx.paths.money, { schema: 1, records: [rec], importMaps: [], links: {}, mergedBatches: [], undoneBatches: [], balance: null });
+  const old = path.join(ctx.paths.ledger, '.founder-ops-1-100.json'), newer = path.join(ctx.paths.ledger, '.founder-ops-1-200.json');
+  write(old, '{壞掉'); write(newer, [op('fo-new', 'moneyUnvoid', rec.id, {})]); write(ctx.paths.founderOps, [op('fo-last', 'moneyEvidence', rec.id, { file: 'x' })]);
+  const first = run(ctx.data), untouched = read(ctx.paths.money).records[0].status === 'confirmed' && fs.existsSync(old) && fs.existsSync(newer) && fs.existsSync(ctx.paths.founderOps);
+  write(old, [op('fo-old', 'moneyVoid', rec.id, { reason: '測試' })]);
+  const second = run(ctx.data), after = read(ctx.paths.money), remaining = fs.existsSync(old) || fs.existsSync(newer) || fs.existsSync(ctx.paths.founderOps);
+  ok('舊批次失敗時保留較新批次及主隊列，修復後依次合併', first.status === 0 && untouched && second.status === 0 && !remaining && after.records[0].status === 'confirmed', { first: first.status, untouched, second: second.status, remaining, status: after.records[0].status });
+}
+
 const pass = results.filter(item => item.pass).length;
 for (const item of results) console.log((item.pass ? 'PASS ' : 'FAIL ') + item.name + (item.pass ? '' : '\n      ' + JSON.stringify(item.info).slice(0, 800)));
 console.log(`\n${pass}/${results.length} passed`);

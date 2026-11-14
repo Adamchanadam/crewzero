@@ -6,7 +6,8 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-const [PROTO] = process.argv.slice(2);
+const [protoArg] = process.argv.slice(2);
+const PROTO = path.resolve(protoArg);
 const N = createRequire(import.meta.url)(path.join(PROTO, 'names.js'));
 const ops = await import(pathToFileURL(path.join(PROTO, 'ledger-ops.mjs')).href);
 const P = await import(pathToFileURL(path.join(PROTO, 'ask-lib.mjs')).href);
@@ -33,7 +34,7 @@ const base = () => ({ revision: 3, tasks: [{ id: 't1', title: '舊工作', owner
   ok('R1 其他輸入不動', same(s1.inputs.find(x => x.id === 'in-old'), s0.inputs[0]) && s1.tasks.length === 1);
   // R2 同編號重新登記不重複
   const s2 = ops.registerInput(s1, { id: 'in-X', via: 'event', title: '真實事件', file: 'archive/2026-11/X-note-event.md', dir: 'archive/2026-11', names, eventDate: '2026-11-06', receivedAt: '2026-11-07T10:00:00+08:00', meta });
-  ok('R2 同一輸入重新登記：只有一項，內容相同', s2.inputs.filter(x => x.id === 'in-X').length === 1 && same(s2.inputs.find(x => x.id === 'in-X'), i));
+  ok('R2 同一輸入重新登記：只有一項，內容不變，另加一筆重新登記的更正紀錄', (() => { const matches = s2.inputs.filter(x => x.id === 'in-X'); if (matches.length !== 1) return false; const copy = { ...matches[0] }; delete copy.corrections; const corrections = matches[0].corrections; return same(copy, i) && Array.isArray(corrections) && corrections.length === 1 && corrections[0]?.how === 'reRegister' && corrections[0]?.by === 'system' && corrections[0]?.at === '2026-11-07T10:00:00+08:00' && corrections[0]?.field === 'files' && same(corrections[0]?.from, i.files) && same(corrections[0]?.to, i.files); })());
   // 沒有說明檔（舊格式）：照舊
   const s3 = ops.registerInput(base(), { id: 'in-Y', via: 'doc', title: '文件', file: 'a/b.md', dir: 'a', names: ['Y-note-doc-file-01-甲.md'], eventDate: '2026-11-06', receivedAt: 't' });
   const y = s3.inputs.find(x => x.id === 'in-Y');
@@ -41,6 +42,75 @@ const base = () => ({ revision: 3, tasks: [{ id: 't1', title: '舊工作', owner
   // 說明檔含不合規欄位會被丟掉
   const m = ops.cleanMeta({ source: 'web', fileInfo: [{ name: 'a.docx', convert: 'weird', url: 'http://x', kind: 'x' }, { nope: 1 }], linkErrors: [{ url: 'https://docs.google.com/document/d/c', kind: 'google-doc', reason: 'boom' }] });
   ok('R2 說明檔不合規的來源、原因代碼、網址、種類一律丟掉', !('source' in m) && m.fileInfo.length === 1 && !('convert' in m.fileInfo[0]) && !('url' in m.fileInfo[0]) && !('kind' in m.fileInfo[0]) && m.linkErrors.length === 0, m);
+}
+
+// 撞號時只產生新編號，原狀態保持不變。
+{
+  const state = { inputs: [{ id: 'in-x' }, { id: 'in-x-2' }] }, before = frozen(state);
+  ok('輸入編號未撞號保持原樣', ops.uniqueInputId(state, 'in-y') === 'in-y');
+  ok('輸入編號避開連續撞號且不改狀態', ops.uniqueInputId(state, 'in-x') === 'in-x-3' && frozen(state) === before);
+}
+// 只分開末尾有效的系統資料，保留創辦人原文。
+{
+  const system = '```json\n{"date":"2026-11-13","channel":"phone"}\n```';
+  const original = '原文\n\n```json\n{"example":1}\n```';
+  ok('只有系統區塊', same(P.splitTrailingJson(system), { body: '', data: { date: '2026-11-13', channel: 'phone' } }));
+  ok('原文區塊保留，讀取末尾系統區塊', same(P.splitTrailingJson(original + '\n\n' + system + '  '), { body: original, data: { date: '2026-11-13', channel: 'phone' } }));
+  const legacyRevenue = '原文\n\n```json\n{"revenue":100}\n```';
+  const legacyDates = '原文\n\n```json\n{"date":"2026-11-13","channel":"phone"}\n```';
+  const marked = '```json\n{"kind":"noteMeta","date":"2026-11-13","channel":"phone"}\n```';
+  ok('舊筆記以 JSON 結尾時完整保留', same(P.splitTrailingJson(legacyRevenue, { kind: 'noteMeta' }), { body: legacyRevenue, data: null }));
+  ok('舊筆記的日期及渠道不會誤當系統資料', same(P.splitTrailingJson(legacyDates, { kind: 'noteMeta' }), { body: legacyDates, data: null }));
+  ok('只拆原文 JSON 之後帶標記的系統區塊', same(P.splitTrailingJson(legacyRevenue + '\n\n' + marked, { kind: 'noteMeta' }), { body: legacyRevenue, data: { kind: 'noteMeta', date: '2026-11-13', channel: 'phone' } }));
+  const otherKind = '```json\n{"kind":"other"}\n```';
+  ok('標記不符時完整保留', same(P.splitTrailingJson(otherKind, { kind: 'noteMeta' }), { body: otherKind, data: null }));
+  const nonTrailing = system + '\n後文';
+  ok('末尾不是區塊時保留原文', same(P.splitTrailingJson(nonTrailing), { body: nonTrailing, data: null }));
+  const invalid = '原文\n\n```json\n{壞資料}\n```';
+  ok('末尾區塊無法解析時保留原文', same(P.splitTrailingJson(invalid), { body: invalid, data: null }));
+  const array = '```json\n[1]\n```';
+  ok('末尾 JSON 並非物件時保留原文', same(P.splitTrailingJson(array), { body: array, data: null }));
+}
+
+// 登記輸入的渠道：有效時記錄，無效或缺省時保留原有欄位
+{
+  const ev = { id: 'in-channel', via: 'event', title: '渠道測試', file: 'a/b.md', dir: 'a', names: ['甲.pdf'], receivedAt: 't', meta: { source: 'chat' } };
+  const input = extra => ops.registerInput(base(), { ...ev, ...extra }).inputs.find(x => x.id === ev.id);
+  const plain = input({}), phone = input({ channel: 'phone' });
+  const { channel, ...other } = phone;
+  ok('輸入渠道 phone 有記錄，其他欄位不變', channel === 'phone' && same(other, plain));
+  ok('輸入渠道缺省時沒有 channel 欄', !('channel' in plain));
+  const pending = input({ channel: 'web', contentHash: 'a'.repeat(64), typePending: true, formType: '', dateAssumed: true });
+  const selected = input({ channel: 'minutes', contentHash: 'b'.repeat(64), typePending: false, formType: 'minutes', dateAssumed: true });
+  ok('pending intake fields', pending.channel === 'web' && pending.contentHash === 'a'.repeat(64) && pending.formTypeBy === 'zero' && pending.formType === '' && pending.dateAssumed === true);
+  ok('selected intake fields', selected.channel === 'minutes' && selected.contentHash === 'b'.repeat(64) && selected.formTypeBy === 'founder' && selected.formType === 'minutes' && selected.dateAssumed === true);
+  for (const value of ['Phone!', 3]) {
+    const invalid = input({ channel: value });
+    ok(`輸入渠道 ${value} 無效時沒有 channel 欄，其他欄位不變`, !('channel' in invalid) && same(invalid, plain));
+  }
+}
+
+// 擴充欄位及三條舊手寫輸入的逐欄相容
+{
+  const ev = { id: 'in-extra', title: '測試', file: 'archive/a.md', names: [], eventDate: '2026-11-13', receivedAt: 't' };
+  const input = extra => ops.registerInput(base(), { ...ev, ...extra }).inputs.find(x => x.id === ev.id);
+  const hint = { date: '2026-11-20', who: '對方' };
+  const all = input({ kind: 'interview', status: 'awaitingFounder', fromPackId: 'pack-1', followUpHint: hint, effects: [{ change: '不得寫入' }] });
+  ok('登記輸入可記 kind、status、fromPackId 及 followUpHint，effects 保持空白', all.kind === 'interview' && all.status === 'awaitingFounder' && all.fromPackId === 'pack-1' && same(all.followUpHint, hint) && same(all.effects, []));
+  for (const bad of [null, 3, []]) {
+    const value = input({ kind: bad, status: bad, fromPackId: bad, followUpHint: bad });
+    ok('不合法擴充欄位使用預設或不寫入：' + JSON.stringify(bad), value.kind === 'inbox' && value.status === 'unprocessed' && !('fromPackId' in value) && !('followUpHint' in value));
+  }
+  const invalidEnums = input({ kind: 'bad', status: 'bad' });
+  ok('不合法 kind 及 status 使用預設', invalidEnums.kind === 'inbox' && invalidEnums.status === 'unprocessed');
+  const oldDebrief = { id: 'in-debrief', kind: 'inbox', via: 'debrief', title: '會後紀錄', file: '', files: [], eventDate: '2026-11-13', receivedAt: 't', status: 'unprocessed', effects: [], followUpHint: hint };
+  const oldDone = { id: 'in-done', kind: 'interview', title: '已完成', file: 'archive/reply.md', files: [], eventDate: '2026-11-13', receivedAt: 't', status: 'awaitingFounder', effects: [], fromPackId: 'pack-1' };
+  const oldText = { id: 'in-text', kind: 'interview', title: '文字答案', file: 'archive/text.md', files: [], eventDate: '2026-11-13', receivedAt: 't', status: 'unprocessed', effects: [], fromPackId: 'pack-1' };
+  for (const [old, channel] of [[oldDebrief, 'debrief'], [oldDone, 'interview'], [oldText, 'interview']]) {
+    const { files, effects, ...fields } = old;
+    const actual = ops.registerInput(base(), { ...fields, names: [], channel }).inputs.find(x => x.id === old.id);
+    ok('登記形狀與原手寫物件相同，只增加渠道：' + old.id, same(actual, { ...old, channel }), actual);
+  }
 }
 
 // R3 recordReading

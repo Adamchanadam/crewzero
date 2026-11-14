@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { usePass } from '../lib/testkit.mjs';
+import { answerSheet, findRow } from '../lib/sheet-answer.mjs';
 const [CHROME, OUT, PROTO, ADAPTER, PORT] = process.argv.slice(2);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -47,6 +48,7 @@ try {
   const newRun = (seen, pred) => waitFor(async () => (await runsOf()).find(r => !seen.has(r.id) && pred(r) && (r.state === 'done' || r.state === 'failed')), 60000);
   const packOf = id => JSON.parse(fs.readFileSync(path.join(DEMO, 'asks', id + '.json'), 'utf8'));
   function answer(P) {
+    if (P.type === 'changeList') return answerSheet({ base: B, pack: P }).then(r => ({ code: r.code, j: r.json }));
     const store = (() => { try { return JSON.parse(fs.readFileSync(path.join(DEMO, 'ledger', 'answers', P.id + '.json'), 'utf8')).answers || {}; } catch { return {}; } })();
     const qs = P.questions.filter(q => !store[q.id]);
     const machine = { format: 'startup-os.ask-reply/0.1', pack: P.id, confirmedAt: lib.localIso(), batch: qs.map(q => q.id), answers: qs.map(q => ({ id: q.id, value: q.value, ai: q.value, changed: false })) };
@@ -71,15 +73,16 @@ try {
   fs.writeFileSync(path.join(DEMO, 'fake-mode.txt'), 'event:event-pick-m1' + String.fromCharCode(10));
   const e1 = await post('/api/intake', { kind: 'note', type: 'event', text: '（測試）農場主丙今日簽咗供應協議，並以電郵確認。', date: lib.localIso().slice(0, 10) });
   const er = await newRun(seen, r => r.kind === 'note' && r.noteType === 'event');
-  const pk = (await get('/api/asks')).packs.filter(p => p.open).map(p => packOf(p.id)).find(p => p.realEvent);
-  ok('真實事件：AI 擬好確認題（包括站點完成）', e1.code === 202 && er && er.state === 'done' && pk && pk.questions.some(q => (q.options || []).some(o => o.apply && o.apply.op === 'markDone' && o.apply.id === 'm1')), { e1, er: er && er.result, pk: pk && pk.questions.map(q => q.ask) });
+  const pk = (await get('/api/asks')).packs.filter(p => p.open).map(p => packOf(p.id)).find(p => p.type === 'changeList' && p.sheet?.inputId === 'in-' + e1.j.id);
+  ok('真實事件：AI 擬好確認單（包括站點完成）', e1.code === 202 && er && er.state === 'done' && !!findRow(pk, row => row.kind === 'milestone' && row.op === 'close' && row.target === 'm1'), { e1, er: er && er.result, pk: pk && pk.questions.map(q => q.ask) });
   seen = await seenIds();
   await answer(pk);
   const ar = await newRun(seen, r => r.kind === 'ask' && r.ref === pk.id);
   const tDone = Date.now();
   const sA = readSt(), m1 = sA.milestones.find(m => m.id === 'm1'), m4 = sA.milestones.find(m => m.id === 'm4');
   ok('外殼套用：第 1 站完成；下一站「牌照保險」仍然進行中（等待），冇第三站被開', ar && ar.state === 'done' && m1.state === 'done' && m4.state === 'waiting' && sA.milestones.filter(m => m.pathStatus === 'confirmed' && ['active', 'waiting', 'blocked'].includes(m.state)).length <= 2, { m1: m1.state, m4: m4.state, sum: ar && ar.result });
-  ok('外殼套用：小旗留喺完成咗嘅站、標待更新；同一確認包加咗「下一個對外動作」題（AI 預填下一站嘅事件）', sA.company.nextExternalAction.milestoneId === 'm1' && sA.company.nextExternalAction.pendingUpdate === true && packOf(pk.id).questions.some(q => q.id === 'nad' && q.options.some(o => o.apply && o.apply.op === 'setNextExternalAction' && o.apply.milestoneId === 'm4')), { nea: sA.company.nextExternalAction, qs: packOf(pk.id).questions.map(q => q.id) });
+  const followPack = (await get('/api/asks')).packs.filter(p => p.open).map(p => packOf(p.id)).find(p => p.realEvent?.inputId === 'in-' + e1.j.id && p.questions.some(q => q.id === 'nad'));
+  ok('外殼套用：小旗留在完成站並標待更新，下一個對外動作題預填下一站', sA.company.nextExternalAction.milestoneId === 'm1' && sA.company.nextExternalAction.pendingUpdate === true && followPack?.questions.some(q => q.id === 'nad' && q.options.some(o => o.apply && o.apply.op === 'setNextExternalAction' && o.apply.milestoneId === 'm4')), { nea: sA.company.nextExternalAction, qs: followPack?.questions.map(q => q.id) });
 
   /* 畫面：三級慶祝寫明下一站；約 6 秒後壓縮條 */
   const bn = await waitFor(() => c.ev(`document.querySelector('#cz-cele-stage')?.textContent||document.querySelector('#cz-cele-card')?.textContent||''`), 12000);
@@ -89,13 +92,14 @@ try {
   const s6 = await strip();
   await c.shot(path.join(OUT, 'done-after-6s-1440.png'));
   const n6 = s6.st.find(x => x.now) || {};
+  ok('畫面：完成站顯示已完成，下一站標目前位置', s6.st.some(x => x.id === 'm1' && x.small === D.ms_done && !x.now) && n6.id === 'm4', s6);
   ok('約 6 秒後：「牌照保險」標目前位置（等待），壓縮條標題同步；只標一個', s6.st.filter(x => x.now).length === 1 && n6.id === 'm4' && n6.small === D.currentL && s6.cap.includes(msShort('m4') + '（' + D.currentL + ' · ' + D.ms_waiting + '）'), s6);
   ok('約 6 秒後：小旗照規劃書 3.3 留喺已完成嘅站、標「待更新」，等你答先移', s6.st.find(x => x.id === 'm1').fl && s6.st.find(x => x.id === 'm1').pend && !s6.st.find(x => x.id === 'm4').fl && s6.cap.includes('（' + U.flagPending + '）'), s6);
 
   /* 你答「下一個對外動作」：小旗移去下一站，「待更新」消失 */
   seen = await seenIds();
-  await answer(packOf(pk.id));
-  const nr = await newRun(seen, r => r.kind === 'ask' && r.ref === pk.id);
+  await answer(followPack);
+  const nr = await newRun(seen, r => r.kind === 'ask' && r.ref === followPack.id);
   const sB = readSt().company.nextExternalAction;
   ok('答咗：小旗移去「牌照保險」、冇待更新', nr && nr.state === 'done' && sB.milestoneId === 'm4' && !sB.pendingUpdate, { sB, nr: nr && nr.result });
   const sM = await waitFor(async () => { const x = await strip(); return x.st.find(z => z.id === 'm4' && z.fl) ? x : null; }, 15000);

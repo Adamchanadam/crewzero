@@ -189,9 +189,14 @@ try {
   fs.writeFileSync(path.join(DATA, 'asks', 'p-1.json'), JSON.stringify({ id: 'p-1', title: '待解釋的原題', askedBy: 'AI', askedAt: lib.localIso(new Date(Date.now() - 4 * 86400000)), questions: [{ id: 'p1', ask: '原題怎樣處理？', kind: 'choice', options: [{ text: '照建議', rec: true }, { text: '暫緩' }], value: '照建議', priority: 1 }] }));
   // 頁面已在 #/：再打開同一網址不會重新載入，要等下一次定時更新；改為真正重新載入，即時讀到新題
   await cdp.send('Page.reload'); await sleep(1800);
+  const optionalHelp = await cdp.ev(`(()=>{const row=document.querySelector('#u04-optional [data-optional="p1"]'),reply=document.querySelector('[data-help-reply="${first.id}"]');return {optional:!!row, listed:!!document.querySelector('#next-list [data-todo="p-1"]'),reply:reply?.querySelector('a')?.getAttribute('href')};})()`);
+  ok('原題不計數時放可補充，求助回覆仍單獨顯示', optionalHelp.optional && !optionalHelp.listed && optionalHelp.reply === '#/ask/' + first.id, optionalHelp);
+  const original = JSON.parse(fs.readFileSync(path.join(DATA, 'asks', 'p-1.json'), 'utf8')); original.questions[0].effect = 'now'; fs.writeFileSync(path.join(DATA, 'asks', 'p-1.json'), JSON.stringify(original));
+  await cdp.send('Page.reload'); await sleep(1800);
   const pairedHelp = await waitFor(() => cdp.ev('(()=>{const row=document.querySelector("[data-todo=\\\"p-1\\\"]"),a=row&&row.querySelector("a[data-help-reply]");return row&&a?{text:row.innerText,href:a.getAttribute("href"),button:a.textContent,legacy:!!document.querySelector("#help-replies")}:null})()'), 5000);
   ok('求助回覆配回原題：原題列寫明已解釋，並連去回覆題包', pairedHelp && pairedHelp.text.includes(N.ui.helpReadyLine) && pairedHelp.href === '#/ask/' + first.id && pairedHelp.button === N.ui.helpView && !pairedHelp.legacy, pairedHelp);
   await cdp.click('[data-todo="p-1"] a[data-help-reply]');
+  await cdp.ev(`document.querySelector('.mini-row button:nth-of-type(2)')?.click()`);
   const qButton = await cdp.ev('(()=>{const b=document.querySelector(".q-help");return b?{text:b.textContent,disabled:b.disabled}:null})()');
   ok('每條問題有「不明白」入口', qButton && qButton.text === N.ui.helpNotClear && !qButton.disabled, qButton);
   mode('note:slow');
@@ -212,7 +217,7 @@ try {
   ok('AI 工作完成：彈出提示', !!doneToast, doneToast);
   // 求助回覆不計待決，要有一項真正的待決事項才看得到標題數目
   const titlePack = path.join(DATA, 'asks', 'ask-title-test.json');
-  fs.writeFileSync(titlePack, JSON.stringify({ format: 'startup-os.ask/0.1', id: 'ask-title-test', title: '標題測試', askedBy: 'AI', askedAt: new Date().toISOString(), questions: [{ id: 'q1', ask: '測試題目？', kind: 'choice', options: [{ text: '甲', rec: true }, { text: '乙' }], value: '甲', priority: 1, why: '測試' }] }));
+  fs.writeFileSync(titlePack, JSON.stringify({ format: 'startup-os.ask/0.1', id: 'ask-title-test', title: '標題測試', askedBy: 'AI', askedAt: new Date().toISOString(), questions: [{ id: 'q1', ask: '測試題目？', kind: 'choice', effect: 'now', options: [{ text: '甲', rec: true }, { text: '乙' }], value: '甲', priority: 1, why: '測試' }] }));
   await cdp.ev('Object.defineProperty(document,"hidden",{configurable:true,get:()=>true});document.dispatchEvent(new Event("visibilitychange"))');
   const hiddenTitle = await waitFor(async () => { const t = await cdp.ev('document.title'); return /^\(\d+\) /.test(t) ? t : null; }, 20000);
   fs.unlinkSync(titlePack);
@@ -224,7 +229,7 @@ try {
   ok('題目求助的 note.md 只帶該題原因、風險和選項', contextualNote && contextualNote.includes('原因：先用最直接的方式處理。') && contextualNote.includes('風險：沒有。') && contextualNote.includes('選項：先按建議做') && contextualNote.includes('選項：' + helpStill), contextualNote);
 
   const staleId = 'ask-stale-help';
-  fs.writeFileSync(path.join(DATA, 'asks', staleId + '.json'), JSON.stringify({ id: staleId, title: '等候多日的待決事項', askedBy: 'AI', askedAt: lib.localIso(new Date(Date.now() - 4 * 86400000)), questions: [{ id: 'stale-q', ask: '這一項怎樣處理？', kind: 'choice', options: [{ text: '照建議', rec: true }, { text: '暫緩' }], value: '照建議', priority: 1 }] }));
+  fs.writeFileSync(path.join(DATA, 'asks', staleId + '.json'), JSON.stringify({ id: staleId, title: '等候多日的待決事項', askedBy: 'AI', askedAt: lib.localIso(new Date(Date.now() - 4 * 86400000)), questions: [{ id: 'stale-q', ask: '這一項怎樣處理？', kind: 'choice', effect: 'now', options: [{ text: '照建議', rec: true }, { text: '暫緩' }], value: '照建議', priority: 1 }] }));
   await cdp.go(BASE + '/#/', 1280, 1800);
   const staleButton = await waitFor(() => cdp.ev(`(()=>{const row=document.querySelector('[data-todo="${staleId}"]'),b=row&&[...row.querySelectorAll('button')].find(x=>x.textContent===${JSON.stringify(N.ui.helpStale)});return b?{text:b.textContent,primary:b.classList.contains('primary')}:null})()`), 5000);
   ok('等候 3 日以上的題有「不明白這項？」入口', staleButton && staleButton.text === N.ui.helpStale && !staleButton.primary, staleButton);

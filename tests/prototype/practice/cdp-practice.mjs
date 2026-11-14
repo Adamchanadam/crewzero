@@ -112,11 +112,21 @@ try {
     await shot('p05-card', true);
     const sid = (await ev('location.hash')).split('/').pop();
     await go('#/practice/debrief/' + sid);
+    ok('會面日期預設空白', await ev(`document.querySelector('#db-meeting-date').value === ''`));
+    await jsClick('#db-meeting-today');
+    ok('會面日期可選今日', await ev(`!!document.querySelector('#db-meeting-date').value`));
+    await jsClick('#db-meeting-unsure');
+    ok('會面日期記不起會清空', await ev(`document.querySelector('#db-meeting-date').value === '' && document.querySelector('#db-meeting-unsure').getAttribute('aria-pressed') === 'true'`));
     await typeIn('#db-said', '丙答應先試供一週，下星期三開始；要保底價寫落紙。');
+    await ev(`window.__u05fetch=window.fetch;window.__u05body=null;window.fetch=function(u,o){if(String(u).includes('/api/intake')){window.__u05body=JSON.parse(o.body);return Promise.resolve(new Response(JSON.stringify({error:'invalid',message:'測試拒收'}),{status:400,headers:{'Content-Type':'application/json'}}))}return window.__u05fetch.apply(this,arguments)}`);
+    await jsClick('#db-send');
+    ok('未有會面日期時請求不含 meetingDate', await waitFor(() => ev(`window.__u05body && !('meetingDate' in window.__u05body) && !document.querySelector('#db-send').disabled`), 5000));
+    await ev(`window.fetch=window.__u05fetch;document.querySelector('#db-meeting-date').value='2026-11-03';document.querySelector('#db-meeting-date').dispatchEvent(new Event('input',{bubbles:true}));window.__u05body=null;window.fetch=function(u,o){if(String(u).includes('/api/intake'))window.__u05body=JSON.parse(o.body);return window.__u05fetch.apply(this,arguments)}`);
     await jsClick('[data-commit="partly"]');
     await ev(`document.querySelector('#db-date').value='2026-11-04'`);
     await shot('p06-debrief', true);
     await jsClick('#db-send');
+    ok('會後紀錄送出會面日期', await waitFor(() => ev(`window.__u05body && window.__u05body.meetingDate === '2026-11-03'`), 5000));
     ok('會後紀錄：完成後有確認入口或清楚顯示無需更新', await waitFor(async () => (await has('#debrief-answer')) || (await text('#debrief-track')).includes('這次沒有需要確認的更新'), REAL ? 240000 : 30000));
     await shot('p07-debrief-done');
     // 再練：清單見到紀錄

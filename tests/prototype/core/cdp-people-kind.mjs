@@ -37,7 +37,8 @@ const msIds = (page.path?.milestones || []).map(m => m.id);
 const MS = msIds[0] || 'ms-1';
 write(path.join(DATA, 'ledger', 'confirmed.json'), { pageId: page.page.id, confirmedAt: '2026-11-10T10:00:00+00:00', values: {}, order: msIds });
 const base = { aliases: [], status: 'active', fromMilestoneIds: [], addedAt: '2026-11-01' };
-const OWNS = [MS, 'tk-k1'];
+const ARCHIVED = 'ms-stopped-b2b';
+const OWNS = [MS, ARCHIVED, 'tk-k1'];
 write(STATE, {
   schemaVersion: 1,
   intake: { state: 'complete' },
@@ -52,7 +53,7 @@ write(STATE, {
     ]
   },
   tasks: [{ id: 'tk-k1', title: '安排首批送貨', owner: 'tm-lee', status: 'planned', column: 'planned', dueAt: '2026-12-01', updatedAt: '' }],
-  events: [], inputs: [], milestones: [], interviews: { applied: {} }
+  events: [], inputs: [], milestones: [{ id: MS, short: '首個里程碑', state: 'active', pathStatus: 'confirmed', order: 1 }, { id: ARCHIVED, short: '已停做里程碑', archivedAt: '2026-11-12T09:00:00Z', pathStatus: 'confirmed', state: 'paused', order: 2 }], interviews: { applied: {} }
 });
 const server = spawn(process.execPath, [path.join(PROTO, 'server.mjs'), '--port', String(PORT)], { cwd: PROTO, env: { ...process.env, SOS_DATA: DATA, SOS_ADAPTER: ADAPTER, SOS_NO_OPEN: '1', CZ_NO_WELCOME: '1' }, stdio: 'ignore', windowsHide: true });
 let chrome;
@@ -84,7 +85,6 @@ const typesText = TYPES.map(t => t + '=' + D['team_' + t]);
 const kindsText = ['customer', 'partner', 'investor', 'advisor', 'team'].map(k => k + '=' + D['ppl_kind_' + k]);
 
 try {
-  await waitFor(async () => (await get('/api/status')).code === 200, 15000);
   await usePass(BASE);
 
   /* ===== 一、端點：拒絕的情況（甚麼都不寫入帳本） ===== */
@@ -146,6 +146,10 @@ try {
   await chrome.click('#ppl-modal [data-team-type="fulltime"]');
   m = await modal();
   ok('K-22 選「' + D.team_fulltime + '」：只有這一項選中', m && m.typeCur.join() === 'fulltime', m);
+  await chrome.ev(`(()=>{window.__b6Fetch=window.fetch;window.fetch=(u,o)=>String(u)==='/api/founder-op'?Promise.resolve(new Response(JSON.stringify({ok:false,error:'roleTooLong'}),{status:400,headers:{'Content-Type':'application/json'}})):window.__b6Fetch(u,o);return true})()`);
+  await chrome.click(SAVE);
+  ok('角色過長由伺服器拒絕時，角色欄旁顯示名稱表字句', !!await waitFor(() => chrome.ev(`document.querySelector('#ppl-kind-role-hint')?.textContent===window.SOS_NAMES.ui.roleTooLong&&!!document.querySelector('#ppl-modal')`), 5000));
+  await chrome.ev(`window.fetch=window.__b6Fetch`);
   await chrome.click(SAVE);
   ok('K-23 儲存後對話框關閉', await waitFor(() => chrome.ev(`!document.querySelector('#ppl-modal')`), 10000));
   const wong = await waitFor(() => { const a = actor('pr-wong'); return a && a.kind === 'team' ? a : null; });
@@ -153,6 +157,46 @@ try {
   ok('K-25 帳本：role、roleBasisDate（伺服器當日）、roleBasisFrom founder、roleHistory 一筆（舊值空白）', wong && wong.role === '營運及採購負責人' && wong.roleBasisDate === localDay() && wong.roleBasisFrom === 'founder' && Array.isArray(wong.roleHistory) && wong.roleHistory.length === 1 && wong.roleHistory[0].oldRole === '' && wong.roleHistory[0].newBasisDate === localDay(), wong);
   await chrome.go(BASE + '/dashboard/team', 1440);
   ok('K-26 團隊頁列出王志明及角色', await waitFor(() => chrome.ev(`document.body.innerText.includes('王志明')&&document.body.innerText.includes('營運及採購負責人')`), 10000), await chrome.ev(`document.body.innerText.slice(0,1500)`));
+
+  // F01T：真人段在 Zero 段之前；暫停成員可編輯，錯誤須保留勾選和工作編號。
+  ok('F01T 團隊成員在 Zero 團隊之前，兩段顯示標籤', await chrome.ev(`(()=>{const h=document.querySelector('#team-members'),z=document.querySelector('#team-roles');return !!h&&!!z&&!!(h.compareDocumentPosition(z)&Node.DOCUMENT_POSITION_FOLLOWING)&&h.querySelector('.kind-tag.human')?.textContent==='真人'&&z.querySelector('.kind-tag.ai')?.textContent==='Zero'})()`));
+  await chrome.click('[data-actor="tm-lee"] .fixwrap > button');
+  const menu = await chrome.ev(`(()=>{const a=[...document.querySelectorAll('[data-actor="tm-lee"] .menu a')];return a.map(x=>x.textContent)})()`);
+  ok('F01T 暫停成員的里程碑入口在改類別與合併之間', menu.indexOf(N.ui.f01tEdit) === menu.indexOf(D.ppl_fixKind) + 1 && menu.indexOf(D.ppl_fixMerge) === menu.indexOf(N.ui.f01tEdit) + 1, menu);
+  await chrome.ev(`([...document.querySelectorAll('[data-actor="tm-lee"] .menu a')].find(x=>x.textContent===${JSON.stringify(N.ui.f01tEdit)}).click(),true)`);
+  const scope = await chrome.ev(`(()=>{const e=document.querySelector('#scope-dlg');return e&&{text:e.textContent,items:[...e.querySelectorAll('input')].map(x=>({id:x.dataset.scopeId,checked:x.checked}))}})()`);
+  ok('F01T 卡下展開編輯框並預選現有里程碑', scope && scope.text.includes(N.t('f01tTitle', { n: '李家豪' })) && scope.items.some(x => x.id === MS && x.checked), scope);
+  await chrome.ev(`document.querySelector('#scope-dlg input').click()`);
+  await chrome.ev(`([...document.querySelectorAll('#scope-dlg .scope-actions button')].find(x=>x.textContent===${JSON.stringify(D.ppl_cancel)}).click(),true)`);
+  ok('F01T 取消後收起編輯框且不儲存選擇', await chrome.ev(`!document.querySelector('#scope-dlg')`) && (actor('tm-lee').team.owns || []).includes(MS));
+  await chrome.click('[data-actor="tm-lee"] .fixwrap > button');
+  await chrome.ev(`([...document.querySelectorAll('[data-actor="tm-lee"] .menu a')].find(x=>x.textContent===${JSON.stringify(N.ui.f01tEdit)}).click(),true)`);
+  await chrome.click('[data-actor="pr-wong"] .fixwrap > button');
+  await chrome.ev(`([...document.querySelectorAll('[data-actor="pr-wong"] .menu a')].find(x=>x.textContent===${JSON.stringify(N.ui.f01tEdit)}).click(),true)`);
+  ok('B3b 未改選擇時直接切換成員', await chrome.ev(`document.querySelector('#scope-dlg h3')?.textContent.includes('王志明')&&!document.querySelector('#scope-dlg [role=alertdialog]')`));
+  await chrome.ev(`document.querySelector('#scope-dlg input').click()`);
+  await chrome.click('[data-actor="tm-lee"] .fixwrap > button');
+  await chrome.ev(`([...document.querySelectorAll('[data-actor="tm-lee"] .menu a')].find(x=>x.textContent===${JSON.stringify(N.ui.f01tEdit)}).click(),true)`);
+  ok('B3b 更改選擇後以頁內確認切換成員', await chrome.ev(`(()=>{const e=document.querySelector('#scope-dlg [role=alertdialog]');return !!e&&document.activeElement===e.querySelector('button')&&e.getBoundingClientRect().top<innerHeight&&e.getBoundingClientRect().bottom>0})()`));
+  await chrome.ev(`([...document.querySelectorAll('#scope-dlg [role=alertdialog] button')].find(x=>x.textContent===${JSON.stringify(N.ui.mnyDiscard)}).click(),true)`);
+  ok('B3b 放棄後開啟目標成員', await chrome.ev(`document.querySelector('#scope-dlg h3')?.textContent.includes('李家豪')`));
+  await chrome.ev(`([...document.querySelectorAll('#scope-dlg .scope-actions button')].find(x=>x.textContent===${JSON.stringify(D.ppl_cancel)}).click(),true)`);
+  await chrome.click('[data-actor="tm-lee"] .fixwrap > button');
+  await chrome.ev(`([...document.querySelectorAll('[data-actor="tm-lee"] .menu a')].find(x=>x.textContent===${JSON.stringify(N.ui.f01tEdit)}).click(),true)`);
+  await chrome.ev(`(()=>{const i=document.querySelector('#scope-dlg input');i.click();window.__f01tFetch=window.fetch;window.__f01tBody=null;window.fetch=(url,opt)=>{if(url==='/api/founder-op'){window.__f01tBody=JSON.parse(opt.body);return Promise.resolve(new Response(JSON.stringify({ok:false,error:'invalid',message:'測試伺服器錯誤'}),{status:400,headers:{'Content-Type':'application/json'}}))}return window.__f01tFetch(url,opt)};return true})()`);
+  await chrome.click('#scope-dlg .btn.primary');
+  const failedScope = await waitFor(() => chrome.ev(`(()=>{const e=document.querySelector('#scope-dlg'),a=e&&e.querySelector('[role=alert]');return a&&{error:a.textContent,checked:e.querySelector('input').checked,body:window.__f01tBody}})()`), 5000);
+  ok('F01T 儲存失敗顯示伺服器字句、保留選擇及原有工作編號', failedScope && failedScope.error === '測試伺服器錯誤' && !failedScope.checked && failedScope.body.op === 'actorTeam' && failedScope.body.value.team.owns.includes('tk-k1') && failedScope.body.value.team.owns.includes(ARCHIVED) && !failedScope.body.value.team.owns.includes(MS), failedScope);
+  await chrome.ev(`(window.fetch=window.__f01tFetch,true)`);
+  await chrome.click('#scope-dlg .btn.primary');
+  const savedScope = await waitFor(() => { const a = actor('tm-lee'); return a && a.team && a.team.owns.includes(ARCHIVED) && !a.team.owns.includes(MS) && a.team.owns.includes('tk-k1') ? a.team.owns : null; }, 30000);
+  ok('F01T 成功儲存後保留停做里程碑及工作', !!savedScope && !!await waitFor(() => chrome.ev(`!document.querySelector('#scope-dlg')`)), savedScope);
+  ok('F01T 儲存後帳本負責範圍不含首個里程碑', !!savedScope && !savedScope.includes(MS), savedScope);
+  await chrome.click('[data-actor="tm-lee"] .fixwrap > button');
+  await chrome.ev(`([...document.querySelectorAll('[data-actor="tm-lee"] .menu a')].find(x=>x.textContent===${JSON.stringify(N.ui.f01tEdit)}).click(),true)`);
+  await chrome.ev(`document.querySelector('#scope-dlg input').click()`);
+  await chrome.click('#scope-dlg .btn.primary');
+  ok('F01T 重新勾選後完整還原分工', !!await waitFor(() => { const a = actor('tm-lee'); return a && a.team && OWNS.every(id => a.team.owns.includes(id)); }, 10000));
 
   /* ===== 三、同一請求重送：歷史不重複（回歸第 7 項「重播」） ===== */
   const same = { kind: 'team', role: '營運及採購負責人', teamType: 'fulltime' };
@@ -169,7 +213,7 @@ try {
   const lee0 = actor('tm-lee');
   const t1 = await kindOp('tm-lee', { kind: 'advisor' });
   const leeA = await waitFor(() => { const a = actor('tm-lee'); return a && a.kind === 'advisor' ? a : null; });
-  ok('K-28 團隊成員改為顧問：team 資料原樣保留並標 dormant（owns、狀態不清走）', t1.code === 202 && leeA && leeA.team && leeA.team.dormant === true && JSON.stringify(leeA.team.owns) === JSON.stringify(OWNS) && leeA.team.state === 'paused', leeA);
+  ok('K-28 團隊成員改為顧問：team 資料原樣保留並標 dormant（owns、狀態不清走）', t1.code === 202 && leeA && leeA.team && leeA.team.dormant === true && JSON.stringify(leeA.team.owns) === JSON.stringify(lee0.team.owns) && leeA.team.state === 'paused', leeA);
   await chrome.go(PIPE, 1440);
   ok('K-29 改為顧問後，名單頁有李家豪一行（創辦人可以再改回）', await waitFor(() => chrome.ev(`!!document.querySelector('[data-actor="tm-lee"]')`), 10000));
   await openKind('tm-lee');
@@ -180,7 +224,7 @@ try {
   await chrome.click(SAVE);
   const leeB = await waitFor(() => { const a = actor('tm-lee'); return a && a.kind === 'team' ? a : null; });
   const task = (state().tasks || []).find(t => t.id === 'tk-k1');
-  ok('K-31 改回團隊成員：負責的站及工作（owns）原樣還原，dormant 移除，成員狀態保留', leeB && leeB.team && JSON.stringify(leeB.team.owns) === JSON.stringify(OWNS) && !('dormant' in leeB.team) && leeB.team.state === 'paused' && leeB.team.type === 'parttime', leeB);
+  ok('K-31 改回團隊成員：負責的站及工作（owns）原樣還原，dormant 移除，成員狀態保留', leeB && leeB.team && JSON.stringify(leeB.team.owns) === JSON.stringify(lee0.team.owns) && !('dormant' in leeB.team) && leeB.team.state === 'paused' && leeB.team.type === 'parttime', leeB);
   ok('K-32 改離再改回：工作負責人不變（仍是李家豪）', task && task.owner === 'tm-lee', task);
   ok('K-33 角色同值改回：不新增角色歷史', leeB && leeB.role === '送貨' && (!leeB.roleHistory || leeB.roleHistory.length === (lee0.roleHistory || []).length), leeB);
   const dash = await get('/api/dashboard');
@@ -188,7 +232,12 @@ try {
   ok('K-34 監察台資料：李家豪回到團隊名單', !!tm, (dash.j && dash.j.people && dash.j.people.team || []).map(x => x.id));
 
   /* ===== 五、選其他類別時兩欄不出現；原有角色預填（有角色的供應方） ===== */
+  await chrome.go(BASE + '/dashboard/brain', 1440);
+  const overviewCount = await waitFor(() => chrome.ev(`(()=>{const e=document.querySelector('.btile[data-item=pipeline]');const m=e&&e.textContent.match(/([0-9]+) 個對象/);return m ? { n: Number(m[1]) } : null})()`));
   await chrome.go(PIPE, 1440);
+  const listCounts = await chrome.ev(`(()=>{const p=document.querySelector('#b-pipeline'), chips=p&&[...p.querySelectorAll('.chips .chip')], all=chips&&chips[0];return p&&{n:Number(all.querySelector('b').textContent),rows:p.querySelectorAll('#pipeline [data-actor]').length,teamChip:chips.some(x=>x.textContent.includes('團隊成員')),link:p.querySelector('.teamnote a')?.getAttribute('href'),title:p.querySelector('.bhead h2')?.textContent}})()`);
+  ok('F01T 名單全部數字只計名單列，團隊成員改為頁底連結', listCounts && listCounts.n === listCounts.rows && overviewCount && listCounts.n === overviewCount.n && !listCounts.teamChip && listCounts.link === '/dashboard/team' && listCounts.title.includes('聯絡人') && !/6聯絡人|聯絡人已完成/.test(listCounts.title), { overviewCount, listCounts });
+  ok('聯絡人標題及範圍說明在原有介紹之前', await chrome.ev(`(()=>{const p=document.querySelector('#b-pipeline .bhead'), n=window.SOS_NAMES.dash, title=p.querySelector('h2'), subs=[...p.querySelectorAll('.sub')];return title.textContent.includes(n.ppl_title) && n.ppl_title==='聯絡人' && subs.length>=2 && subs[0].textContent===n.ppl_scopeIntro && subs[1].textContent===n.ppl_intro})()`));
   await openKind('pr-ho');
   m = await modal();
   ok('K-35 供應方（有角色）打開對話框：兩欄不出現', m && m.cur.join() === 'partner' && !m.shown, m);

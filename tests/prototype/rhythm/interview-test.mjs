@@ -165,7 +165,7 @@ try {
   await answer(iv.id, q => q.id === 'stale' ? U.staleCancelled : q.id === 'od' ? U.overdueDrop : undefined);
   P = pack(iv.id); s = st();
   const qN2 = P.questions.find(q => q.id === 'next2'), m2 = s.milestones.find(m => m.id === 'm2');
-  ok('三：揀「取消了」→ 加「下一個對外動作改為甚麼？」，AI 按進行中嘅站建議、小旗標待更新', qN2 && qN2.options[0].rec && qN2.options[0].apply && qN2.options[0].apply.op === 'setNextExternalAction' && qN2.why.includes('按進行中的一站') && s.company.nextExternalAction.pendingUpdate === true, [qN2, s.company.nextExternalAction]);
+  ok('三：揀「取消了」→ 加「下一個對外動作改為甚麼？」，AI 按進行中嘅站建議、小旗標待更新', qN2 && qN2.options[0].rec && qN2.options[0].apply && qN2.options[0].apply.op === 'setNextExternalAction' && qN2.why.includes('按進行中的里程碑') && s.company.nextExternalAction.pendingUpdate === true, [qN2, s.company.nextExternalAction]);
   const rt = openPacks().find(p => p.rhythm && p.rhythm.kind === 'retire');
   ok('三：揀「不再做」→ 放上撤回確認（即時生效、你確認先改）', rt && rt.rhythm.milestoneId === 'm2' && rt.questions[0].effect === 'now' && m2.pathStatus === 'confirmed', rt);
   await answer(iv.id, q => q.id === 'next2' ? q.value : undefined);
@@ -183,10 +183,16 @@ try {
   ok('頁面：訪問包有「全部沒有變化」', btn === U.interviewAllSame || btn === U.interviewAllSameRest, btn);
   const badge = await c.ev(`[...document.querySelectorAll('.badge-ai')].map(b=>b.innerText).join('|')`);
   ok('頁面：文字題選項標「預設」，唔係「AI 建議」', badge.includes(U.presetTag), badge);
+  await c.ev(`(()=>{window.__u03posts=[];const f=window.fetch;window.fetch=function(u,o){if(String(u).includes('/api/submit')&&o&&o.body)window.__u03posts.push(JSON.parse(o.body));return f.apply(this,arguments)};return true})()`);
+  const unansweredBefore = pack(iv.id).questions.filter(q => !q.closed && !answers(iv.id)[q.id]);
   await c.click('#all-same'); await sleep(900);
   const modal = await c.ev(`(document.querySelector('.modal')||{}).innerText||''`);
   ok('頁面：回覆盒寫明「你確認沒有變化」、唔會開 AI', modal.includes(U.confirmedSame) && modal.includes(U.submitApply), modal.replace(/\s+/g, ' ').slice(0, 300));
   await c.click('#do-confirm'); await sleep(1500); await idle();
+  const sent = await c.ev(`window.__u03posts`);
+  const sentMatch = sent.length && /```json\n([\s\S]*?)\n```/.exec(sent[0].text);
+  const submitted = sentMatch && JSON.parse(sentMatch[1]);
+  ok('頁面：全部沒有變化只交出未答的 noChange 題並帶標記', submitted && submitted.allSame === true && submitted.answers.length === unansweredBefore.filter(q => q.noChange && q.kind !== 'money').length && submitted.answers.every(a => unansweredBefore.some(q => q.id === a.id && q.noChange)), submitted);
   const ans = answers(iv.id), rest = pack(iv.id).questions.filter(q => q.noChange);
   ok('頁面：一按記低全部「沒有變化」題，每題標你確認', rest.length && rest.every(q => ans[q.id] && ans[q.id].confirmedSame), rest.map(q => q.id + ':' + JSON.stringify(ans[q.id] || null)).slice(0, 4));
   const log = fs.readFileSync(path.join(DATA, 'ledger', 'decisions.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(e => e.packId === iv.id);

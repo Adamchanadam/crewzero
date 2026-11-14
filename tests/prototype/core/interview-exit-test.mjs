@@ -1,0 +1,244 @@
+// 每週訪問跨期、收起與伺服器取回；只使用隔離的模擬資料。
+// 用法：node interview-exit-test.mjs <原型資料夾> <新輸出資料夾> <埠> <假 adapter>
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import { assertTestOut } from '../lib/out-guard.mjs';
+import { oldInstall } from '../fixtures/old-install.mjs';
+import { usePass, forgetPass } from '../lib/testkit.mjs';
+
+const [proto, output, port, adapter] = process.argv.slice(2), out = assertTestOut(output);
+if (fs.existsSync(out)) throw new Error('需要新輸出資料夾');
+fs.mkdirSync(out, { recursive: true });
+const ask = await import(pathToFileURL(path.join(proto, 'ask-lib.mjs')).href);
+const results = [], ok = (name, pass) => { results.push(!!pass); console.log((pass ? 'PASS ' : 'FAIL ') + name); };
+const read = f => JSON.parse(fs.readFileSync(f, 'utf8'));
+const add = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+function world(name) {
+  const data = path.join(out, name, 'data'); oldInstall(data, proto);
+  fs.mkdirSync(path.join(data, 'founder', 'desk'), { recursive: true });
+  const clock = d => fs.writeFileSync(path.join(data, 'founder', 'desk', 'sim-clock.json'), JSON.stringify({ offsetMs: Date.parse(d + 'T12:00:00') - Date.now(), at: new Date().toISOString() }));
+  const options = { ...process.env, SOS_SIM: '1', SOS_DATA: data, SOS_ADAPTER: adapter, SOS_NO_OPEN: '1', CZ_NO_WELCOME: '1', SOS_FACT_MERGE: '1' };
+  const shell = (...args) => { const r = spawnSync(process.execPath, [path.join(proto, 'run.mjs'), ...args], { cwd: proto, env: options, encoding: 'utf8', timeout: 120000, windowsHide: true }); if (r.status !== 0) throw new Error('外殼失敗：' + String(r.stderr).slice(-1000)); };
+  const state = () => read(path.join(data, 'ledger', 'state.json'));
+  const packs = () => fs.readdirSync(path.join(data, 'asks')).filter(f => f.endsWith('.json')).map(f => read(path.join(data, 'asks', f))).filter(p => p.rhythm?.kind === 'interview');
+  clock('2026-11-02'); shell('--type', 'rhythm', '--trigger', 'manual');
+  const firstOn = state().interviews.nextOn; clock(add(firstOn, -1)); shell('--type', 'rhythm', '--trigger', 'manual');
+  return { data, clock, options, shell, state, packs, firstOn };
+}
+function replyTo(w, pack, questions, name) {
+  const answers = questions.map(q => ({ id: q.id, value: q.id === 'results' ? '沒有' : q.value, ai: q.value, changed: q.id === 'results' }));
+  const reply = { format: 'startup-os.ask-reply/0.1', pack: pack.id, confirmedAt: '2026-11-08T12:00:00', batch: answers.map(a => a.id), answers };
+  fs.writeFileSync(path.join(w.data, 'founder', 'replies', name + '.md'), ['kind: ask-answer', 'ref: ' + pack.id, 'option: confirm', 'rev: 1', 'hash: ' + ask.packHash(pack), 'batch: false', 'shownAt: 2026-11-08T12:00:00', '', '# 答案', '', '```json', JSON.stringify(reply), '```'].join('\n'));
+}
+const latestDue = (first, today) => { let next = add(first, 7); while (add(next, 5) <= today) next = add(next, 7); return next; };
+let server;
+try {
+  const confirm = world('assumption-confirm'), confirmPack = confirm.packs()[0];
+  const assumptionQuestion = confirmPack.questions.find(q => q.bind === 'assume');
+  if (!assumptionQuestion || !assumptionQuestion.noChange) throw new Error('每週訪問缺少確認現況的假設題');
+  const assumptionId = assumptionQuestion.options[0].apply.id;
+  const gradeBefore = confirm.state().company.assumptions.find(a => a.id === assumptionId)?.grade;
+  confirm.shell('--type', 'rhythm', '--trigger', 'manual');
+  const heldPack = read(path.join(confirm.data, 'asks', confirmPack.id + '.json'));
+  const heldQuestion = heldPack.questions.find(q => q.id === assumptionQuestion.id);
+  ok('同日外殼再跑後假設題仍未收起', !heldQuestion.closed);
+  const change = heldQuestion.options[1];
+  const answers = [{ id: heldQuestion.id, value: change.text, ai: heldQuestion.value, changed: true }, { id: 'results', value: '本週沒有成果', ai: '', changed: true }];
+  const machine = { format: 'startup-os.ask-reply/0.1', pack: heldPack.id, confirmedAt: ask.localIso(), batch: answers.map(a => a.id), answers };
+  const head = ['kind: ask-answer', 'ref: ' + heldPack.id, 'option: confirm', 'rev: 1', 'hash: ' + ask.packHash(heldPack), 'batch: false', 'shownAt: ' + ask.localIso()];
+  fs.mkdirSync(path.join(confirm.data, 'founder', 'replies'), { recursive: true });
+  fs.writeFileSync(path.join(confirm.data, 'founder', 'replies', 'assumption-ask-answer.md'), head.join('\n') + '\n\n# 答案\n\n```json\n' + JSON.stringify(machine) + '\n```\n');
+  confirm.shell();
+  const gradeAfter = confirm.state().company.assumptions.find(a => a.id === assumptionId)?.grade;
+  ok('放題後外殼先處理其他工作，假設題答案仍寫入', !heldQuestion.closed && change.apply?.grade !== gradeBefore && gradeAfter === change.apply?.grade);
+
+  const recovery = world('assumption-recovery'), recoveryPack = recovery.packs()[0];
+  const recoveryQuestion = recoveryPack.questions.find(q => q.bind === 'assume');
+  if (!recoveryQuestion?.noChange) throw new Error('每週訪問缺少確認現況的假設題');
+  const recoveryId = recoveryQuestion.options[0].apply.id;
+  const recoveryBefore = recovery.state().company.assumptions.find(a => a.id === recoveryId)?.grade;
+  const recoveryFile = path.join(recovery.data, 'asks', recoveryPack.id + '.json');
+  recoveryQuestion.closed = { status: 'applied', reason: '建議值已是現行值', at: '2026-11-08T12:00:00' };
+  fs.writeFileSync(recoveryFile, JSON.stringify(recoveryPack));
+  const recoveryBase = 'http://127.0.0.1:' + port;
+  server = spawn(process.execPath, [path.join(proto, 'server.mjs'), '--port', port], { cwd: proto, env: recovery.options, stdio: 'ignore', windowsHide: true });
+  let recoveryReady = false;
+  for (let i = 0; i < 80; i++) { if (server.exitCode !== null) break; try { if ((await fetch(recoveryBase + '/api/health')).ok) { recoveryReady = true; break; } } catch {} await sleep(250); }
+  if (!recoveryReady || server.exitCode !== null) throw new Error('取回測試伺服器未能啟動');
+  await usePass(recoveryBase);
+  const recoveryResponse = await fetch(recoveryBase + '/api/founder-op', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: recoveryBase }, body: JSON.stringify({ op: 'questionReopen', target: recoveryPack.id, value: { qid: recoveryQuestion.id } }) });
+  const recoveryExit = new Promise(resolve => server.once('exit', resolve)); server.kill(); await recoveryExit; server = null; forgetPass(recoveryBase);
+  const reopenedPack = read(recoveryFile), reopenedQuestion = reopenedPack.questions.find(q => q.id === recoveryQuestion.id);
+  recovery.shell('--type', 'rhythm', '--trigger', 'manual');
+  const recoveryHeld = read(recoveryFile), recoveryHeldQuestion = recoveryHeld.questions.find(q => q.id === recoveryQuestion.id);
+  const recoveryChange = recoveryHeldQuestion.options[1];
+  const recoveryAnswers = [{ id: recoveryHeldQuestion.id, value: recoveryChange.text, ai: recoveryHeldQuestion.value, changed: true }, { id: 'results', value: '本週沒有成果', ai: '', changed: true }];
+  const recoveryMachine = { format: 'startup-os.ask-reply/0.1', pack: recoveryHeld.id, confirmedAt: ask.localIso(), batch: recoveryAnswers.map(a => a.id), answers: recoveryAnswers };
+  const recoveryHead = ['kind: ask-answer', 'ref: ' + recoveryHeld.id, 'option: confirm', 'rev: 1', 'hash: ' + ask.packHash(recoveryHeld), 'batch: false', 'shownAt: ' + ask.localIso()];
+  fs.mkdirSync(path.join(recovery.data, 'founder', 'replies'), { recursive: true });
+  fs.writeFileSync(path.join(recovery.data, 'founder', 'replies', 'recovery-ask-answer.md'), recoveryHead.join('\n') + '\n\n# 答案\n\n```json\n' + JSON.stringify(recoveryMachine) + '\n```\n');
+  recovery.shell();
+  const recoveryAfter = recovery.state().company.assumptions.find(a => a.id === recoveryId)?.grade;
+  ok('已被錯誤收起的假設題取回後作答寫得入', recoveryResponse.ok && !reopenedQuestion.closed && !!reopenedQuestion.reopened && !recoveryHeldQuestion.closed && recoveryChange.apply?.grade !== recoveryBefore && recoveryAfter === recoveryChange.apply?.grade);
+
+  const w = world('unfinished'), first = w.packs()[0];
+  ok('第一期成果題仍問這星期', !!first && first.questions.find(q => q.id === 'results')?.ask.includes('這星期'));
+  const answered = first.questions.find(q => q.id !== 'results'), answerDir = path.join(w.data, 'ledger', 'answers');
+  fs.mkdirSync(answerDir, { recursive: true });
+  fs.writeFileSync(path.join(answerDir, first.id + '.json'), JSON.stringify({ answers: { [answered.id]: { value: '已答', at: '2026-11-02' } } }));
+  const initialStateFile = path.join(w.data, 'ledger', 'state.json'), initialState = read(initialStateFile);
+  initialState.company.assumptions = [];
+  fs.writeFileSync(initialStateFile, JSON.stringify(initialState));
+  const due = add(first.rhythm.on, 7); w.clock(add(due, -2)); w.shell('--type', 'rhythm', '--trigger', 'manual');
+  const packs = w.packs(), old = packs.find(p => p.id === first.id), next = packs.find(p => p.id !== first.id && p.rhythm.on === due);
+  ok('未答完時準時出下一期並更新日期', !!next && w.state().interviews.nextOn === due);
+  ok('未答題全部收起並指向新一期，已答題不變', !!next && old.questions.filter(q => q.id !== answered.id && !first.questions.find(item => item.id === q.id)?.closed).every(q => q.closed?.status === 'superseded' && q.closed?.reasonKey === 'interview' && q.closed?.by?.packId === next.id) && !old.questions.find(q => q.id === answered.id).closed);
+  ok('新一期成果題包含上次訪問日期', !!next && next.questions.find(q => q.id === 'results')?.ask.includes('上次訪問'));
+  const base = 'http://127.0.0.1:' + port;
+  const startServer = async () => {
+    server = spawn(process.execPath, [path.join(proto, 'server.mjs'), '--port', port], { cwd: proto, env: w.options, stdio: 'ignore', windowsHide: true });
+    let ready = false;
+    for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/api/health')).ok) { ready = true; break; } } catch {} await sleep(250); }
+    if (!ready) throw new Error('伺服器未能啟動');
+    await usePass(base);
+  };
+  const stopServer = async () => { const exiting = new Promise(resolve => server.once('exit', resolve)); server.kill(); await exiting; server = null; };
+  await startServer();
+  const reopenChoice = old.questions.find(q => q.id !== 'results' && q.bind !== 'none' && q.closed && q.value);
+  const choiceResponse = await fetch(base + '/api/founder-op', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base }, body: JSON.stringify({ op: 'questionReopen', target: old.id, value: { qid: reopenChoice.id } }) });
+  await stopServer();
+  const held = read(path.join(w.data, 'asks', old.id + '.json'));
+  const pendingState = w.state();
+  Object.assign(pendingState.interviews, { count: 3, lastFor: due, lastOn: add(due, 10), countedFor: Array.from({ length: 20 }, (_, i) => add(old.rhythm.on, (i - 20) * 7)) });
+  fs.writeFileSync(initialStateFile, JSON.stringify(pendingState));
+  replyTo(w, held, [held.questions.find(q => q.id === reopenChoice.id)], 'old-choice'); w.shell();
+  const afterChoice = w.state().interviews;
+  const monthlyBefore = fs.readdirSync(path.join(w.data, 'asks')).map(f => read(path.join(w.data, 'asks', f))).filter(p => p.rhythm?.kind === 'monthly').length;
+  ok('被取代的成果題未答不計完成或每月覆核', choiceResponse.ok && afterChoice.count === 3 && afterChoice.lastFor === due && afterChoice.lastOn === add(due, 10) && monthlyBefore === 0);
+  await startServer();
+  const reopenResult = await fetch(base + '/api/founder-op', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base }, body: JSON.stringify({ op: 'questionReopen', target: old.id, value: { qid: 'results' } }) });
+  await stopServer();
+  const restored = read(path.join(w.data, 'asks', old.id + '.json'));
+  ok('伺服器可取回收起的舊題', reopenResult.ok && !restored.questions.find(q => q.id === 'results').closed && !!restored.questions.find(q => q.id === 'results').reopened);
+  replyTo(w, restored, [restored.questions.find(q => q.id === 'results')], 'old-results'); w.shell();
+  const afterResult = w.state(), monthlyAfter = fs.readdirSync(path.join(w.data, 'asks')).map(f => read(path.join(w.data, 'asks', f))).filter(p => p.rhythm?.kind === 'monthly').length;
+  ok('取回成果題作答後計次並保留較新日期', reopenResult.ok && afterResult.interviews.count === 4 && afterResult.interviews.countedFor.includes(old.rhythm.on) && afterResult.interviews.countedFor.length === 20 && afterResult.interviews.nextOn === due && afterResult.interviews.packFor === due && afterResult.interviews.lastFor === due && afterResult.interviews.lastOn === add(due, 10) && afterResult.events.some(e => e.title?.includes('每週訪問已作答')) && monthlyAfter === 1);
+  const another = restored.questions.find(q => q.id !== 'results' && q.bind !== 'none' && q.closed && q.value);
+  await startServer();
+  const reopenAnother = await fetch(base + '/api/founder-op', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base }, body: JSON.stringify({ op: 'questionReopen', target: old.id, value: { qid: another.id } }) });
+  await stopServer();
+  const restoredAgain = read(path.join(w.data, 'asks', old.id + '.json'));
+  replyTo(w, restoredAgain, [restoredAgain.questions.find(q => q.id === another.id)], 'old-repeat'); w.shell();
+  ok('舊一期再答另一題不再計次', reopenAnother.ok && w.state().interviews.applied[old.id].includes(another.id) && w.state().interviews.count === 4);
+  const legacy = world('legacy-count'), legacyOld = legacy.packs()[0], legacyDue = add(legacyOld.rhythm.on, 7);
+  const legacyStateFile = path.join(legacy.data, 'ledger', 'state.json'), legacyState = legacy.state();
+  Object.assign(legacyState.interviews, { count: 2, lastFor: legacyOld.rhythm.on, lastOn: legacyOld.rhythm.on });
+  delete legacyState.interviews.countedFor;
+  fs.writeFileSync(legacyStateFile, JSON.stringify(legacyState));
+  legacy.clock(add(legacyDue, -2)); legacy.shell('--type', 'rhythm', '--trigger', 'manual');
+  const legacyNew = legacy.packs().find(p => p.rhythm.on === legacyDue);
+  replyTo(legacy, legacyNew, [legacyNew.questions.find(q => q.id === 'results')], 'legacy-new'); legacy.shell();
+  const countedNew = legacy.state().interviews;
+  const legacyBase = 'http://127.0.0.1:' + port;
+  server = spawn(process.execPath, [path.join(proto, 'server.mjs'), '--port', port], { cwd: proto, env: legacy.options, stdio: 'ignore', windowsHide: true });
+  let legacyReady = false;
+  for (let i = 0; i < 80; i++) { if (server.exitCode !== null) break; try { if ((await fetch(legacyBase + '/api/health')).ok) { legacyReady = true; break; } } catch {} await sleep(250); }
+  if (!legacyReady || server.exitCode !== null) throw new Error('升級資料測試伺服器未能啟動');
+  forgetPass(legacyBase);
+  await usePass(legacyBase);
+  const legacyReopen = await fetch(legacyBase + '/api/founder-op', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: legacyBase }, body: JSON.stringify({ op: 'questionReopen', target: legacyOld.id, value: { qid: 'results' } }) });
+  const legacyExit = new Promise(resolve => server.once('exit', resolve)); server.kill(); await legacyExit; server = null; forgetPass(legacyBase);
+  const legacyRestored = read(path.join(legacy.data, 'asks', legacyOld.id + '.json'));
+  replyTo(legacy, legacyRestored, [legacyRestored.questions.find(q => q.id === 'results')], 'legacy-old'); legacy.shell();
+  ok('升級資料取回已計次舊期作答不重複計次', legacyReopen.ok && countedNew.count === 3 && countedNew.countedFor.includes(legacyOld.rhythm.on) && countedNew.countedFor.includes(legacyDue) && legacy.state().interviews.count === 3);
+  const pending = world('pending-reply'), pendingOld = pending.packs()[0], pendingDue = add(pendingOld.rhythm.on, 7);
+  pending.clock(add(pendingDue, -2));
+  replyTo(pending, pendingOld, [pendingOld.questions.find(q => q.id !== 'results' && q.value)], 'pending-answer'); pending.shell();
+  ok('有舊期作答待處理時不出新一期或收起成果題', pending.packs().length === 1 && !pending.packs()[0].questions.find(q => q.id === 'results').closed && (pending.state().interviews.count || 0) === 0);
+  pending.shell('--type', 'rhythm', '--trigger', 'manual');
+  ok('舊期作答處理後下次出新一期並收起成果題', pending.packs().length === 2 && pending.packs().find(p => p.id === pendingOld.id).questions.find(q => q.id === 'results').closed?.reasonKey === 'interview');
+  const late = world('late-unfinished'), lateOld = late.packs()[0], lateToday = add(lateOld.rhythm.on, 30), lateExpected = latestDue(lateOld.rhythm.on, lateToday);
+  late.clock(lateToday); late.shell('--type', 'rhythm', '--trigger', 'manual');
+  ok('未完成逾期多週只出最近一期', late.packs().length === 2 && late.packs().some(p => p.rhythm.on === lateExpected) && late.state().interviews.nextOn === lateExpected);
+  late.shell('--type', 'rhythm', '--trigger', 'manual');
+  ok('同日再跑不重出最近一期', late.packs().length === 2);
+  const lateDone = world('late-completed'), lateDoneOld = lateDone.packs()[0], lateDoneToday = add(lateDoneOld.rhythm.on, 30), lateDoneExpected = latestDue(lateDoneOld.rhythm.on, lateDoneToday);
+  const lateAnswers = path.join(lateDone.data, 'ledger', 'answers', lateDoneOld.id + '.json');
+  fs.mkdirSync(path.dirname(lateAnswers), { recursive: true });
+  fs.writeFileSync(lateAnswers, JSON.stringify({ answers: Object.fromEntries(lateDoneOld.questions.map(q => [q.id, { value: '已答' }])) }));
+  const lateStateFile = path.join(lateDone.data, 'ledger', 'state.json'), lateState = lateDone.state();
+  Object.assign(lateState.interviews, { lastFor: lateDoneOld.rhythm.on, lastOn: lateDoneOld.rhythm.on, nextOn: add(lateDoneOld.rhythm.on, 7) });
+  fs.writeFileSync(lateStateFile, JSON.stringify(lateState));
+  lateDone.clock(lateDoneToday); lateDone.shell('--type', 'rhythm', '--trigger', 'manual');
+  ok('已完成逾期多週只出最近一期', lateDone.packs().length === 2 && lateDone.packs().some(p => p.rhythm.on === lateDoneExpected) && lateDone.state().interviews.nextOn === lateDoneExpected);
+  const partial = world('required-answered'), initial = partial.packs()[0];
+  const selected = initial.questions.filter(q => q.id === 'results' || q.id === 'next');
+  const reply = { format: 'startup-os.ask-reply/0.1', pack: initial.id, confirmedAt: '2026-11-08T12:00:00', batch: selected.map(q => q.id), answers: selected.map(q => ({ id: q.id, value: q.id === 'results' ? '沒有' : q.value, ai: q.value, changed: q.id === 'results' })) };
+  fs.writeFileSync(path.join(partial.data, 'founder', 'replies', 'test-ask-answer.md'), ['kind: ask-answer', 'ref: ' + initial.id, 'option: confirm', 'rev: 1', 'hash: ' + ask.packHash(initial), 'batch: false', 'shownAt: 2026-11-08T12:00:00', '', '# 答案', '', '```json', JSON.stringify(reply), '```'].join('\n'));
+  partial.shell();
+  const scheduled = partial.state().interviews.nextOn;
+  partial.clock(add(scheduled, -2)); partial.shell('--type', 'rhythm', '--trigger', 'manual');
+  const partialOld = partial.packs().find(p => p.id === initial.id), partialNew = partial.packs().find(p => p.id !== initial.id && p.rhythm.on === scheduled);
+  ok('答完必答題後下一期如期出現，餘下未答題收起', !!partialNew && partialOld.questions.filter(q => !selected.some(a => a.id === q.id) && !q.closed?.reasonKey?.startsWith('founder') && q.closed?.status !== 'applied').every(q => q.closed?.reasonKey === 'interview'));
+  const all = world('completed'), previous = all.packs()[0];
+  const answerFile = path.join(all.data, 'ledger', 'answers', previous.id + '.json');
+  fs.mkdirSync(path.dirname(answerFile), { recursive: true });
+  fs.writeFileSync(answerFile, JSON.stringify({ answers: Object.fromEntries(previous.questions.map(q => [q.id, { value: '已答' }])) }));
+  const stateFile = path.join(all.data, 'ledger', 'state.json'), state = read(stateFile), nextDay = add(previous.rhythm.on, 7);
+  Object.assign(state.interviews, { lastOn: previous.rhythm.on, lastFor: previous.rhythm.on, nextOn: nextDay });
+  fs.writeFileSync(stateFile, JSON.stringify(state));
+  all.clock(add(nextDay, -2)); all.shell('--type', 'rhythm', '--trigger', 'manual');
+  ok('全部答完後下一期如期出現', all.packs().some(p => p.id !== previous.id && p.rhythm.on === nextDay));
+
+  const miscWorld = world('stale-misc'), miscFirst = miscWorld.packs()[0], miscDue = add(miscFirst.rhythm.on, 7), miscToday = add(miscDue, -2);
+  const miscStateFile = path.join(miscWorld.data, 'ledger', 'state.json'), miscState = miscWorld.state();
+  miscState.misc = [
+    { id: 'mi-old', text: '逾期雜項甲', status: 'open', createdAt: add(miscToday, -15) + 'T12:00:00' },
+    { id: 'mi-new', text: '近期雜項乙', status: 'open', createdAt: add(miscToday, -3) + 'T12:00:00' },
+    { id: 'mi-boundary', text: '十四日邊界丙', status: 'open', createdAt: add(miscToday, -14) + 'T12:00:00' },
+    { id: 'mi-closed', text: '已處理雜項丁', status: 'closed', createdAt: add(miscToday, -20) + 'T12:00:00' }
+  ];
+  fs.writeFileSync(miscStateFile, JSON.stringify(miscState));
+  miscWorld.clock(miscToday); miscWorld.shell('--type', 'rhythm', '--trigger', 'manual');
+  const miscPack = miscWorld.packs().find(p => p.rhythm.on === miscDue), f7 = miscPack?.questions.find(q => q.id === 'f7'), afterMisc = miscWorld.state();
+  ok('逾期及十四日邊界雜項提示並標記', !!f7 && f7.ask.includes('逾期雜項甲') && !f7.ask.includes('十四日邊界丙') && !f7.ask.includes('近期雜項乙') && !f7.ask.includes('已處理雜項丁') && afterMisc.misc.find(x => x.id === 'mi-old').interviewPromptedAt === miscToday && !afterMisc.misc.find(x => x.id === 'mi-boundary').interviewPromptedAt && !afterMisc.misc.find(x => x.id === 'mi-new').interviewPromptedAt);
+  const packFile = path.join(miscWorld.data, 'asks', miscPack.id + '.json'), withoutF7 = { ...miscPack, questions: miscPack.questions.filter(q => q.id !== 'f7') };
+  const dirs = Object.fromEntries(['replies', 'inbox'].map(k => [k, path.join(miscWorld.data, 'founder', k)]));
+  for (const k of ['company', 'archive', 'ledger', 'asks', 'sandbox', 'work']) dirs[k] = path.join(miscWorld.data, k);
+  dirs.data = miscWorld.data; dirs.answers = path.join(dirs.ledger, 'answers');
+  const { pendingSummary } = await import(pathToFileURL(path.join(proto, 'dash-lib.mjs')).href);
+  const withSummary = pendingSummary(dirs), withRequired = miscPack.questions.filter(q => ask.requiresFounder(miscPack, q)).length;
+  fs.writeFileSync(packFile, JSON.stringify(withoutF7));
+  const withoutSummary = pendingSummary(dirs), withoutRequired = withoutF7.questions.filter(q => ask.requiresFounder(withoutF7, q)).length;
+  fs.writeFileSync(packFile, JSON.stringify(miscPack));
+  ok('雜項提醒非必答亦不增加待決數字', !ask.requiresFounder(miscPack, f7) && withRequired === withoutRequired && withSummary.pendingCount === withoutSummary.pendingCount && withSummary.byPack[miscPack.id].optionalIds.includes('f7'));
+  const placedEvent = afterMisc.events.find(e => e.title === '已放出每週訪問（' + miscDue.replace(/^(\d{4})-(\d{2})-(\d{2})$/, (_, y, m, d) => Number(m) + ' 月 ' + Number(d) + ' 日') + '）' && e.relatedIds?.includes(miscPack.id));
+  const run = afterMisc.runs.find(r => r.id === placedEvent?.source?.id);
+  ok('放題時間線記錄來源與假定工作日', !!placedEvent && placedEvent.actor === 'zero' && placedEvent.type === 'brain' && placedEvent.basisDate === miscToday && placedEvent.basisAssumed === true && placedEvent.source?.kind === 'run' && !!run);
+  miscWorld.clock(add(miscDue, 5)); miscWorld.shell('--type', 'rhythm', '--trigger', 'manual');
+  const laterPack = miscWorld.packs().find(p => p.rhythm.on === add(miscDue, 7));
+  ok('下一期不再提示已列出的雜項', !!laterPack && !!laterPack.questions.find(q => q.id === 'f7')?.ask.includes('十四日邊界丙') && !laterPack.questions.find(q => q.id === 'f7')?.ask.includes('逾期雜項甲'));
+
+  const many = world('many-stale-misc'), manyFirst = many.packs()[0], manyDue = add(manyFirst.rhythm.on, 7), manyToday = add(manyDue, -2);
+  const manyStateFile = path.join(many.data, 'ledger', 'state.json'), manyState = many.state();
+  manyState.misc = [1, 2, 3, 4].map(n => ({ id: 'mi-many-' + n, text: '逾期事項' + n + '甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥', status: 'open', createdAt: add(manyToday, -15) + 'T12:00:00' }));
+  manyState.misc[0].source = { kind: 'input', id: 'in-x' };
+  manyState.misc[1].source = { kind: 'event', id: 'ev-x' };
+  manyState.misc[3].source = { kind: 'input', id: 'in-fourth' };
+  fs.writeFileSync(manyStateFile, JSON.stringify(manyState));
+  many.clock(manyToday); many.shell('--type', 'rhythm', '--trigger', 'manual');
+  const manyPack = many.packs().find(p => p.rhythm.on === manyDue), manyF7 = manyPack.questions.find(q => q.id === 'f7'), manyAfter = many.state();
+  ok('雜項資料與題目列出項目次序一致並保留全文', JSON.stringify(manyF7.misc?.map(({ id, text }) => ({ id, text }))) === JSON.stringify(manyState.misc.slice(0, 3).map(({ id, text }) => ({ id, text }))) && manyF7.misc.every(item => manyF7.ask.includes(Array.from(item.text).slice(0, 20).join(''))));
+  ok('雜項輸入出處只在適用時附上', manyF7.misc?.[0]?.inputId === 'in-x' && !Object.hasOwn(manyF7.misc[1], 'inputId') && !Object.hasOwn(manyF7.misc[2], 'inputId'));
+  ok('雜項提示提供逐項重新交給 Zero 的字句', manyF7.ask.includes('可逐項重新交給 Zero') && !manyF7.ask.includes('可在「其他雜項」處理'));
+  ok('四項逾期只列三項前二十字並只標記所列項', manyF7.ask.includes('有 4 項') && [1, 2, 3].every(n => manyF7.ask.includes('逾期事項' + n) && manyAfter.misc[n - 1].interviewPromptedAt === manyToday) && !manyF7.ask.includes('逾期事項4') && !manyF7.ask.includes('戌亥') && !manyAfter.misc[3].interviewPromptedAt && manyPack.questions.length <= 12);
+  many.clock(add(manyDue, 5)); many.shell('--type', 'rhythm', '--trigger', 'manual');
+  const manyLater = many.packs().find(p => p.rhythm.on === add(manyDue, 7)), laterF7 = manyLater?.questions.find(q => q.id === 'f7');
+  ok('未列出的第四項留待下一期提示', !!laterF7 && laterF7.ask.includes('有 1 項') && laterF7.ask.includes('逾期事項4') && !laterF7.ask.includes('逾期事項1') && !!many.state().misc[3].interviewPromptedAt);
+} catch (error) { console.log('錯誤：' + String(error.stack || error)); ok('測試程序', false); }
+finally { if (server) { server.kill(); await sleep(300); } }
+console.log(`${results.filter(Boolean).length}/${results.length} 通過`);
+if (results.some(x => !x)) process.exitCode = 1;

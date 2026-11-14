@@ -3,9 +3,15 @@
 //   (a) ledger/state.json（帳本；有就用，欄位逐項合併，冇嘅欄位當空）
 //   (b) 原型現有檔：company/page.json（公司概覽）、ledger/confirmed.json（成頁確認）、asks/（問題包）、ledger/status.json（AI 工作）、adapter-cert.json（AI 設定）
 // 示範帳本（state.demo = true）嘅時間寫成相對值（例如 "@-3d"、"@+5d 21:00"、"@wed"），讀嘅時候按今日推算，示範資料唔會過期。
+import { replaceNextAction } from './next-action-lib.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { itemList, activeDealActors, applyChange } from './item-ops.mjs';
+import { listOpen } from './minutes-lib.mjs';
+import { factKey } from './fact-ops.mjs';
+const SCHEMA = createRequire(import.meta.url)('./schema.js');
 import { hosts, modelCandidates, modelName } from './host-lib.mjs';
 import { isInboxAttachment, NAMES, BIZ_TYPES, readJSON, listPacks, loadPack, loadAnswers, localIso, pad, clockNow } from './ask-lib.mjs';
 import { loadBrain } from './brain-lib.mjs';
@@ -15,7 +21,7 @@ import { rhythmOf, nextRunAt, nextWeekday, isRunDay, scheduleEligibility } from 
 import { titleOf, liveCards, cardById, resolveCardId, avatarKindOf, AVATAR_KINDS, AVATAR_LEAD, isPausedToday, supportsLines, pauseCard, resumeCard, rolesKey, pausedCardsToday, overCap, permissionsOf, LIFECYCLES } from './roles-ops.mjs';
 import { PACES, PACE_KEYS, PACE_ESTIMATE, PACE_OPS, paceKey, fuseOf, itemsCapOf, countStarts, runIdsOfDay, proofreadStarts, applyPaceOps, addDays, SPRINT_MAX_DAYS, sprintDefaultUntil, unreadCount } from './pace-lib.mjs';
 import { readMoney, listImportBatches } from './money-store.mjs';
-import { samePeriodMetrics, compareMonths, cashRunway, goalProgress, trend as moneyTrend, topUnlistedPayers, payerStats, monthMetrics, liveRecords, hasEvidence } from './money-lib.mjs';
+import { samePeriodMetrics, compareMonths, cashRunway, goalProgress, trend as moneyTrend, topUnlistedPayers, payerStats, monthMetrics, liveRecords, hasEvidence, recordFlags, openImportBatches } from './money-lib.mjs';
 import { readCanvas } from './canvas-store.mjs';
 import { factMergeOn } from './features.mjs';
 
@@ -104,6 +110,7 @@ export const readFounderOpsSnapshot = DIR => {
 };
 // 所有新欄可缺，舊資料沒有覆蓋檔時保持原有行為。
 export function applyFounderOps(state, ops = []) {
+  if (Array.isArray(ops)) ops = ops.filter(item => item?.op !== 'questionClose' && item?.op !== 'questionReopen');
   if (!Array.isArray(ops) || !ops.length) return state || {};
   let out = { ...(state || {}), founderSnoozes: { ...((state && state.founderSnoozes) || {}) }, founderSnoozeDays: { ...((state && state.founderSnoozeDays) || {}) }, targetOverride: { ...((state && state.targetOverride) || {}) }, targetOverrideBase: { ...((state && state.targetOverrideBase) || {}) }, targetOverrideAt: { ...((state && state.targetOverrideAt) || {}) }, goals: { ...((state && state.goals) || {}) } };
   if (out.goals.quarter && typeof out.goals.quarter === 'object') out.goals.quarter = { ...out.goals.quarter, ...(out.goals.quarter.target ? { target: { ...out.goals.quarter.target } } : {}) };
@@ -114,11 +121,99 @@ export function applyFounderOps(state, ops = []) {
   for (const item of ops) {
     if (!item || typeof item !== 'object') continue;
     const value = item.value && typeof item.value === 'object' ? item.value : {};
+    const basisDate = isDay(String(item.at || '').slice(0, 10)) ? String(item.at).slice(0, 10) : '', basisAssumed = !basisDate;
+    const spec = {
+      taskDone: ['todo', 'status', 'status', 'done'], taskCancel: ['todo', 'status', 'status', 'cancelled'],
+      taskRetitle: ['todo', 'correct', 'title', value.title], milestoneUndone: ['milestone', 'correct', 'state', 'active'],
+      milestoneArchive: ['milestone', 'status', 'archivedAt', String(item.at || localIso()).slice(0, 10)],
+      milestoneRestore: ['milestone', 'restore', 'archivedAt', undefined], assumptionGrade: ['assumption', 'correct', 'grade', value.grade],
+      assumptionDrop: ['assumption', 'status', 'status', 'dropped']
+    };
+    const original = item.op === 'restore' ? spec[value.of] : spec[item.op];
+    if (original && typeof item.id === 'string' && item.id && typeof item.target === 'string') {
+      const [kind, operation, field, intended] = original;
+      const rows = kind === 'todo' ? out.tasks : kind === 'milestone' ? out.milestones : out.company?.assumptions;
+      const record = (rows || []).find(r => r && r.id === item.target);
+      if (!record) continue;
+      const prior = item.op === 'restore' ? (record.history || []).find(h => h.source?.kind === 'op' && h.source.id === value.opId && h.field === field && h.op === value.of) : null;
+      if (item.op === 'restore' && (!prior || JSON.stringify(record[field]) !== JSON.stringify(prior.to))) continue;
+      if ((record.history || []).some(h => h.source?.kind === 'op' && h.source.id === item.id)) continue;
+      const at = item.at || localIso(), nextValue = prior ? prior.from : intended;
+      const extras = kind === 'todo' ? ['doneAt', 'cancelledAt', 'confirmedBy', 'acceptedBy'] : kind === 'milestone' ? ['doneAt', 'doneEvidence', 'doneInputId', 'doneCounterpartIds', 'archivedBy'] : [];
+      const before = Object.fromEntries(extras.filter(k => Object.hasOwn(record, k)).map(k => [k, record[k]]));
+      const result = applyChange(out, { kind, id: item.target, how: prior ? 'restore' : operation, set: { [field]: nextValue }, source: { kind: 'op', id: item.id }, by: 'founder', confirmed: true }, { now: at });
+      if (result.result === 'duplicate') continue;
+      out = result.state;
+      const target = (kind === 'todo' ? out.tasks : kind === 'milestone' ? out.milestones : out.company.assumptions).find(r => r.id === item.target);
+      let entry = (target.history || []).findLast(h => h.source?.kind === 'op' && h.source.id === item.id && h.field === field);
+      // 統一函數把近似文字或空值視為相同；頁面要求的精確更正仍須記錄。
+      if (!entry) {
+        target.history = (target.history || []).filter(h => !(h.source?.id === item.id && h.how === 'reinforce'));
+        entry = { at, by: 'founder', how: prior ? 'restore' : operation, basisDate, basisAssumed, source: { kind: 'op', id: item.id }, field, from: record[field], to: nextValue };
+        target.history.push(entry); target[field] = nextValue;
+      }
+      entry.basisDate = basisDate; entry.basisAssumed = basisAssumed;
+      entry.op = item.op; entry.extraBefore = before;
+      if (prior) {
+        for (const k of extras) { if (Object.hasOwn(prior.extraBefore || {}, k)) target[k] = prior.extraBefore[k]; else delete target[k]; }
+      } else if (item.op === 'taskDone') { target.doneAt = at; target.confirmedBy = 'founder'; if (target.needsAcceptance) target.acceptedBy = 'founder'; }
+      else if (item.op === 'taskCancel') target.cancelledAt = at;
+      else if (item.op === 'milestoneUndone') {
+        for (const k of ['doneAt', 'doneEvidence', 'doneInputId', 'doneCounterpartIds']) delete target[k];
+        const next = (out.milestones || []).filter(m => (m.lineId || 'main') === (target.lineId || 'main') && (m.order || 0) > (target.order || 0) && m.pathStatus === 'confirmed' && m.state !== 'done' && !m.archivedAt && !m.pendingReview).sort((a, b) => (a.order || 0) - (b.order || 0))[0];
+        if (['active', 'waiting', 'blocked'].includes(next?.state) && !next.parallelConfirmedAt) {
+          const previousState = next.state;
+          next.state = 'not_started';
+          next.history = [...(next.history || []), { at, by: 'system', how: 'state', field: 'state', from: previousState, to: 'not_started', source: { kind: 'op', id: item.id } }];
+        }
+      }
+      else if (item.op === 'milestoneArchive') target.archivedBy = 'founder';
+      else if (item.op === 'milestoneRestore') { delete target.archivedAt; delete target.archivedBy; }
+      if (nextValue == null) delete target[field];
+      continue;
+    }
     const current = out.company && out.company.nextExternalAction && typeof out.company.nextExternalAction === 'object' ? out.company.nextExternalAction : null;
-    if (item.op === 'reschedule' && current && isDay(value.date)) out.company.nextExternalAction = { ...current, date: value.date, pendingUpdate: false, founderUpdatedAt: item.at || localIso() };
-    else if (item.op === 'cancelNext' && current) out.company.nextExternalAction = { ...current, cancelledAt: item.at || localIso(), founderUpdatedAt: item.at || localIso() };
+    const writeFields = (record, fields, outcomeField) => {
+      if (item.id && (record.history || []).some(h => h.source?.kind === 'op' && h.source.id === item.id)) return;
+      const at = item.at || localIso(), history = [...(record.history || [])];
+      for (const [field, to] of Object.entries(fields)) {
+        const from = record[field];
+        if (JSON.stringify(from) === JSON.stringify(to)) continue;
+        history.push({ at, by: 'founder', how: 'update', field, from: from === undefined ? null : from, to: to === undefined ? null : to, basisDate, basisAssumed, source: { kind: 'op', id: item.id || '' }, ...(field === outcomeField && from ? { outcome: 'superseded' } : {}) });
+        if (to === undefined) delete record[field]; else record[field] = to;
+      }
+      if (history.length === (record.history || []).length) {
+        const field = Object.keys(fields).at(-1), value = record[field];
+        history.push({ at, by: 'founder', how: 'update', field, from: value === undefined ? null : value, to: value === undefined ? null : value, basisDate, basisAssumed, source: { kind: 'op', id: item.id || '' } });
+      }
+      record.history = history;
+    };
+    const changeNext = (fields, outcomeField) => {
+      out.company = { ...(out.company || {}) };
+      const next = { ...(out.company.nextExternalAction || {}) };
+      writeFields(next, fields, outcomeField);
+      next.founderUpdatedAt = item.at || localIso();
+      out.company.nextExternalAction = next;
+    };
+    if (item.op === 'restore' && value.of === 'cancelNext') {
+      const original = ops.find(op => op?.id === value.opId && op.op === 'cancelNext' && op.target === 'nextAction') || (out.events || []).find(e => e.opId === value.opId && e.founderOp === 'cancelNext');
+      const cancelledAt = original?.at || value.cancelledAt;
+      if (current && cancelledAt && current.cancelledAt === cancelledAt) {
+        changeNext({ cancelledAt: undefined });
+        delete out.company.nextExternalAction.cancelledAt;
+      }
+      continue;
+    }
+    if (item.op === 'reschedule' && current && isDay(value.date)) changeNext({ pendingUpdate: false, date: value.date });
+    else if (item.op === 'cancelNext' && current) changeNext({ cancelledAt: item.at || localIso() });
     else if (item.op === 'setNext' && typeof value.text === 'string' && value.text.trim()) {
-      out.company = out.company || {}, out.company.nextExternalAction = { text: value.text.trim().slice(0, 200), milestoneId: typeof value.milestoneId === 'string' ? value.milestoneId : '', ...(isDay(value.date) ? { date: value.date } : {}), founderUpdatedAt: item.at || localIso() };
+      if (item.id && (current?.history || []).some(h => h.source?.kind === 'op' && h.source.id === item.id)) continue;
+      out.company = { ...(out.company || {}) };
+      const next = { ...(current || {}) }, at = item.at || localIso();
+      const fields = { cancelledAt: undefined, milestoneId: typeof value.milestoneId === 'string' ? value.milestoneId : '', date: isDay(value.date) ? value.date : undefined, text: value.text.trim().slice(0, 200) };
+      replaceNextAction(next, fields, { at, basisDate: basisDate || localIso().slice(0, 10), basisAssumed: false, source: { kind: 'op', id: item.id || '' }, recordUnchanged: true });
+      next.founderUpdatedAt = at;
+      out.company.nextExternalAction = next;
     } else if (item.op === 'snooze' && typeof item.target === 'string' && isDay(value.until)) {
       out.founderSnoozes[item.target] = { until: value.until, startedAt: item.at || localIso() };
     } else if (item.op === 'unsnooze' && typeof item.target === 'string') {
@@ -134,7 +229,7 @@ export function applyFounderOps(state, ops = []) {
         const day = /^\d{4}-\d{2}-\d{2}/.test(String(item.at || '')) ? String(item.at).slice(0, 10) : ymd(new Date());
         out.interviews = { ...(out.interviews || {}), nextOn: nextWeekday(day, value.interviewWeekday) };
       }
-    } else if (item.op === 'setTarget' && typeof item.target === 'string' && isDay(value.date)) {
+    } else if (item.op === 'setTarget' && typeof item.target === 'string' && (value.date === '' || isDay(value.date))) {
       const milestone = (out.milestones || []).find(m => m && m.id === item.target);
       // 同一個操作重播時，基準只可以記第一次見到嘅公司概覽日期。
       if (!Object.prototype.hasOwnProperty.call(out.targetOverride, item.target)) {
@@ -143,12 +238,13 @@ export function applyFounderOps(state, ops = []) {
       }
       out.targetOverride[item.target] = value.date;
       out.targetOverrideAt[item.target] = item.at || localIso();
-      if (milestone) { milestone.targetDate = value.date; delete milestone.targetDateTentative; }
-    } else if (item.op === 'setTaskDue' && typeof item.target === 'string' && isDay(value.date)) {
+      if (milestone) { writeFields(milestone, { targetDate: value.date }); delete milestone.targetDateTentative; }
+    } else if (item.op === 'setTaskDue' && typeof item.target === 'string' && (value.date === '' || isDay(value.date))) {
       const task = (out.tasks || []).find(t => t && t.id === item.target);
       if (task) {
         const time = /T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(String(task.dueAt || ''));
-        task.dueAt = value.date + (time ? time[0] : '');
+        const dueAt = value.date ? value.date + (time ? time[0] : '') : '';
+        writeFields(task, { dueAt });
       }
     } else if (item.op === 'setGoalNumber' && ['income', 'net', 'payers'].includes(value.metric)) {
       const at = /^\d{4}-\d{2}-\d{2}/.test(String(item.at || '')) ? String(item.at).slice(0, 10) : '';
@@ -185,7 +281,7 @@ export function applyFounderOps(state, ops = []) {
       out.peopleSync = { ...(out.peopleSync || {}), requested: true, requestedAt: item.at || localIso() };
     } else if (ACTOR_OPS.includes(item.op) && typeof item.target === 'string') {
       // 名單改正（改名、類別、合併、不再接觸、成員狀態、工作負責人）：純函數在 people-ops.mjs；失敗（找不到、重名、已合併）時原樣不動
-      const r = applyActorOp({ company: out.company || {}, tasks: out.tasks || [] }, item.op, { ...value, id: item.target, from: item.target, at: item.at || '' });
+      const r = applyActorOp({ company: out.company || {}, tasks: out.tasks || [], milestones: out.milestones || [] }, item.op, { ...value, id: item.target, from: item.target, at: item.at || '', opId: item.id || '' });
       if (r.ok) { out.company = r.state.company; out.tasks = r.state.tasks; }
     } else if (['termAdd', 'termRename', 'termRemove'].includes(item.op) && typeof item.target === 'string') {
       // 常用名稱表同樣只疊加純函數結果；重播相同操作不會新增第二筆名稱。
@@ -228,7 +324,7 @@ export function moneyView(DIR, { today, full = false } = {}) {
   try { packs = listPacks(DIR); } catch { }
   for (const item of packs) {
     const pack = loadPack(DIR, item.id), answers = loadAnswers(DIR, item.id).answers || {};
-    if (pack && Array.isArray(pack.questions)) waiting += pack.questions.filter(question => question && question.kind === 'money' && !answers[question.id]).length;
+    if (pack && Array.isArray(pack.questions)) waiting += pack.questions.filter(question => question && question.kind === 'money' && !(question.closed && !question.reopened) && !answers[question.id]).length;
   }
   const base = {
     has: live.length > 0,
@@ -246,7 +342,7 @@ export function moneyView(DIR, { today, full = false } = {}) {
     runway: cashRunway(money.balance, money.records, at, money.mainCurrency),
     goal,
     waiting,
-    noEvidence: live.filter(record => !hasEvidence(record)).length
+    noEvidence: live.filter(record => !record.refundOf && !hasEvidence(record)).length
   };
   if (!full) return base;
   const categoryTotals = new Map();
@@ -259,6 +355,8 @@ export function moneyView(DIR, { today, full = false } = {}) {
   return {
     ...base,
     records: money.records,
+    flags: recordFlags(money.records, { undoneBatches: listImportBatches(DIR).batches.filter(batch => batch.state === 'undone').map(batch => batch.id) }),
+    openBatches: openImportBatches(listImportBatches(DIR).batches, money.mainCurrency),
     trend: moneyTrend(money.records, period.month, 6, money.mainCurrency, money.links),
     top: topUnlistedPayers(money.records, money.mainCurrency, money.links),
     categories: [...categoryTotals.entries()].map(([category, totalCents]) => ({ category, totalCents })).sort((left, right) => right.totalCents - left.totalCents || left.category.localeCompare(right.category)),
@@ -351,6 +449,7 @@ export function askFirstView(card, state) {
 export function teamView(state, ctx = {}) {
   const s = state || {}, today = ctx.today || '', tasks = ctx.tasks || [], working = ctx.working || new Set(), msTitle = ctx.msTitle || (id => id);
   const actors = ctx.actors || ((s.company || {}).actors) || [];
+  const teamIds = new Set(peopleView({ company: { actors } }).team.filter(a => a.status !== 'inactive' && a.team?.state !== 'left').map(a => a.id));
   const cardTitle = id => { const c = cardById(s, resolveCardId(s, id) || id); return c ? titleOf(c) : ''; };
   const aiTasks = id => tasks.filter(x => x.owner !== 'founder' && (x.teammateId || '') === id);
   const activityOf = (id, lc) => lc === 'planned' ? 'not_started' : lc === 'paused' ? 'waiting' : aiTasks(id).some(x => working.has(x.id)) ? 'working' : aiTasks(id).some(x => x.column === 'doing') ? 'doing' : aiTasks(id).some(x => x.column === 'waiting' || x.column === 'review') ? 'waiting' : 'idle';
@@ -365,6 +464,7 @@ export function teamView(state, ctx = {}) {
       pausedNote: lc === 'paused' ? (t.pausedReason ? N_('tm_pausedWhy', { r: t.pausedReason }) : '') : autoToday ? N_('role_pausedAuto', { w: stripAuto(t.pausedReason) || N_('tm_pausedWaitDefault') }) : '',
       activity: activityOf(t.id, lc), mission: t.mission || '', strategy: t.strategy || '', how: (t.how || []).slice(0, 3),
       stations: (t.milestoneIds || []).map(msTitle).filter(Boolean), supports: supportsLines(t, actors).map(l => l.paused ? N_('role_supportsPaused', { n: l.name }) : l.role ? N_('role_supports', { n: l.name, r: l.role }) : N_('tm_supportsNoRole', { n: l.name })),
+      supportIds: [...new Set((t.supports || []).map(id => resolveActorId(actors, id)).filter(id => teamIds.has(id)))],
       askFirst: askFirstView(t, s), knowledge: (t.knowledge || []).slice(0, 6).filter(k => k && k.text).map(k => ({ text: k.text, ...sourceView(k.source, s) })),
       activation: lc === 'planned' ? (actTask ? { taskId: actTask.id, title: actTask.title, column: actTask.column, packId: actTask.column === 'review' && actTask.packId ? actTask.packId : '' } : { none: true }) : null,
       activatedAt: lc !== 'planned' && activated ? String(activated.acceptedAt || '').slice(0, 10) : '', activatedTask: actDone ? actDone.title : '',
@@ -594,6 +694,16 @@ export function dashboardState(DIR, extra = {}) {
   const page = readJSON(path.join(DIR.company, 'page.json'), null);
   const confirmed = readJSON(path.join(DIR.ledger, 'confirmed.json'), null);
   const status = readJSON(path.join(DIR.ledger, 'status.json'), { runs: [] });
+  const pendingEntries = pendingPacks(DIR), listedPacks = pendingEntries.map(entry => entry.listed);
+  const pendingContext = pendingCtx(state, now, pendingEntries, status.runs || [], listOpen(DIR).filter(item => item.state === 'ready'));
+  const answers = Object.fromEntries(pendingEntries.filter(entry => entry.full).map(entry => [entry.listed.id, entry.answer]));
+  const pendingCount = SCHEMA.countPending(pendingEntries.filter(entry => entry.full && brainLane(entry.full) !== 'brain').map(entry => entry.full), answers, pendingContext);
+  const sourceIndex = new Map();
+  for (const item of pendingContext.items) {
+    if (!sourceIndex.has(item.kind)) sourceIndex.set(item.kind, new Map());
+    sourceIndex.get(item.kind).set(item.id, item.sources);
+  }
+  const sourcesOf = (kind, id) => sourceIndex.get(kind)?.get(id) || [];
   const cert = extra.cert || null;
 
   /* 公司 */
@@ -613,7 +723,10 @@ export function dashboardState(DIR, extra = {}) {
   const storedNextAction = (state.company && state.company.nextExternalAction) || (nextRow ? { text: String(values[nextRow.id] ?? nextRow.value), milestoneId: confirmed && confirmed.nextActionMilestone || nextRow.flagTo || '' } : null);
 
   /* 里程碑 */
-  let milestones = Array.isArray(state.milestones) && state.milestones.length ? state.milestones.map(m => ({ ...m })) : milestonesFromPage(page, confirmed);
+  let milestones = (Array.isArray(state.milestones) && state.milestones.length ? state.milestones : milestonesFromPage(page, confirmed)).map(m => ({ ...m, sources: sourcesOf('milestone', m.id) }));
+  const currentOpId = (item, field) => { const h = (item.history || []).findLast(entry => entry.field === field && !entry.stale); return h?.source?.kind === 'op' && h.source.id ? { opId: h.source.id } : {}; };
+  const archivedMilestones = milestones.filter(m => m.archivedAt).map(m => ({ ...m, ...currentOpId(m, 'archivedAt') }));
+  milestones = milestones.filter(m => !m.archivedAt);
   const lines = Array.isArray(state.lines) && state.lines.length ? state.lines : [{ id: 'main', name: '主線' }];
   // 進度：已確認次序上第一個未完成嘅里程碑係「進行中」（帳本有就照帳本）
   for (const ln of lines) {
@@ -626,7 +739,7 @@ export function dashboardState(DIR, extra = {}) {
   // 假設清單：帳本有就照帳本（級別只由你確認改），冇就由公司概覽列出（全部「假設」級）
   const asList = state.company && Array.isArray(state.company.assumptions) ? state.company.assumptions : assumptionsFromPage(page);
   const ACTED = ['did', 'paid', 'stuck'];
-  const assumptions = { list: asList.map(a => ({ id: a.id, text: a.text, grade: a.grade || 'guess', status: a.status || 'open', changedAt: a.changedAt || '' })), guess: asList.filter(a => (a.grade || 'guess') === 'guess').length, acted: asList.filter(a => ACTED.includes(a.grade)).length };
+  const assumptions = { list: asList.map(a => ({ id: a.id, text: a.text, grade: a.grade || 'guess', status: a.status || 'open', changedAt: a.changedAt || '', sources: sourcesOf('assumption', a.id), ...(a.status === 'dropped' ? currentOpId(a, 'status') : {}) })), guess: asList.filter(a => (a.grade || 'guess') === 'guess').length, acted: asList.filter(a => ACTED.includes(a.grade)).length };
   const orderUnconfirmed = lines.filter(ln => !milestones.some(m => (m.lineId || 'main') === ln.id && m.pathStatus === 'confirmed') && milestones.some(m => (m.lineId || 'main') === ln.id)).map(ln => ln.id);
   for (const m of milestones) {
     m.lineId = m.lineId || 'main';
@@ -664,7 +777,7 @@ export function dashboardState(DIR, extra = {}) {
   };
 
   /* 問題包 → 待你處理（同 Founder Desk 待決事項同一份清單） */
-  const packs = listPacks(DIR).filter(p => p.open > 0);
+  const packs = listedPacks.filter(p => p.open > 0);
   const decisions = Array.isArray(state.decisions) ? state.decisions : [];
   const msTitle = id => (milestones.find(m => m.id === id) || {}).short || '';
   const allTodo = buildTodo(DIR, { state, milestones, company, page, now });
@@ -711,11 +824,14 @@ export function dashboardState(DIR, extra = {}) {
     // 你嘅現實行動：AI 唔可以標完成；未經你確認嘅「完成」一律當待你確認
     if (human(t) && t.status === 'done' && t.confirmedBy !== 'founder') col = 'review';
     const wait = waitOf(t), why = whyOf(t), ov = human(t) ? ownerView(t, actorsList) : null;
-    return { id: t.id, title: t.title, status: t.status, column: col, milestoneId: t.milestoneId || '', milestone: msTitle(t.milestoneId), adhoc: t.adhoc === true || (!t.milestoneId && !t.capabilityId && !human(t)), capability: !!t.capabilityId,
+    const cancelledAt = t.status === 'cancelled' ? (t.cancelledAt || (Array.isArray(t.history) ? t.history.findLast(h => h?.field === 'status' && h.to === 'cancelled')?.at : undefined)) : undefined;
+    const cancelledDay = parseDay(cancelledAt), cancelledAge = cancelledDay ? daysBetween(cancelledDay, today) : -1;
+    const recentlyCancelled = t.status === 'cancelled' && cancelledAge >= 0 && cancelledAge < 7;
+    return { id: t.id, title: t.title, status: t.status, column: col, sources: sourcesOf('todo', t.id), ...(cancelledAt ? { cancelledAt } : {}), ...(recentlyCancelled ? { recentlyCancelled: true, ...currentOpId(t, 'status') } : {}), milestoneId: t.milestoneId || '', milestone: msTitle(t.milestoneId), adhoc: t.adhoc === true || (!t.milestoneId && !t.capabilityId && !human(t)), capability: !!t.capabilityId,
       owner: human(t) ? 'founder' : 'ai', teammateId: human(t) ? '' : t.teammateId || '', ...(ov && ov.kind === 'team' ? { assigneeId: ov.actorId, assignee: ov.name, ...(ov.paused ? { assigneePaused: true } : {}) } : {}), ...(ov && ov.left ? { ownerLeft: true, formerOwner: ov.name } : {}), dueAt: t.dueAt || '', scenarioId: t.scenarioId || '', prepFor: [].concat(t.prepFor || []).map(id => (byTask[id] || {}).title).filter(Boolean),
       wait: wait && !wait.done ? wait : null, ready: !(wait && !wait.done) && !founderDone(t) && col !== 'review', why,
       teammate: human(t) ? (ov && ov.kind === 'team' ? ov.name : '你') : titleOf((state.teammates || []).find(x => x.id === t.teammateId)), next: t.next || '', updatedAt: t.updatedAt || '', packId: t.packId || '', waitingFor: t.waitingFor || '', artifact: t.artifactTitle || '' };
-  }).filter(t => t.column).sort((a, b) => ((a.why ? a.why.rule : 9) - (b.why ? b.why.rule : 9)) || String(a.why ? a.why.key : '').localeCompare(String(b.why ? b.why.key : '')));
+  }).filter(t => t.column || t.recentlyCancelled).sort((a, b) => ((a.why ? a.why.rule : 9) - (b.why ? b.why.rule : 9)) || String(a.why ? a.why.key : '').localeCompare(String(b.why ? b.why.key : '')));
 
   /* 兩站並行：最多兩站同時進行（試行另計），第二站要你確認 */
   const inProgress = milestones.filter(m => m.pathStatus === 'confirmed' && ['active', 'waiting', 'blocked'].includes(m.state)).sort((a, b) => (a.order || 0) - (b.order || 0));
@@ -761,13 +877,13 @@ export function dashboardState(DIR, extra = {}) {
   /* 輸入同訪問 */
   const inputs = Array.isArray(state.inputs) ? state.inputs : [];
   const inboxFiles = fs.existsSync(DIR.inbox) ? fs.readdirSync(DIR.inbox).filter(f => !f.startsWith('.')) : [];
-  const unprocessed = inputs.filter(i => i.status === 'unprocessed').map(i => ({ id: i.id, title: i.title || '', at: i.receivedAt }));
+  const unprocessed = inputs.filter(i => i.status === 'unprocessed').map(i => ({ id: i.id, title: correctedInputTitle(i), at: i.receivedAt }));
   // 預填同放入文件嘅附件跟住說明檔，唔另計
   for (const f of inboxFiles) if (!/-(?:prefill|note-doc-file)-\d+-/.test(f) && !(isInboxAttachment(f) && !/-intake-\d+-/.test(f)) && !unprocessed.some(u => u.title === f)) unprocessed.push({ id: f, title: /-intake(\.md|-)/.test(f) ? '公司資料（' + NAMES.ui.intake + '）' : /-prefill\.md$/.test(f) ? '由文件預填（Zero 正在讀）' : /-note-doc\.md$/.test(f) ? '文件（等 Zero 閱讀）' : /-note-/.test(f) ? '你的要求（等 Zero 處理）' : /-feedback-/.test(f) ? '你對生意大腦的意見' : '文件', at: '' });
-  const awaiting = inputs.filter(i => i.status === 'awaitingFounder').map(i => ({ id: i.id, title: i.title || '', question: i.awaitingFounderText || '', packId: i.packId || '', at: i.receivedAt }));
-  const recentInputs = inputs.filter(i => i.status === 'processed').sort((a, b) => String(b.receivedAt).localeCompare(String(a.receivedAt))).slice(0, 3).map(i => ({ id: i.id, title: i.title || '', at: i.receivedAt, effects: (i.effects || []).map(e => e.change).filter(Boolean) }));
+  const awaiting = inputs.filter(i => i.status === 'awaitingFounder').map(i => ({ id: i.id, title: correctedInputTitle(i), question: i.awaitingFounderText || '', packId: i.packId || '', at: i.receivedAt }));
+  const recentInputs = inputs.filter(i => i.status === 'processed').sort((a, b) => String(b.receivedAt).localeCompare(String(a.receivedAt))).slice(0, 3).map(i => ({ id: i.id, title: correctedInputTitle(i), at: i.receivedAt, effects: (i.effects || []).map(e => e.change).filter(Boolean) }));
   // 輸入頁「真實事件」欄：最近記錄嘅真實事件（任何狀態）同各自收據
-  const eventInputs = inputs.filter(i => i.eventDate).sort((a, b) => String(b.receivedAt).localeCompare(String(a.receivedAt))).slice(0, 4).map(i => ({ id: i.id, title: i.title || '', at: i.receivedAt, date: i.eventDate, status: i.status, packId: i.packId || '', effects: (i.effects || []).map(e => e.change).filter(Boolean), unreadable: Array.isArray(i.unreadable) ? i.unreadable.map(u => ({ file: String(u.file || ''), reason: String(u.reason || '') })) : [] }));
+  const eventInputs = inputs.filter(i => i.eventDate).sort((a, b) => String(b.receivedAt).localeCompare(String(a.receivedAt))).slice(0, 4).map(i => ({ id: i.id, title: correctedInputTitle(i), at: i.receivedAt, date: i.eventDate, status: i.status, packId: i.packId || '', effects: (i.effects || []).map(e => e.change).filter(Boolean), unreadable: Array.isArray(i.unreadable) ? i.unreadable.map(u => ({ file: String(u.file || ''), reason: String(u.reason || '') })) : [] }));
   const interviews = state.interviews || null;
   const rhythm = state.company && state.company.rhythm || null;
   // 排程狀態（系統頁）：邊個負責按時叫 AI 開工、上次實際觸發、下次開工；作業系統排程未安裝就冇「下次」
@@ -814,7 +930,7 @@ export function dashboardState(DIR, extra = {}) {
     }
     if (goals && goals.month && goals.month.endsOn) add(goals.month.endsOn, 'target', NAMES.d('calMonthCheck', { t: goals.month.text }), { href: '/dashboard/overview', action: NAMES.d('toOverview') });
     // 你嘅現實行動（有日子嘅）
-    for (const t of tasks) if (t.owner === 'founder' && t.dueAt && t.column !== 'done' && t.column !== 'review') add(t.dueAt, 'action', t.title + (/T\d{2}:\d{2}/.test(t.dueAt) ? ' ' + t.dueAt.slice(11, 16) : ''), { taskId: t.id, milestoneId: t.milestoneId, href: changeTaskHref(t.id), action: NAMES.d('calChangeDate'), who: t.assignee ? { kind: 'member', name: t.assignee } : t.ownerLeft ? { kind: 'left', name: t.formerOwner } : { kind: 'me', name: '' } });
+    for (const t of tasks) if (t.status !== 'cancelled' && t.owner === 'founder' && t.dueAt && t.column !== 'done' && t.column !== 'review') add(t.dueAt, 'action', t.title + (/T\d{2}:\d{2}/.test(t.dueAt) ? ' ' + t.dueAt.slice(11, 16) : ''), { taskId: t.id, milestoneId: t.milestoneId, href: changeTaskHref(t.id), action: NAMES.d('calChangeDate'), who: t.assignee ? { kind: 'member', name: t.assignee } : t.ownerLeft ? { kind: 'left', name: t.formerOwner } : { kind: 'me', name: '' } });
     for (const t of todo) if (t.due) add(t.due, 'decision', NAMES.d('calDecision', { t: t.text }), { href: t.href || '/', action: NAMES.d('calGoAnswer') });
     if (includeExternal && actionDate && !cancelled) add(actionDate, 'external', NAMES.d('calExternal', { t: actionText }), { href: actionHref, action: NAMES.d('calExternalAction') });
     return list.sort((a, b) => (b.overdue - a.overdue) || a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind));
@@ -839,11 +955,11 @@ export function dashboardState(DIR, extra = {}) {
   }
   const active = milestones.find(m => m.state === 'active' || m.state === 'waiting' || m.state === 'blocked') || null;
   const trials = milestones.filter(m => m.pathStatus === 'trial');
-  const options = (Array.isArray(state.pathOptions) ? state.pathOptions : []).filter(o => o.status === 'open');
+  const options = (Array.isArray(state.pathOptions) ? state.pathOptions : []).filter(o => o.status === 'open' && !archivedMilestones.some(m => m.id === o.branchFromMilestoneId));
   const teammates = Array.isArray(state.teammates) ? state.teammates : [];
   const health = { ...(state.health || {}), warnings: [...((state.health || {}).warnings || [])] };
-  if (parallel.over) health.warnings.push('有 ' + parallel.count + ' 站同時進行，超過兩站上限。請到待決事項決定先暫停哪一站。');
-  else if (!parallel.confirmed) health.warnings.push('第二站「' + second.short + '」未經你確認已經開始');
+  if (parallel.over) health.warnings.push('有 ' + parallel.count + ' 個里程碑同時進行，超過兩個里程碑上限。請到待決事項決定先暫停哪一個里程碑。');
+  else if (!parallel.confirmed) health.warnings.push('第二個里程碑「' + second.short + '」未經你確認已經開始');
   const pausedCalendar = !!(health.pausedByFounder || health.autoStopped);
   const calendarRhythm = scheduler === 'os' ? { ...rhythmOf(state), runCadence: schedMark.cadence || 'daily', runTime: schedMark.runTime || rhythm?.runTime, interviewWeekday: schedMark.interviewWeekday || rhythmOf(state).interviewWeekday } : rhythmOf(state);
   const canPlanCalendar = !!(rhythm && rhythm.runTime && scheduler !== 'none' && (scheduler !== 'os' || legacyLive));
@@ -889,7 +1005,7 @@ export function dashboardState(DIR, extra = {}) {
   const counted = milestones.filter(m => m.pathStatus === 'confirmed' || m.pathStatus === 'trial');
   const metrics = {
     quarter: { done: counted.filter(m => m.state === 'done').length, total: counted.length, text: goals && goals.quarter ? goals.quarter.text : '', endsOn: goals && goals.quarter ? goals.quarter.endsOn : '', target: goals && goals.quarter ? goals.quarter.target || null : null },
-    pending: todo.length,
+    pending: pendingCount,
     inbox: unprocessed.length,
     nextInterview: interviews && interviews.nextOn || '',
     repliesWaiting: fs.existsSync(DIR.replies) ? fs.readdirSync(DIR.replies).filter(f => f.endsWith('.md')).length : 0
@@ -928,6 +1044,8 @@ export function dashboardState(DIR, extra = {}) {
   const teleNow = teleOf(runs, rhythm, rhythmInfo, now, state);
   const unreadN = todo.filter(t => t.type === 'acceptance').length;
   const pace = paceView(state, { today: dayKey, counts: startCounts, tele: teleNow, unread: unreadN });
+  const stopPack = (pace.zero.autoStopped || pace.zero.paused) && pendingEntries.find(entry => entry.listed.open && ['autoStop', 'paused'].includes(entry.full?.rhythm?.kind));
+  pace.zero = { ...pace.zero, autoStopReason: state.health?.autoStopReason || '', ...(stopPack ? { stopPackId: stopPack.listed.id } : {}) };
   const team = teamView(state, { today: dayKey, msTitle, tasks, working: workingTasks, counts: startCounts, actors: actorsList });
   const readReceipt = id => /^R[\w-]{1,40}$/.test(String(id || '')) && DIR.work ? readJSON(path.join(DIR.work, id, 'receipt.json'), null) : null;
   const deliveries = deliveriesView(state, { today: dayKey, msTitle, readReceipt, todo, pace, openTodo: todo.filter(t => ['decision', 'blocking', 'path', 'autoStop', 'acceptance'].includes(t.type)).length });
@@ -936,13 +1054,13 @@ export function dashboardState(DIR, extra = {}) {
     ok: true, sample, now: localIso(now), today: ymd(today), guide, firstWeekDone: ivDone,
     company, goals, nextAction, metrics, money, ext: extra.ext || null, since, pathTouched,
     ai: { ready: !!cert, label: cert ? cert.label : '', certifiedAt: cert ? cert.certifiedAt : '', ...modelDisplay(DIR, cert), busy: !!extra.busy || !!running, running: running ? { label: running.label, startedAt: running.startedAt } : null },
-    lines, orderUnconfirmed, milestones, assumptions, options, todo, brainTodo, snoozed, schedule: sched, calendar, tasks, parallel,
+    lines, orderUnconfirmed, milestones: [...milestones, ...archivedMilestones], assumptions, options, todo, brainTodo, snoozed, schedule: sched, calendar, tasks, parallel,
     brain, people: { ...(() => { const v = peopleView(state, { today: ymd(today) }); return { external: v.external, closed: v.closed, team: v.team }; })(), terms: termsView(state), ownership: ownershipOf(state), gapDays: GAP_DAYS, sync: peopleSyncView(DIR, state) },
     teammates: teammates.map(t => { const v = team.roles.find(r => r.id === t.id); return { ...t, name: titleOf(t), title: titleOf(t), avatarKind: avatarKindFor(t), lifecycle: lifecycleOf(t), milestones: (t.milestoneIds || []).map(msTitle).filter(Boolean), activity: v ? v.activity : 'idle' }; }),
     team, pace, deliveries, rolesSync: rolesSyncView(DIR, state),
     capabilities: Array.isArray(state.capabilities) ? state.capabilities : [],
     events: events.slice(0, 400), recent: businessEvents.slice(0, 8),
-    inputs: { unprocessed, awaiting, recent: recentInputs, events: eventInputs, all: inputList(DIR, state, { packs: listPacks(DIR), runs: status.runs || [] }) },
+    inputs: { unprocessed, awaiting, recent: recentInputs, events: eventInputs, all: inputList(DIR, state, { packs: listedPacks, runs: status.runs || [] }) },
     interviews, rhythm, rhythmInfo, tele: teleOf(runs, rhythm, rhythmInfo, now, state), sim: extra.sim || null, runs: runs.slice(0, 20), health, activity, deck, work,
     artifacts: (Array.isArray(state.artifacts) ? state.artifacts : []).concat(shellRuns.filter(r => r.artifacts).map(r => ({ title: r.label, runId: r.id, at: r.endedAt || r.startedAt, milestoneId: '' }))).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 6)
   };
@@ -1031,6 +1149,71 @@ export function buildTodo(DIR, args) {
 }
 export function snoozedTodo(DIR, args) {
   return buildTodoLists(DIR, args).snoozed;
+}
+// 一次讀取題目包及答案，採用 listPacks 的有效性、排序及顯示統計。
+function pendingPacks(DIR) {
+  const files = fs.readdirSync(DIR.asks).filter(f => f.endsWith('.json'));
+  const fileKey = f => process.platform === 'win32' ? f.toLowerCase() : f;
+  const raw = new Map(files.map(f => [fileKey(f), readJSON(path.join(DIR.asks, f), null)]));
+  const answerCache = new Map(), entries = [];
+  for (const f of files) {
+    const p = raw.get(fileKey(f));
+    if (!p || !Array.isArray(p.questions)) continue;
+    const answerKey = fileKey(String(p.id));
+    if (!answerCache.has(answerKey)) answerCache.set(answerKey, loadAnswers(DIR, p.id));
+    const answer = answerCache.get(answerKey), a = answer.answers;
+    const merge = factMergeOn(), visible = q => !a[q.id] && (!merge || !q.closed);
+    const answered = p.questions.filter(q => a[q.id]).length;
+    const closed = merge ? p.questions.filter(q => q && q.closed && !q.revisedBy) : [];
+    const listed = { id: p.id, title: p.title, askedBy: p.askedBy, askedAt: p.askedAt, total: p.questions.length, answered, open: p.questions.filter(visible).length, urgent: p.questions.some(q => visible(q) && (q.effect === 'now' || q.conflict)), fromRun: p.fromRun || null, helpForPackId: p.help && p.help.packId || '', isHelp: !!p.help, ...(merge && closed.length ? { closed } : {}) };
+    let full = null;
+    if (/^[\w-]{1,80}$/.test(String(p.id || ''))) {
+      const key = fileKey(p.id + '.json');
+      if (!raw.has(key)) raw.set(key, loadPack(DIR, p.id));
+      full = raw.get(key) || null;
+    }
+    entries.push({ listed, full, answer });
+  }
+  return entries.sort((x, y) => String(y.listed.askedAt).localeCompare(String(x.listed.askedAt)));
+}
+function pendingCtx(state, now, entries, runs, minutesDrafts) {
+  const today = ymd(now), listed = entries.map(entry => entry.listed);
+  const inputs = (Array.isArray(state.inputs) ? state.inputs : []).filter(i => i && INPUT_VIA.includes(i.via)).map(input => {
+    const lp = input.packId ? listed.find(p => p.id === input.packId) : null;
+    const pack = lp ? { questions: Array.from({ length: lp.total }, (_, k) => ({ id: 'q' + k })) } : null;
+    const answers = lp ? Object.fromEntries(Array.from({ length: lp.answered }, (_, k) => ['q' + k, true])) : {};
+    return { code: inputStatus(input, { pack, answers, runs, said: input.via === 'doc' ? '' : 'x' }).code };
+  });
+  return { today, items: itemList(state, { today }), activeDealActorIds: activeDealActors(state), snoozes: state.founderSnoozes,
+    factKeyOf: q => factKey(q, state), inputs, minutesDrafts };
+}
+// 待決數字與每包狀態共用已載入資料，生意大腦包不計數。
+function pendingFrom(state, now, entries, runs, minutesDrafts) {
+  const ctx = pendingCtx(state, now, entries, runs, minutesDrafts), answers = {}, byPack = {}, included = [];
+  for (const { listed, full, answer } of entries) {
+    if (!full) continue;
+    answers[listed.id] = answer;
+    const summary = SCHEMA.packPending(full, answers, ctx);
+    if (brainLane(full) === 'brain') summary.counted = false;
+    else included.push(full);
+    byPack[listed.id] = summary;
+  }
+  return { pendingCount: SCHEMA.countPending(included, answers, ctx), byPack };
+}
+export function pendingContext(DIR, now = clockNow()) {
+  let state = readJSON(path.join(DIR.ledger, 'state.json'), null) || {};
+  if (state.demo === true) state = resolveTimes(state, now);
+  else state = applyFounderOps(state, pendingFounderOps(DIR, state));
+  const entries = pendingPacks(DIR), runs = (readJSON(path.join(DIR.ledger, 'status.json'), { runs: [] }) || {}).runs || [];
+  const minutesDrafts = listOpen(DIR).filter(item => item.state === 'ready');
+  return { state, ctx: pendingCtx(state, now, entries, runs, minutesDrafts), listed: entries.map(entry => entry.listed) };
+}
+export function pendingSummary(DIR, now = clockNow()) {
+  let state = readJSON(path.join(DIR.ledger, 'state.json'), null) || {};
+  if (state.demo === true) state = resolveTimes(state, now);
+  else state = applyFounderOps(state, pendingFounderOps(DIR, state));
+  const entries = pendingPacks(DIR), runs = (readJSON(path.join(DIR.ledger, 'status.json'), { runs: [] }) || {}).runs || [];
+  return pendingFrom(state, now, entries, runs, listOpen(DIR).filter(item => item.state === 'ready'));
 }
 // Founder Desk 待決事項用（唔使計成個監察台）
 export function pendingTodo(DIR, now = clockNow()) {
@@ -1140,12 +1323,13 @@ export function inputStatus(input, { pack = null, answers = {}, runs = [], said 
   const open = Math.max(0, total - answered);
   const base = { open, total, answered, packGone: false, applying: false, failed: false, aiWaiting: false, source: i.source === 'chat' ? 'chat' : 'web', textless: !String(said || '').trim() };
   const out = (code, extra) => {
-    const tag = { working: 'inStWorking', failed: 'inStFailed', awaiting: 'inStAwaiting', updated: 'inStUpdated', noeffect: 'inStNoEffect' }[code];
-    const steps = { working: ['received', 'read'], failed: ['received', 'read'], awaiting: ['received', 'read', 'confirm'], updated: ['received', 'read', 'confirm', 'changed'], noeffect: ['received', 'read', 'why'] }[code];
-    const button = { working: 'feedback', failed: 'retry', awaiting: 'answer', updated: 'feedback', noeffect: 'feedback' }[code];
+    const tag = { withdrawn: 'inStWithdrawn', working: 'inStWorking', failed: 'inStFailed', awaiting: 'inStAwaiting', updated: 'inStUpdated', noeffect: 'inStNoEffect' }[code];
+    const steps = { withdrawn: ['received', 'read', 'withdrawn'], working: ['received', 'read'], failed: ['received', 'read'], awaiting: ['received', 'read', 'confirm'], updated: ['received', 'read', 'confirm', 'changed'], noeffect: ['received', 'read', 'why'] }[code];
+    const button = { withdrawn: 'feedback', working: 'feedback', failed: 'retry', awaiting: 'answer', updated: 'feedback', noeffect: 'feedback' }[code];
     return { ...base, code, tag, button, steps, legacy: i.status === 'processed' && !hasDetail(i), ...extra };
   };
-  if (i.status === 'processed') return out(effects.length ? 'updated' : 'noeffect', effects.length && effects.every(effect => effect.targetKind === 'dated' || effect.targetKind === 'overview') ? { tag: 'inStKeptNewer' } : !effects.length && Number(i.moneyNotRecorded) > 0 ? { tag: 'inStMoneyNotRecorded', moneyNotRecorded: true } : {});
+  if (i.status === 'withdrawn') return out('withdrawn');
+  if (i.status === 'processed') return out(effects.length ? 'updated' : 'noeffect', Number(i.moneyNotRecorded) > 0 ? { tag: 'inStMoneyNotRecorded', moneyNotRecorded: true } : effects.length && effects.every(effect => effect.targetKind === 'dated' || effect.targetKind === 'overview') ? { tag: 'inStKeptNewer' } : {});
   if (i.status === 'awaitingFounder') {
     if (pack && open > 0) return out('awaiting');
     // 問題包不見了（被取代或移除）或已全部作答但仍在套用：不可叫人作答，狀態回到「Zero 處理中」並寫明原因
@@ -1174,10 +1358,23 @@ export function inputFiles(DIR, input) {
     return { n, name: fileLabel(f), openable: !!inside(DIR.data, f), hasText: !!(fi.text && inside(DIR.data, fi.text)), url: fi.url || '', readOn: fi.readOn || '', gkind: fi.kind || '', convert: fi.convert || '' };
   });
 }
-const effectView = e => ({ text: String(e.change || ''), before: e.before || '', after: e.after || '', targetKind: e.targetKind || '', targetId: e.targetId || '', dueAt: e.dueAt || '',
+const effectView = e => ({ how: String(e.how || ''), text: String(e.change || ''), before: e.before || '', after: e.after || '', targetKind: e.targetKind || '', targetId: e.targetId || '', dueAt: e.dueAt || '',
   href: e.targetKind === 'assumption' && e.targetId ? '/dashboard/path' : (e.targetKind === 'milestone' || e.targetKind === 'station') && e.targetId ? '/dashboard/path#station-' + e.targetId : '' });
+const inputDayText = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? `${+m[2]} 月 ${+m[3]} 日` : String(d || ''); };
+function correctedInputTitle(input) {
+  const original = input.title || '', corrections = Array.isArray(input.corrections) ? input.corrections : [];
+  const firstDate = corrections.find(c => c?.how === 'date'), firstType = corrections.find(c => c?.how === 'type' && c.by !== 'zero');
+  const oldKey = 'sch_form_' + firstType?.from, newKey = 'sch_form_' + input.formType;
+  const oldType = firstType?.from && NAMES.t(oldKey), newType = NAMES.t(newKey);
+  let title = firstType && firstType.from !== input.formType && typeof oldType === 'string' && oldType && oldType !== oldKey
+    && typeof newType === 'string' && newType && newType !== newKey && original.startsWith(oldType)
+    ? newType + original.slice(oldType.length) : original;
+  const oldDate = firstDate?.from && inputDayText(firstDate.from);
+  const newDate = firstDate && input.dateAssumed === true ? NAMES.ui.f03DateUnknown : input.eventDate && inputDayText(input.eventDate);
+  return oldDate && newDate ? title.replace('（' + oldDate + '）', '（' + newDate + '）') : title;
+}
 // 單件視圖：detail＝回饋卡（含原話、問題及答案）；否則列表（首頁、真實進展頁）
-// ctx：{ packs（listPacks 結果）, runs（status.json runs）, loadPack, loadAnswers }
+// ctx：{ packs（listPacks 結果）, runs（status.json runs）, state, loadPack, loadAnswers }
 export function inputView(DIR, input, ctx = {}, { detail = false } = {}) {
   const lp = input.packId ? (ctx.packs || []).find(p => p.id === input.packId) : null;
   const full = detail && input.packId && ctx.loadPack ? ctx.loadPack(DIR, input.packId) : null;
@@ -1186,11 +1383,20 @@ export function inputView(DIR, input, ctx = {}, { detail = false } = {}) {
   const ans = detail ? answers : lp ? Object.fromEntries(Array.from({ length: lp.answered }, (_, k) => ['q' + k, true])) : {};
   const said = detail ? noteText(DIR, input) : (input.via === 'doc' ? '' : 'x');
   const status = inputStatus(input, { pack, answers: ans, runs: ctx.runs, said });
-  const effects = (Array.isArray(input.effects) ? input.effects : []).filter(Boolean).map(effectView);
-  const v = { id: input.id, via: input.via || '', source: status.source, receivedAt: input.receivedAt || '', date: input.eventDate || '', title: input.title || '', summary: input.summary || '', packId: input.packId || '',
+  const state = detail ? (readJSON(path.join(DIR.ledger, 'state.json'), {}) || {}) : (ctx.state || {});
+  const kept = new Set(['f03VoiceKept', 'f03AliasKept', 'f03TermKept', 'f03NewerClosed']);
+  const pending = new Set((Array.isArray(state.events) ? state.events : [])
+    .filter(e => e?.type === 'inputFix' && Array.isArray(e.relatedIds) && e.relatedIds.includes(input.id))
+    .flatMap(e => Array.isArray(e.affected) ? e.affected.filter(a => a && a.id != null && a.id !== '' && !kept.has(a.detailKey)).map(a => a.id) : []));
+  const effects = (Array.isArray(input.effects) ? input.effects : []).filter(Boolean).map(e => ({ ...effectView(e), ...(e.revertedBy ? { reverted: true } : {}), ...(!e.revertedBy && pending.has(e.targetId) ? { fixPending: true } : {}) }));
+  const originalTitle = input.title || '', title = correctedInputTitle(input);
+  const dateCorrected = (Array.isArray(input.corrections) ? input.corrections : []).some(c => c?.how === 'date');
+  const v = { id: input.id, via: input.via || '', source: status.source, receivedAt: input.receivedAt || '', date: input.eventDate || '', title, ...(dateCorrected && input.dateAssumed === true ? { dateAssumed: true } : {}), ...(title !== originalTitle ? { originalTitle } : {}), summary: input.summary || '', packId: input.packId || '',
+    corrections: (Array.isArray(input.corrections) ? input.corrections : []).filter(c => c !== null && typeof c === 'object' && !Array.isArray(c) && c.by !== 'zero').map(c => ({ how: c?.how, at: c?.at })),
     status, files: inputFiles(DIR, input), effects, linkErrors: Array.isArray(input.linkErrors) ? input.linkErrors.map(x => ({ url: String(x.url || ''), kind: String(x.kind || ''), reason: String(x.reason || '') })) : [],
     unreadable: Array.isArray(input.unreadable) ? input.unreadable.map(u => ({ file: String(u.file || ''), reason: String(u.reason || '') })) : [],
     read: input.read && typeof input.read === 'object' ? { summary: String(input.read.summary || ''), highlights: (Array.isArray(input.read.highlights) ? input.read.highlights : []).map(h => ({ text: String(h.text || ''), page: h.page == null ? '' : h.page, file: String(h.file || '') })) } : null,
+    moneyIssues: Array.isArray(input.moneyIssues) ? input.moneyIssues.map(issue => Object.fromEntries(['file', 'files', 'fileOk', 'what', 'amountText', 'reasonKey'].filter(key => Object.hasOwn(issue ?? {}, key)).map(key => [key, issue[key]]))) : [],
     reason: input.reason || '', moneyNotRecorded: Number(input.moneyNotRecorded) > 0 };
   if (detail) {
     const qa = full && Array.isArray(full.questions) ? full.questions.map(q => { const a = answers[q.id]; return { ask: String(q.ask || q.about || ''), answer: a ? String(Array.isArray(a.value) ? a.value.join('、') : a.value) : '', at: a ? a.at || '' : '', suggest: String(q.value || '') }; }) : [];
@@ -1203,12 +1409,21 @@ export function inputView(DIR, input, ctx = {}, { detail = false } = {}) {
       }), note: String(row.note == null ? '' : row.note) };
     });
     // 回饋卡第二步「提到的對象」：原話、標題及 Zero 摘要內出現的名單對象（完整名稱或別名；最長名稱優先；已合併者不單獨列）
-    try { const actors = (((readJSON(path.join(DIR.ledger, 'state.json'), {}) || {}).company || {}).actors) || []; v.mentioned = actorsMentioned(actors, [said, input.title, input.summary].filter(Boolean).join(' ')).map(a => ({ name: a.name, org: a.org || '' })).slice(0, 6); } catch { v.mentioned = []; }
+    try { const actors = ((state.company || {}).actors) || []; v.mentioned = actorsMentioned(actors, [said, input.title, input.summary].filter(Boolean).join(' ')).map(a => ({ name: a.name, org: a.org || '' })).slice(0, 6); } catch { v.mentioned = []; }
   }
   return v;
 }
+export function autoHandledInputs(state, { now = Date.now() } = {}) {
+  if (!Array.isArray(state?.inputs)) return [];
+  return state.inputs.filter(input => {
+    if (!input || typeof input.autoConfirmPackId !== 'string' || !input.autoConfirmPackId || input.status !== 'processed' || !input.processedAt) return false;
+    const at = Date.parse(input.processedAt);
+    return Number.isFinite(at) && at <= now && now - at <= 7 * 24 * 60 * 60 * 1000;
+  }).sort((a, b) => Date.parse(b.processedAt) - Date.parse(a.processedAt))
+    .map(input => ({ inputId: input.id, packId: input.autoConfirmPackId, title: correctedInputTitle(input), at: input.processedAt }));
+}
 export const inputList = (DIR, state, ctx = {}) => (Array.isArray(state.inputs) ? state.inputs : []).filter(i => i && INPUT_VIA.includes(i.via))
-  .sort((a, b) => String(b.receivedAt).localeCompare(String(a.receivedAt))).map(i => inputView(DIR, i, ctx));
+  .sort((a, b) => String(b.receivedAt).localeCompare(String(a.receivedAt))).map(i => inputView(DIR, i, { ...ctx, state }));
 // 「現在開工」會做甚麼（首頁 Zero 近期工作卡）：未讀件數＋下一個對外動作；伺服器只讀算出
 export function runNowPreview(ds, { busy = false, stopped = '' } = {}) {
   // 只計「最近交給 Zero 的事」清單會顯示的輸入（每週訪問的文字答案等不在清單內，不計入）

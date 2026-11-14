@@ -17,7 +17,7 @@ const fence = String.fromCharCode(96).repeat(3);
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value, null, 2)); };
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 function start(data, port) {
-  const srv = spawn(process.execPath, [path.join(PROTO, 'server.mjs'), '--port', String(port)], { cwd: PROTO, env: { ...process.env, SOS_DATA: data, SOS_ADAPTER: ADAPTER, SOS_NO_OPEN: '1' }, stdio: 'ignore' });
+  const srv = spawn(process.execPath, [path.join(PROTO, 'server.mjs'), '--port', String(port)], { cwd: PROTO, env: { ...process.env, SOS_DATA: data, SOS_ADAPTER: ADAPTER, SOS_NO_OPEN: '1', CZ_NO_WELCOME: '1' }, stdio: 'ignore' });
   servers.push(srv);
   return `http://127.0.0.1:${port}`;
 }
@@ -140,13 +140,14 @@ try {
   ok('每週訪問的首題按服務類別設定，沒有 AI 預設', servicePack?.pack.questions[0]?.id === 'results' && servicePack.pack.questions[0].ask === resultAsk.service && !Object.hasOwn(servicePack.pack.questions[0], 'value') && !servicePack.pack.questions[0].noChange, servicePack?.pack.questions[0]);
   await chrome.go(weekBase + '/#/ask/' + servicePack.pack.id);
   await waitFor(async () => await chrome.ev(`!!document.querySelector('#q-results textarea')`));
-  await chrome.click('#go-main'); await sleep(300);
-  const requiredResultBlocked = await chrome.ev(`!document.querySelector('#do-confirm')`);
+  await chrome.click('#go-main');
+  const requiredResultBlocked = await chrome.ev(`!document.querySelector('#do-confirm') && document.querySelector('#toast')?.textContent.includes('請先回答')`);
   const beforeResultAnswer = path.join(WEEK_DATA, 'ledger', 'answers', servicePack.pack.id + '.json');
   ok('每週成果未作答時不能採用 AI 建議，亦不會留下成果答案', requiredResultBlocked && (!fs.existsSync(beforeResultAnswer) || !read(beforeResultAnswer).answers.results), { requiredResultBlocked, beforeResultAnswer: fs.existsSync(beforeResultAnswer) ? read(beforeResultAnswer).answers : null });
   await chrome.click('#all-same'); await chrome.click('#do-confirm');
   const serviceAnswers = await waitFor(() => { const f = path.join(WEEK_DATA, 'ledger', 'answers', servicePack.pack.id + '.json'); return fs.existsSync(f) ? read(f).answers : null; });
   ok('「全部沒有變化」不會帶過每週成果題', !!serviceAnswers && !serviceAnswers.results && Object.keys(serviceAnswers).length > 0, serviceAnswers);
+  ok('「全部沒有變化」處理後在同一頁繼續顯示成果題', await waitFor(() => chrome.ev(`!!document.querySelector('#q-results textarea')`), 30000));
   const oldRunIds = new Set((await status(weekBase)).runs.filter(r => r.ref === servicePack.pack.id).map(r => r.id));
   const blankResult = await submitAsk(weekBase, servicePack.pack, [{ id: 'results', value: '   ', ai: '', changed: true }]);
   const blankRun = await waitFor(async () => (await status(weekBase)).runs.find(r => r.kind === 'ask' && r.ref === servicePack.pack.id && !oldRunIds.has(r.id) && r.state === 'done') || null);
@@ -160,9 +161,14 @@ try {
   ok('成果題未填寫時，首次訪問仍未完成且下次日期不變', !!beforeResults && !beforeResults.interviews.lastOn && !beforeResults.interviews.lastFor && !beforeResults.interviews.count && beforeResults.interviews.nextOn === servicePack.pack.rhythm.on, beforeResults && beforeResults.interviews);
   await chrome.go(weekBase + '/#/');
   await chrome.go(weekBase + '/#/ask/' + servicePack.pack.id);
+  await chrome.ev(`(()=>{window.__u03posts=[];const f=window.fetch;window.fetch=function(u,o){if(String(u).includes('/api/submit')&&o&&o.body)window.__u03posts.push(JSON.parse(o.body));return f.apply(this,arguments)};return true})()`);
   await chrome.type('#q-results textarea', '本週完成 3 次服務，收到 900 元'); await chrome.click('#go-main'); await sleep(300);
   ok('已輸入但未按記錄的每週成果會在送出前記錄', await chrome.ev(`!!document.querySelector('#do-confirm')`));
   await chrome.click('#do-confirm');
+  const finalPosts = await chrome.ev(`window.__u03posts`);
+  const finalMachineMatch = finalPosts.length && /```json\n([\s\S]*?)\n```/.exec(finalPosts[0].text);
+  const finalMachine = finalMachineMatch && JSON.parse(finalMachineMatch[1]);
+  ok('接續後的一般回覆不帶全部沒有變化標記', !!finalMachine && !Object.hasOwn(finalMachine, 'allSame') && finalMachine.answers.some(a => a.id === 'results'), finalMachine);
   const resultEvent = await waitFor(() => { const s = read(path.join(WEEK_DATA, 'ledger', 'state.json')); return (s.events || []).find(e => e.title === '本週成果：本週完成 3 次服務，收到 900 元') || null; });
   const afterResults = read(path.join(WEEK_DATA, 'ledger', 'state.json'));
   const grade = afterResults.company.assumptions[0].grade;

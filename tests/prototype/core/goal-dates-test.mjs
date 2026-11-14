@@ -469,18 +469,22 @@ try {
   clearAsks7(); pack7(); pack7(); pack7(); await sleep(1000);
   const asks7 = await get7('/api/asks'), pid = asks7.packs[0].id;
   await g7(BASE7 + '/#/ask/' + pid, 1440, 2500);
+  await k7('#adopt-remaining');
   await k7('#go-main'); await k7('#do-confirm');
   ok('七-9：問題頁送出完成', !!(await until7(async () => /✓ 完成/.test(await e7(`document.querySelector('#track')?.innerText||''`)))), await e7(`document.querySelector('#track')?.innerText||''`));
+  const askSynced = await until7(async () => { const st = await status7(), n = Math.max(0, Number(st.pendingCount != null ? st.pendingCount : st.openAsks) || 0), shown = await e7(`document.querySelector('#track .next-step a')?.getAttribute('data-pending') ?? null`); return shown !== null && Number(shown) === n ? { pending: n } : null; }, 10000);
   const askNext = await e7(`(()=>{const n=document.querySelector('#track .next-step');return n?{h:n.querySelector('h4')?.textContent,line:n.querySelector('p')?.textContent,btn:n.querySelector('a')?.textContent,cls:n.querySelector('a')?.className,href:n.querySelector('a')?.getAttribute('href')}:null})()`);
-  ok('七-9：問題包全部作答後，完成卡有「你的下一步」及指向 Founder Desk 的主按鈕（2 項待你處理）', askNext && askNext.h === N.ui.yourNext && askNext.line === N.t('deskHasPending', { n: (await status7()).openAsks }) && (await okLbl(askNext.btn)) && /primary/.test(askNext.cls) && /\/#\/$/.test(askNext.href), askNext);
+  const askPending = askSynced && askSynced.pending;
+  ok('七-9：問題包全部作答後，完成卡依待處理數字顯示下一步', askSynced && askNext && askNext.h === N.ui.yourNext && askNext.line === (askPending ? N.t('deskHasPending', { n: askPending }) : N.ui.deskNoPending) && askNext.btn === wantLabel(askPending) && /primary/.test(askNext.cls) && /\/#\/$/.test(askNext.href), { askSynced, askNext });
   // 7) 首頁「告訴 Zero 一件事」（0.40.0 取代三個交要求頁）：送出後有可見的下一步（已收到＋查看回饋），回饋卡出現作答入口，並可回到首頁
   clearAsks7(); await sleep(500);
   await g7(BASE7 + '/#/', 1440, 2500);
+  await k7('#give-open');
   await k7('#quick-adhoc');
   await e7(`(()=>{const t=document.querySelector('#quick-text');t.focus();})()`);
   await c7.type('#quick-text', '請擬一張虛構的推廣單張（測試）');
   await k7('#quick-send');
-  const reqDone = await until7(async () => (await e7(`document.querySelector('#quick-note')?.innerText||''`)).includes('已收到') && (await e7(`!!document.querySelector('#quick-track')`)), 30000);
+  const reqDone = await until7(async () => (await e7(`document.querySelector('.give-receipt')?.innerText||''`)).includes('已收到') && (await e7(`!!document.querySelector('#quick-track')`)), 30000);
   ok('七-10：送出後有可見的下一步：已收到，並有「查看回饋」連結', !!reqDone, await e7(`document.querySelector('#quick-note')?.innerText||''`));
   await k7('#quick-track');
   const reqAnswer = await until7(async () => (await e7(`!!document.querySelector('#fb-card #fb-answer')`)), 90000);
@@ -924,16 +928,16 @@ try {
   });
 
   await sc("十-2", async () => {
-  // 十-2（必修 2；第十一輪改為創辦人核准的字句）：未能讀取附件的整句是「未能讀取：{f}。{r}」，{r} 自帶句號、按檔案類型寫；頁名取自名稱表（intakeTitle）
-  const PAGE = N.ui.intakeTitle, line = f => plain(N.t('unreadFileLine', { f, r: N.unreadReason(f) }));
+  // 十-2（必修 2；第十一輪改為創辦人核准的字句）：未能讀取附件的整句是「未能讀取：{f}。{r}」，{r} 自帶句號、按檔案類型寫；頁名取自名稱表（giveTitle）
+  const PAGE = N.ui.giveTitle, line = f => plain(N.t('unreadFileLine', { f, r: N.unreadReason(f) }));
   const WANT = {
-    legacy: 'Zero 未能讀取舊版 Office 格式。請另存為新版格式（例如 .docx）或 PDF 再交，或在「' + PAGE + '」頁直接寫下文件重點。',
-    convert: '這份文件未能轉成文字。請另存為 PDF 再交，或在「' + PAGE + '」頁直接寫下文件重點。',
-    tooBig: '這份文件太大，未能轉成文字。請分拆後再交，或在「' + PAGE + '」頁直接寫下文件重點。',
-    corrupt: '這份文件可能已損壞，未能轉成文字。請重新另存後再交，或在「' + PAGE + '」頁直接寫下文件重點。',
-    password: '這份文件設有密碼，未能轉成文字。請移除密碼後再交，或在「' + PAGE + '」頁直接寫下文件重點。',
-    pdf: '這份 PDF 未能讀取，常見原因是掃描圖片或設有密碼。請改交可選取文字的 PDF、移除密碼後再交，或在「' + PAGE + '」頁直接寫下文件重點。',
-    other: 'Zero 目前無法讀取這種檔案。請改交 PDF，或在「' + PAGE + '」頁直接寫下文件重點。'
+    legacy: N.t('unreadReasonOffice', { page: PAGE }),
+    convert: N.t('unreadReasonConvert', { page: PAGE }),
+    tooBig: N.t('unreadReasonTooBig', { page: PAGE }),
+    corrupt: N.t('unreadReasonCorrupt', { page: PAGE }),
+    password: N.t('unreadReasonPassword', { page: PAGE }),
+    pdf: N.t('unreadReasonPdf', { page: PAGE }),
+    other: N.t('unreadDefaultReason', { page: PAGE })
   };
   const FILES = { legacy: ['舊版.doc', '舊版.xls', '舊版.ppt'], modern: ['計劃書.docx', '簡報.PPTX', '數據.xlsx'], pdf: ['報告.pdf', '報告.PDF'], other: ['照片.png', 'x.HEIC', '無副檔名', '筆記.pages', '表.numbers', '簡報.key'] };
   const ALL = [].concat(FILES.legacy, FILES.modern, FILES.pdf, FILES.other);
@@ -946,7 +950,7 @@ try {
   ok('十-2：沒有「。。」及「——」，每句以句號結尾', ALL.every(f => !line(f).includes('。。') && !line(f).includes('——') && line(f).endsWith('。')), ALL.map(line).filter(x => x.includes('。。') || x.includes('——') || !x.endsWith('。')));
   ok('十-2：引號成對，只用「」，沒有與外層衝突的『』', ALL.every(f => (line(f).match(/「/g) || []).length === (line(f).match(/」/g) || []).length && !/[『』]/.test(line(f))), ALL.map(line).filter(x => /[『』]/.test(x)));
   ok('十-2：用字檢查零命中（整句）', ALL.every(f => N.styleIssues(N.t('unreadFileLine', { f, r: N.unreadReason(f) })).length === 0), ALL.map(f => N.styleIssues(N.t('unreadFileLine', { f, r: N.unreadReason(f) }))).filter(x => x.length));
-  ok('十-2：頁名只在名稱表一處（intakeTitle）：各句原因用 {page}，沒有另寫一份「' + PAGE + '」', ['unreadReasonOffice', 'unreadReasonConvert', 'unreadReasonTooBig', 'unreadReasonCorrupt', 'unreadReasonPassword', 'unreadReasonPdf', 'unreadDefaultReason'].every(k => N.ui[k].includes('{page}') && !N.ui[k].includes(PAGE)), ['unreadReasonOffice', 'unreadReasonConvert', 'unreadReasonTooBig', 'unreadReasonCorrupt', 'unreadReasonPassword', 'unreadReasonPdf', 'unreadDefaultReason'].map(k => N.ui[k]));
+  ok('十-2：頁名只在名稱表一處（giveTitle）：各句原因用 {page}，沒有另寫一份「' + PAGE + '」', ['unreadReasonOffice', 'unreadReasonConvert', 'unreadReasonTooBig', 'unreadReasonCorrupt', 'unreadReasonPassword', 'unreadReasonPdf', 'unreadDefaultReason'].every(k => N.ui[k].includes('{page}') && !N.ui[k].includes(PAGE)), ['unreadReasonOffice', 'unreadReasonConvert', 'unreadReasonTooBig', 'unreadReasonCorrupt', 'unreadReasonPassword', 'unreadReasonPdf', 'unreadDefaultReason'].map(k => N.ui[k]));
   });
 
   await sc("十-3", async () => {
@@ -1432,7 +1436,7 @@ finally { if (cR) cR.close(); if (srvR) srvR.kill(); }
 trace("進入 九-9：未能讀取附件的原因用固定字句（畫面不顯示 AI 寫的");
 /* ---------- 九-9：未能讀取附件的原因用固定字句（畫面不顯示 AI 寫的原因） ---------- */
 {
-  const RZ = k => N.t(k, { page: N.ui.intakeTitle });   // 原因句帶頁名，由名稱表的 intakeTitle 填入
+  const RZ = k => N.t(k, { page: N.ui.giveTitle });   // 原因句帶頁名，由名稱表的 giveTitle 填入
   const reasons = [['計劃書.docx', RZ('unreadReasonConvert')], ['簡報.PPTX', RZ('unreadReasonConvert')], ['數據.xlsx', RZ('unreadReasonConvert')], ['舊版.doc', RZ('unreadReasonOffice')], ['報告.pdf', RZ('unreadReasonPdf')], ['照片.png', RZ('unreadDefaultReason')], ['無副檔名', RZ('unreadDefaultReason')]];
   ok('九-9：按副檔名取固定原因（Office／PDF／其他）', typeof N.unreadReason === 'function' && reasons.every(([f, want]) => N.unreadReason(f) === want), reasons.map(([f]) => [f, N.unreadReason && N.unreadReason(f)]));
   ok('九-9：固定原因是書面語，用字檢查零命中，且不含口語', typeof N.unreadReason === 'function' && reasons.every(([f]) => N.styleIssues(N.t('unreadFileLine', { f, r: N.unreadReason(f) })).length === 0 && !/讀唔到|冇|唔/.test(N.unreadReason(f))), reasons.map(([f]) => N.styleIssues(N.t('unreadFileLine', { f, r: N.unreadReason && N.unreadReason(f) }))));

@@ -78,7 +78,7 @@ ok('hasContactInfo：電郵、八位以上數字（含空格短橫）視為聯�
   const a = s1.company.actors.find(x => x.name === '黃小姐');
   ok('加入：不改傳入狀態', frozen(s0) === before);
   ok('加入：寫入固定編號、類別代碼、狀態、來源、日期；不寫聯絡方式欄', a && a.id === 'pc-ev-q3' && a.kind === 'customer' && a.status === 'active' && a.addedFrom === 'event' && a.addedAt === TODAY && a.confirmedAt && Array.isArray(a.aliases) && !('phone' in a) && !('email' in a));
-  ok('加入：輸入的效果記一筆「已加入名單」', s1.inputs.find(i => i.id === 'in-ev').effects.some(e => e.targetKind === 'actor' && e.targetId === 'pc-ev-q3' && /已加入名單：黃小姐/.test(e.change)));
+  ok('加入：輸入的效果記一筆「已加入名單」', s1.inputs.find(i => i.id === 'in-ev').effects.some(e => e.targetKind === 'actor' && e.targetId === 'pc-ev-q3' && /已加入聯絡人：黃小姐/.test(e.change)));
   const s2 = P.applyNewActor(s1, { inputId: 'in-ev', qid: 'q3', item, answer: 'add', today: TODAY });
   ok('加入：同一題做兩次只加一次（冪等）', s2.company.actors.filter(x => x.name === '黃小姐').length === 1 && frozen(s2) === frozen(s1));
   const t = P.applyNewActor(s0, { inputId: 'in-ev', qid: 'q3', item: { ...item, actorKind: 'team', teamType: 'parttime', name: '陳小明', role: '兼職・配送' }, answer: 'add', today: TODAY }).company.actors.find(x => x.name === '陳小明');
@@ -87,7 +87,7 @@ ok('hasContactInfo：電郵、八位以上數字（含空格短橫）視為聯�
   ok('S4 記為別名：目標對象別名加入，名稱、類別、編號不變，不新增對象', al2.company.actors.length === s0.company.actors.length && al2.company.actors.find(x => x.id === 'pr-1').aliases.includes('陳工') && al2.company.actors.find(x => x.id === 'pr-1').name === '陳經理');
   ok('S4 別名指向已合併者：解到最終對象', P.applyNewActor(s0, { inputId: 'in-ev', qid: 'q3', item: { ...item, name: '陳工' }, answer: 'alias', aliasOf: 'pc-m' }).company.actors.find(x => x.id === 'pr-1').aliases.includes('陳工'));
   const sk = P.applyNewActor(s0, { inputId: 'in-ev', qid: 'q3', item, answer: 'skip' });
-  ok('S5 不加入：名單不變，只記一筆「沒有加入名單」', sk.company.actors.length === s0.company.actors.length && sk.inputs.find(i => i.id === 'in-ev').effects.length === 1 && /沒有加入名單/.test(sk.inputs.find(i => i.id === 'in-ev').effects[0].change));
+  ok('S5 不加入：名單不變，只記一筆「沒有加入名單」', sk.company.actors.length === s0.company.actors.length && sk.inputs.find(i => i.id === 'in-ev').effects.length === 1 && /沒有加入聯絡人/.test(sk.inputs.find(i => i.id === 'in-ev').effects[0].change));
   ok('套用：無效答案或錯誤項目原樣返回', P.applyNewActor(s0, { inputId: 'in-ev', qid: 'q3', item, answer: 'x' }) === s0 && P.applyNewActor(s0, { inputId: 'in-ev', qid: 'q3', item: { kind: 'followUp' }, answer: 'add' }) === s0);
   ok('S6 合併後再建議輸家舊名：丟棄（名稱已在別名內）', (() => { const m = P.applyActorOp(s0, 'actorMerge', { from: 'pr-2', into: 'pr-1' }).state; return P.checkNewActorItem({ ...item, name: '農場主丙' }, { actors: m.company.actors, texts: ['農場主丙'] }).status === 'drop'; })());
 }
@@ -238,6 +238,8 @@ ok('hasContactInfo：電郵、八位以上數字（含空格短橫）視為聯�
   ok('疊加：重名、找不到的操作原樣不動，其他操作不受影響', frozen(r3.company.actors) === frozen(s0.company.actors));
   ok('疊加：工作負責人改派即時見效；改派給暫停成員被拒', ov([{ op: 'taskOwner', target: 't2', value: { owner: 'founder' } }]).tasks.find(t => t.id === 't2').owner === 'founder' && ov([{ op: 'taskOwner', target: 't2', value: { owner: 'tm-2' } }]).tasks.find(t => t.id === 't2').owner === 'tm-3');
   ok('疊加：同一批操作重播結果相同（冪等）', frozen(ov([{ op: 'actorRename', target: 'pr-1', value: { name: '陳生' } }, { op: 'actorRename', target: 'pr-1', value: { name: '陳生' } }])) === frozen(r1));
+  const dated = ov([{ op: 'actorRename', target: 'pr-1', value: { name: '陳生' } }, { op: 'taskOwner', target: 't2', value: { owner: 'founder' } }]);
+  ok('名單及工作負責人操作記錄操作日', [dated.company.actors.find(a => a.id === 'pr-1'), dated.tasks.find(t => t.id === 't2')].every(x => x.history?.at(-1)?.basisDate === '2026-11-07' && x.history.at(-1).basisAssumed === false));
 }
 
 // ---- 明文邊界 ----

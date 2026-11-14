@@ -67,6 +67,14 @@ try {
   ok('M2 三份連續建議最後只留最新一題', r3.action === 'replace' && finalOpen.length === 1 && finalOpen[0].qId === 'q3' && packs.filter(item => item.questions[0].closed).length === 2, { r3, finalOpen });
   const older = mergeProposal({ kind: 'assumption', id: 'a1', grade: 'guess', inputId: 'in-old' }, finalOpen, state(), { eventDate: '2026-11-01', dateAssumed: true });
   ok('M3 假定日期不可取代實際日期的未答題', older.action === 'older' && older.note.reason.includes('假定日期'), older);
+  // 工作票 86d：只有確實存在較新未答題才標為較新。
+  const olderActual86d = mergeProposal({ kind: 'assumption', id: 'a1', grade: 'guess' }, finalOpen, state(), { eventDate: '2026-11-01', dateAssumed: false });
+  ok('86d 實際較新未答題', olderActual86d.action === 'older' && olderActual86d.note.newer === true, olderActual86d);
+  ok('86d 假定日期被擋', older.action === 'older' && older.note.newer === false, older);
+  for (const eventDate of ['', '2026-02-30']) {
+    const incomparable86d = mergeProposal({ kind: 'assumption', id: 'a1', grade: 'guess' }, finalOpen, state(), { eventDate, dateAssumed: false });
+    ok('86d 日期無法比較：' + (eventDate || '空白'), incomparable86d.action === 'older' && incomparable86d.note.dateAssumed === false && incomparable86d.note.newer === false, incomparable86d);
+  }
   const same = mergeProposal({ kind: 'assumption', id: 'a1', grade: 'paid', inputId: 'in-copy' }, finalOpen, state(), { eventDate: '2026-11-06', dateAssumed: false });
   ok('M4 相同內容只補記來源', same.action === 'sameAsOpen' && same.keep.qId === 'q3' && same.addSource === 'in-copy', same);
   const sameDay = mergeProposal({ kind: 'assumption', id: 'a1', grade: 'did', inputId: 'in-same-day' }, finalOpen, state(), { eventDate: '2026-11-05', dateAssumed: false });
@@ -76,6 +84,9 @@ try {
   const closed = closeQuestion(original, 'q-close', { status: 'superseded', reason: '較新題', by: { packId: 'new', qId: 'q-new' }, at: '2026-11-02' });
   ok('CQ1 收起不改寫題目內容', original.questions[0].closed === undefined && closed.questions[0].ask === '確認下一步' && closed !== original);
   ok('CQ2 已收起題不重複加狀態', closeQuestion(closed, 'q-close', { status: 'expired', reason: '不應覆蓋' }) === closed);
+  const reopenedPack = pack('reclosed', '2026-11-01', [nextAction('q-reclosed', '聯絡客戶', { reopened: { at: '2026-11-02' } })]);
+  const reclosed = closeQuestion(reopenedPack, 'q-reclosed', { status: 'withdrawn', reason: '再次收起' });
+  ok('CQ3 再次收起清除取回標記且不改原題', !!reclosed.questions[0].closed && !Object.hasOwn(reclosed.questions[0], 'reopened') && !!reopenedPack.questions[0].reopened);
 
   const actorPack = pack('actor-pack', '2026-11-01', [actor('q-actor', '陳經理')]);
   const actorPlan = planCleanup({ packs: [actorPack], answers: {}, state: state({ company: { assumptions: [], actors: [{ id: 'p1', name: '陳經理', aliases: [] }], nextExternalAction: {} } }), today: '2026-11-12' });
@@ -101,6 +112,14 @@ try {
   const alternateActor = { id: 'actor-alternate', kind: 'choice', ask: '陳經理是否同一人？', options: [{ text: '同一人', apply: { op: 'addActor', mode: 'alias', aliasOf: 'p1', item: { name: '陳經理' } } }, { text: '另一個對象，加入', apply: { op: 'addActor', mode: 'add', item: { name: '陳經理', actorKind: 'advisor' } } }] };
   const alternatePlan = planCleanup({ packs: [pack('alternate', '2026-11-01', [alternateActor])], answers: {}, state: keyedState, today: '2026-11-12' });
   ok('PC2e 有另一個對象選項的名單題不自動收起', alternatePlan.closures.length === 0, alternatePlan);
+
+  const confirmCurrent = q('confirm-current', { op: 'setAssumptionGrade', id: 'a1', grade: 'guess' }, { bind: 'assume', noChange: true, options: [{ text: '維持假設', apply: { op: 'setAssumptionGrade', id: 'a1', grade: 'guess' } }, { text: '改為口頭表示', apply: { op: 'setAssumptionGrade', id: 'a1', grade: 'said' } }] });
+  const confirmPlan = planCleanup({ packs: [pack('confirm-pack', '2026-11-01', [confirmCurrent], { rhythm: { kind: 'interview' } })], state: state(), today: '2026-11-12' });
+  ok('PC2g 確認現況的假設題不因現行值相同而收起', confirmPlan.closures.length === 0, confirmPlan);
+  const eventAssumption = q('event-assumption', null, { options: [{ text: '改為口頭表示', apply: { op: 'setAssumptionGrade', id: 'a1', grade: 'said' } }, { text: '維持假設', apply: { op: 'keep' } }] });
+  const eventState = state({ company: { assumptions: [{ id: 'a1', grade: 'said' }], actors: [], nextExternalAction: {} } });
+  const eventPlan = planCleanup({ packs: [pack('event-pack', '2026-11-01', [eventAssumption])], state: eventState, today: '2026-11-12' });
+  ok('PC2h 事件假設題的改動已生效時照舊收起', eventPlan.closures.length === 1 && eventPlan.closures[0].status === 'applied', eventPlan);
 
   const interview = pack('interview', '2026-11-01', [{ id: 'free', effect: 'tentative', bind: 'none' }, { id: 'now', effect: 'now', bind: 'overdue' }], { rhythm: { kind: 'interview' } });
   ok('RF1 每週訪問暫按 Zero 建議不屬必答', requiresFounder(interview, interview.questions[0]) === false);

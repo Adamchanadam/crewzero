@@ -1,0 +1,436 @@
+{
+  "format": "startup-os.ask/0.1",
+  "id": "ask-20261113-101500-cl",
+  "type": "changeList",
+  "title": "確認單：與綠野咖啡店會面",
+  "context": "Zero 按你交來的會面紀錄，整理出以下改動。確認後才寫入公司紀錄。",
+  "afterConfirm": "確認後即時更新公司紀錄；之後可以撤回整張確認單。",
+  "next": null,
+  "askedBy": "AI",
+  "askedAt": "2026-11-13T10:15:00+00:00",
+  "fromRun": "R20261113-101200-123",
+  "sheet": {
+    "inputId": "in-2026-11-13-101158-042",
+    "formType": "happened",
+    "formTypeBy": "zero",
+    "actorIds": [
+      "pr-a1"
+    ],
+    "basisDate": "",
+    "basisAssumed": true,
+    "parent": "m2",
+    "revisionOf": ""
+  },
+  "questions": [
+    {
+      "id": "r1",
+      "priority": 1,
+      "ask": "跟進綠野咖啡店試飲回覆：期限由 11 月 20 日改為 11 月 27 日",
+      "kind": "row",
+      "effect": "tentative",
+      "value": "accept",
+      "factKey": "task:fu-in-2026-11-03-091455-120-q2",
+      "actorIds": [
+        "pr-a1"
+      ],
+      "row": {
+        "op": "update",
+        "kind": "followUp",
+        "target": "fu-in-2026-11-03-091455-120-q2",
+        "targetTitle": "跟進綠野咖啡店試飲回覆",
+        "field": "dueAt",
+        "from": "2026-11-20",
+        "to": "2026-11-27",
+        "action": "約店長月尾再試飲",
+        "sourceQuote": "店長話月尾先有時間再試一次",
+        "actorIds": [
+          "pr-a1"
+        ],
+        "basisDate": "",
+        "basisAssumed": true,
+        "dateFrom": "input",
+        "parent": "m2",
+        "corrects": false
+      }
+    },
+    {
+      "id": "r2",
+      "priority": 2,
+      "ask": "下一個對外動作：改為「11 月 20 日前寄報價給綠野咖啡店」",
+      "kind": "row",
+      "effect": "tentative",
+      "value": "accept",
+      "conflict": true,
+      "factKey": "nextAction",
+      "actorIds": [
+        "pr-a1"
+      ],
+      "row": {
+        "op": "update",
+        "kind": "nextAction",
+        "target": "next-action",
+        "targetTitle": "約綠野咖啡店試飲",
+        "field": "text",
+        "from": "約綠野咖啡店試飲",
+        "to": "11 月 20 日前寄報價給綠野咖啡店",
+        "sourceQuote": "佢哋想先睇報價先決定",
+        "actorIds": [
+          "pr-a1"
+        ],
+        "basisDate": "2026-11-12",
+        "basisAssumed": false,
+        "dateFrom": "input",
+        "parent": "m2",
+        "corrects": false
+      }
+    },
+    {
+      "id": "r3",
+      "priority": 3,
+      "ask": "新增要做的事：寄每月訂豆報價給綠野咖啡店（11 月 20 日）",
+      "kind": "row",
+      "effect": "tentative",
+      "value": "accept",
+      "sameThing": true,
+      "factKey": "followUp:2026-11-20:寄每月訂豆報價給綠野咖啡店",
+      "actorIds": [
+        "pr-a1"
+      ],
+      "row": {
+        "op": "add",
+        "kind": "followUp",
+        "target": "new",
+        "targetTitle": "",
+        "candidate": "fu-in-2026-11-05-140210-331-q1",
+        "field": "",
+        "from": null,
+        "to": {
+          "action": "寄每月訂豆報價給綠野咖啡店",
+          "date": "2026-11-20",
+          "owner": "founder"
+        },
+        "action": "寄每月訂豆報價給綠野咖啡店",
+        "sourceQuote": "我答應下星期寄報價",
+        "actorIds": [
+          "pr-a1"
+        ],
+        "basisDate": "2026-11-12",
+        "basisAssumed": false,
+        "dateFrom": "input",
+        "parent": "m2",
+        "corrects": false
+      }
+    },
+    {
+      "id": "r4",
+      "priority": 4,
+      "ask": "標為完成：帶樣品豆去綠野咖啡店",
+      "kind": "row",
+      "effect": "tentative",
+      "value": "accept",
+      "factKey": "task:fu-in-2026-11-08-100030-007-q1",
+      "actorIds": [
+        "pr-a1"
+      ],
+      "row": {
+        "op": "close",
+        "kind": "taskDone",
+        "target": "fu-in-2026-11-08-100030-007-q1",
+        "targetTitle": "帶樣品豆去綠野咖啡店",
+        "field": "status",
+        "from": "active",
+        "to": "done",
+        "sourceQuote": "今日帶咗三款樣品豆過去",
+        "actorIds": [
+          "pr-a1"
+        ],
+        "basisDate": "2026-11-12",
+        "basisAssumed": false,
+        "dateFrom": "input",
+        "parent": "m2",
+        "corrects": false
+      }
+    },
+    {
+      "id": "r5",
+      "priority": 5,
+      "ask": "假設「小型咖啡店願意每月訂豆」：綠野咖啡店的證據由「口頭表示」改為「已付訂金」",
+      "kind": "row",
+      "effect": "tentative",
+      "value": "accept",
+      "factKey": "assumption:H2",
+      "actorIds": [
+        "pr-a1"
+      ],
+      "row": {
+        "op": "update",
+        "kind": "assumption",
+        "target": "H2",
+        "targetTitle": "小型咖啡店願意每月訂豆",
+        "field": "grade",
+        "from": "said",
+        "to": "paid",
+        "sourceQuote": "店長即場俾咗五百蚊訂金",
+        "actorIds": [
+          "pr-a1"
+        ],
+        "basisDate": "2026-11-12",
+        "basisAssumed": false,
+        "dateFrom": "input",
+        "parent": "m2",
+        "corrects": false
+      }
+    },
+    {
+      "id": "r6",
+      "priority": 6,
+      "ask": "加入名單：陳小姐（綠野咖啡店採購）",
+      "kind": "row",
+      "effect": "tentative",
+      "value": "accept",
+      "factKey": "actorName:陳小姐",
+      "actorIds": [],
+      "row": {
+        "op": "add",
+        "kind": "newActor",
+        "target": "new",
+        "targetTitle": "",
+        "field": "",
+        "from": null,
+        "to": {
+          "name": "陳小姐",
+          "kind": "customer",
+          "org": "綠野咖啡店",
+          "role": "採購"
+        },
+        "sourceQuote": "採購陳小姐之後會跟進",
+        "actorIds": [],
+        "basisDate": "2026-11-12",
+        "basisAssumed": false,
+        "dateFrom": "input",
+        "parent": "ops",
+        "corrects": false
+      }
+    },
+    {
+      "id": "r7",
+      "priority": 7,
+      "ask": "新增要做的事：等陳小姐確認首張訂單數量（11 月 25 日）",
+      "kind": "row",
+      "effect": "tentative",
+      "value": "accept",
+      "factKey": "followUp:2026-11-25:等陳小姐確認首張訂單數量",
+      "actorIds": [
+        "row:r6"
+      ],
+      "row": {
+        "op": "add",
+        "kind": "followUp",
+        "target": "new",
+        "targetTitle": "",
+        "field": "",
+        "from": null,
+        "to": {
+          "action": "等陳小姐確認首張訂單數量",
+          "date": "2026-11-25",
+          "owner": "founder",
+          "by": "other"
+        },
+        "action": "等陳小姐確認首張訂單數量",
+        "sourceQuote": "陳小姐話月尾前覆訂幾多",
+        "actorIds": [
+          "row:r6"
+        ],
+        "basisDate": "2026-11-12",
+        "basisAssumed": false,
+        "dateFrom": "input",
+        "parent": "m2",
+        "corrects": false
+      }
+    },
+    {
+      "id": "r8",
+      "priority": 8,
+      "ask": "綠野咖啡店：訂金 HK$500.00",
+      "about": "綠野咖啡店",
+      "kind": "money",
+      "effect": "tentative",
+      "options": [
+        {
+          "text": "確認入帳"
+        },
+        {
+          "text": "不入帳"
+        }
+      ],
+      "value": "確認入帳",
+      "why": "原話提到即場收取訂金。",
+      "factKey": "",
+      "actorIds": [
+        "pr-a1"
+      ],
+      "money": {
+        "id": "mn-2026-11-13-101500-001",
+        "dir": "in",
+        "amountCents": 50000,
+        "currency": "HKD",
+        "date": "2026-11-12",
+        "counterpartId": "pr-a1",
+        "payer": "綠野咖啡店",
+        "payerKey": "綠野咖啡店",
+        "category": "sales",
+        "what": "每月訂豆訂金",
+        "refund": false
+      },
+      "row": {
+        "op": "add",
+        "kind": "money",
+        "target": "new",
+        "targetTitle": "",
+        "field": "",
+        "from": null,
+        "to": null,
+        "sourceQuote": "店長即場俾咗五百蚊訂金",
+        "actorIds": [
+          "pr-a1"
+        ],
+        "basisDate": "2026-11-12",
+        "basisAssumed": false,
+        "dateFrom": "input",
+        "parent": "ops",
+        "corrects": false
+      }
+    },
+    {
+      "id": "r9",
+      "priority": 9,
+      "ask": "已補上來源：小型咖啡店願意試新豆",
+      "kind": "row",
+      "effect": "tentative",
+      "value": "accept",
+      "factKey": "assumption:H1",
+      "actorIds": [
+        "pr-a1"
+      ],
+      "row": {
+        "op": "reinforce",
+        "kind": "assumption",
+        "target": "H1",
+        "targetTitle": "小型咖啡店願意試新豆",
+        "field": "grade",
+        "from": "said",
+        "to": "said",
+        "sourceQuote": "佢哋好樂意試新豆",
+        "actorIds": [
+          "pr-a1"
+        ],
+        "basisDate": "2026-11-12",
+        "basisAssumed": false,
+        "dateFrom": "input",
+        "parent": "m2",
+        "corrects": false
+      }
+    },
+    {
+      "id": "r10",
+      "priority": 10,
+      "ask": "記入時間線：綠野咖啡店介紹了另一間分店",
+      "kind": "row",
+      "effect": "tentative",
+      "value": "accept",
+      "factKey": "",
+      "actorIds": [
+        "pr-a1"
+      ],
+      "row": {
+        "op": "timeline",
+        "kind": "happened",
+        "target": "new",
+        "targetTitle": "",
+        "field": "",
+        "from": null,
+        "to": {
+          "title": "綠野咖啡店介紹了另一間分店"
+        },
+        "sourceQuote": "佢哋話會介紹銅鑼灣分店",
+        "actorIds": [
+          "pr-a1"
+        ],
+        "basisDate": "2026-11-12",
+        "basisAssumed": false,
+        "dateFrom": "input",
+        "parent": "m2",
+        "corrects": false
+      }
+    },
+    {
+      "id": "r11",
+      "priority": 11,
+      "ask": "已在另一張確認單：約綠野咖啡店第二次試飲",
+      "kind": "row",
+      "effect": "tentative",
+      "value": "accept",
+      "factKey": "followUp:2026-11-18:約綠野咖啡店第二次試飲",
+      "actorIds": [
+        "pr-a1"
+      ],
+      "row": {
+        "op": "elsewhere",
+        "kind": "followUp",
+        "target": "new",
+        "targetTitle": "",
+        "candidate": "ask-20261112-174500-cl",
+        "field": "",
+        "from": null,
+        "to": {
+          "action": "約綠野咖啡店第二次試飲",
+          "date": "2026-11-18",
+          "owner": "founder"
+        },
+        "action": "約綠野咖啡店第二次試飲",
+        "sourceQuote": "下星期再約一次試飲",
+        "actorIds": [
+          "pr-a1"
+        ],
+        "basisDate": "2026-11-12",
+        "basisAssumed": false,
+        "dateFrom": "input",
+        "parent": "m2",
+        "corrects": false
+      }
+    },
+    {
+      "id": "r12",
+      "priority": 12,
+      "ask": "對不上的句子：店長提到想轉做燕麥奶",
+      "kind": "row",
+      "effect": "tentative",
+      "value": "accept",
+      "factKey": "",
+      "actorIds": [
+        "pr-a1"
+      ],
+      "row": {
+        "op": "misc",
+        "kind": "misc",
+        "target": "new",
+        "targetTitle": "",
+        "field": "",
+        "from": null,
+        "to": {
+          "text": "店長提到想轉做燕麥奶",
+          "reason": "noKind"
+        },
+        "sourceQuote": "我哋下個月可能會轉燕麥奶",
+        "actorIds": [
+          "pr-a1"
+        ],
+        "basisDate": "2026-11-12",
+        "basisAssumed": false,
+        "dateFrom": "input",
+        "parent": "ops",
+        "corrects": false
+      }
+    }
+  ]
+}

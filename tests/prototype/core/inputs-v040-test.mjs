@@ -3,14 +3,15 @@
 //   Office 附件轉文字、Google 連結取回（成功／未分享／找不到）、說明檔不被當附件、讀了甚麼／文件重點／沒有影響的原因、
 //   跟進日期確認題（加入／不加入）、效果前後狀態、擬出問題包的工作收尾值、門檻統一、同一輸入重做不重複、重新讀取、來源網址逐字核對、舊格式帳本。
 // 用法：node inputs-v040-test.mjs <原型資料夾> <輸出資料夾> <port> <假 adapter>
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { freshTestOut } from '../lib/out-guard.mjs';
+import { assertTestOut } from '../lib/out-guard.mjs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { usePass } from '../lib/testkit.mjs';
+import { usePass, certifyDirect } from '../lib/testkit.mjs';
 import { docxOf } from '../lib/zip-fixture.mjs';
+import { answerSheetChoices as answerSheet, findRow } from '../lib/sheet-answer.mjs';
 const [PROTO, OUT, PORT, ADAPTER] = process.argv.slice(2);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const { oldInstall } = await import(pathToFileURL(path.join(HERE, '..', 'fixtures', 'old-install.mjs')).href);
@@ -18,7 +19,7 @@ const N = createRequire(import.meta.url)(path.join(PROTO, 'names.js'));
 const lib = await import(pathToFileURL(path.join(PROTO, 'ask-lib.mjs')).href);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const results = []; const ok = (n, p, i) => results.push({ name: n, pass: !!p, info: i });
-freshTestOut(OUT); fs.mkdirSync(OUT, { recursive: true });
+assertTestOut(OUT); fs.mkdirSync(OUT, { recursive: true });
 const b64 = x => Buffer.from(x).toString('base64');
 const file = (name, data) => ({ name, data: b64(data) });
 const localDay = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
@@ -30,7 +31,7 @@ function boot(DATA, port, prep, extraEnv = {}) {
   fs.mkdirSync(path.join(DATA, 'company'), { recursive: true }); fs.mkdirSync(path.join(DATA, 'ledger'), { recursive: true });
   const FX = prep ? prep(DATA) : null;
   const BASE = `http://127.0.0.1:${port}`;
-  const srv = spawn(process.execPath, [path.join(PROTO, 'server.mjs'), '--port', String(port)], { cwd: PROTO, env: { ...process.env, SOS_DATA: DATA, SOS_ADAPTER: ADAPTER, SOS_FETCH_MODULE: path.join(HERE, '..', 'lib', 'fake-google-fetch.mjs'), FAKE_GOOGLE_STATE: FAKE_STATE, CZ_NO_WELCOME: '1', SOS_NO_OPEN: '1', ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const srv = spawn(process.execPath, [path.join(PROTO, 'server.mjs'), '--port', String(port)], { cwd: PROTO, env: { ...process.env, SOS_DATA: DATA, SOS_ADAPTER: ADAPTER, SOS_FETCH_MODULE: path.join(HERE, '..', 'lib', 'fake-google-fetch.mjs'), FAKE_GOOGLE_STATE: FAKE_STATE, NODE_OPTIONS: '--require="' + path.join(HERE, '..', 'fixtures', '66a3-no-recursive.cjs').replaceAll('\\', '/') + '"', CZ_NO_WELCOME: '1', SOS_NO_OPEN: '1', ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'] });
   const S = { DATA, BASE, FX, srv, log: '' };
   srv.stdout.on('data', d => { S.log += d; }); srv.stderr.on('data', d => { S.log += d; });
   S.get = async p => (await fetch(BASE + p)).json();
@@ -43,6 +44,10 @@ function boot(DATA, port, prep, extraEnv = {}) {
   S.newRun = (seen, pred) => S.waitFor(async () => (await S.runs()).find(r => !seen.has(r.id) && pred(r) && (r.state === 'done' || r.state === 'failed')));
   S.pack = id => JSON.parse(fs.readFileSync(path.join(DATA, 'asks', id + '.json'), 'utf8'));
   S.answer = (P, pick) => {
+    if (P.type === 'changeList') {
+      const choices = Object.fromEntries(P.questions.filter(q => pick && pick(q) === N.ui.followUpNo).map(q => [q.id, { choice: 'skip' }]));
+      return answerSheet({ base: BASE, pack: P, choices }).then(r => ({ code: r.code, j: r.json }));
+    }
     const answers = P.questions.map(q => { const v = pick ? pick(q) : q.value; return { id: q.id, value: v, ai: q.value, changed: JSON.stringify(v) !== JSON.stringify(q.value) }; });
     const machine = { format: 'startup-os.ask-reply/0.1', pack: P.id, confirmedAt: lib.localIso(), batch: P.questions.map(q => q.id), answers };
     const head = ['kind: ask-answer', 'ref: ' + P.id, 'option: confirm', 'rev: 1', 'hash: ' + (lib.packHash ? lib.packHash(P) : lib.fnv(JSON.stringify(P))), 'batch: false', 'shownAt: ' + lib.localIso()];
@@ -62,6 +67,30 @@ const ID = (p, n = 20) => p + 'A'.repeat(n);
 const gdoc = id => `https://docs.google.com/document/d/${id}/edit?usp=sharing`, gsheet = id => `https://docs.google.com/spreadsheets/d/${id}/edit#gid=0`, gslides = id => `https://docs.google.com/presentation/d/${id}/edit`;
 
 const A = boot(path.join(OUT, 'dataA'), Number(PORT), DATA => oldInstall(DATA, PROTO));
+// 確認單路線不重試；本項驗舊路線。
+async function legacyEvent(name, eventMode, repairMode, text, date) {
+  const data = path.join(OUT, 'legacy-' + name);
+  fs.mkdirSync(path.join(data, 'company'), { recursive: true });
+  fs.mkdirSync(path.join(data, 'ledger'), { recursive: true });
+  oldInstall(data, PROTO);
+  const legacyEnv = { ...process.env, SOS_DATA: data, SOS_ADAPTER: ADAPTER, SOS_SHEETS: '0', SOS_NO_OPEN: '1', CZ_NO_WELCOME: '1' };
+  const shell = (...args) => { const result = spawnSync(process.execPath, [path.join(PROTO, 'run.mjs'), ...args], { cwd: PROTO, env: legacyEnv, encoding: 'utf8', timeout: 120000 }); if (result.error || result.status !== 0) throw new Error('舊路線執行失敗：' + (result.error || result.stderr)); };
+  shell('--type', 'rhythm', '--trigger', 'manual');
+  await certifyDirect(data, PROTO, ADAPTER);
+  fs.writeFileSync(path.join(data, 'fake-mode.txt'), 'event:' + eventMode + '\n' + (repairMode ? 'event-repair:' + repairMode + '\n' : ''));
+  const id = 'R20261110-100000-legacy-' + name;
+  const inbox = path.join(data, 'founder', 'inbox'); fs.mkdirSync(inbox, { recursive: true });
+  fs.writeFileSync(path.join(inbox, id + '-note-event.md'), 'kind: note\ntype: event\nat: ' + lib.localIso() + '\n\n' + text + '\n\n```json\n' + JSON.stringify({ date }) + '\n```\n');
+  shell();
+  const state = JSON.parse(fs.readFileSync(path.join(data, 'ledger', 'state.json'), 'utf8'));
+  const input = state.inputs.find(item => item.id === 'in-' + id);
+  const pack = input?.packId ? JSON.parse(fs.readFileSync(path.join(data, 'asks', input.packId + '.json'), 'utf8')) : null;
+  const status = JSON.parse(fs.readFileSync(path.join(data, 'ledger', 'status.json'), 'utf8'));
+  const run = status.runs.find(item => item.ref === id);
+  const log = fs.readFileSync(path.join(data, 'ledger', 'runs.log'), 'utf8');
+  return { input, pack, run, log };
+}
+
 let B = null;
 try {
   const cert = await A.ready();
@@ -107,10 +136,12 @@ try {
   ok('C6 讀了甚麼與文件重點存入該輸入（含頁碼）', in1.read && /讀了創辦人原話及/.test(in1.read.summary) && in1.read.highlights.length === 1 && in1.read.highlights[0].page === 2, in1 && in1.read);
   ok('C6 有確認題時沒有 reason', !('reason' in in1));
   const P1 = pack(in1.packId);
-  const fuQ = P1.questions.find(q => (q.options || []).some(o => o.apply && o.apply.op === 'addFollowUp'));
-  ok('C6 確認題包含跟進日期題：事件日後 14 日、說明為甚麼', P1.questions.length === 3 && fuQ && fuQ.options[0].apply.date === '2026-11-20' && /11 月 20 日/.test(fuQ.ask) && fuQ.why && fuQ.options.map(o => o.text).join() === `${N.ui.followUpYes},${N.ui.followUpNo}`, P1.questions.map(q => q.ask));
-  { const hits = [P1.title, P1.context, ...P1.questions.flatMap(q => [q.ask, q.judge, q.why, q.value, ...q.options.map(o => o.text)])].flatMap(t => N.styleIssues(String(t || '')).map(h => h.term)); ok('C6 確認題畫面文字零內部術語、零口語字、零編號', !hits.length, hits); }
+  const fuQ = findRow(P1, row => row.kind === 'followUp');
+  const eventPlus14 = new Date(Date.parse(in1.eventDate + 'T00:00:00Z') + 14 * 86400000).toISOString().slice(0, 10);
+  ok('C6 確認單包含跟進行：日期為事件日後 14 日', P1.type === 'changeList' && P1.questions.length === 3 && fuQ?.row.to.date === eventPlus14 && eventPlus14 === '2026-11-20', fuQ?.row);
+  { const hits = [P1.title, P1.context, ...P1.questions.flatMap(q => [q.ask, q.judge, q.why, q.value, ...(q.options || []).map(o => o.text)])].flatMap(t => N.styleIssues(String(t || '')).map(h => h.term)); ok('C6 確認題畫面文字零內部術語、零口語字、零編號', !hits.length, hits); }
   ok('C16 擬出問題包的工作收尾值是 asked（不再是 blocked），顯示名「已交你確認」', (state().runs || []).find(x => x.id === r1.id)?.ending === 'asked' && N.ui.runEnd_asked === '已交你確認', (state().runs || []).find(x => x.id === r1.id));
+  ok('原有要求 C6：跟進題須說明原因', typeof fuQ?.why === 'string' && fuQ.why.length > 0, fuQ?.why);
   ok('C20 輸入進度：等你確認', in1.status === 'awaitingFounder');
 
   /* ---- C8 確認：加入日程 + 前後狀態 ---- */
@@ -124,29 +155,49 @@ try {
   ok('C8 跟進日期入日程：tasks[] 多一項創辦人行動，有 dueAt', s.tasks.length === tasksBefore + 1 && fuTask && fuTask.owner === 'founder' && fuTask.dueAt === '2026-11-20' && fuTask.title === '回覆甲餐廳的報價', fuTask);
   { const dash = await A.get('/api/dashboard');
     ok('C8 日程清單與月曆自動顯示這項行動', JSON.stringify(dash.schedule || dash.sched || dash.calendar || dash).includes('回覆甲餐廳的報價'), Object.keys(dash).slice(0, 30)); }
-  const fxF = in1.effects.find(e => e.targetKind === 'followUp');
-  ok('C8 效果有 followUp：dueAt、前後狀態', fxF && fxF.dueAt === '2026-11-20' && fxF.before === '未排入日程' && /11 月 20 日/.test(fxF.after), fxF);
-  const fxA = in1.effects.find(e => e.targetKind === 'assumption'), fxM = in1.effects.find(e => e.targetKind === 'decision' && /已完成/.test(e.change));
-  ok('C10 假設效果有 before／after（「假設」→「實際行動」）', fxA && fxA.before === N.evName('guess') && fxA.after === N.evName('did'), fxA);
-  ok('C10 站點效果有 before／after（未完成→已完成（日期））', fxM && fxM.before === '未完成' && /已完成（/.test(fxM.after), fxM);
-  ok('C20 站點完成後下一個對外動作題另放一包：輸入仍等你確認（沿用既有流程）', in1.status === 'awaitingFounder' && in1.packId !== P1.id, in1.status);
+  const fxF = in1.effects.find(e => e.rowId === fuQ.id && e.targetKind === 'todo');
+  ok('C8 跟進行及效果顯示加入日程與日期', fxF && fxF.targetId === fuTask?.id && fxF.how === 'add' && fuQ.row.from === null && fuQ.row.to.date === '2026-11-20' && /11 月 20 日/.test(fxF.change), fxF);
+  const asRow = findRow(P1, row => row.kind === 'assumption'), msRow = findRow(P1, row => row.kind === 'milestone');
+  const fxA = in1.effects.find(e => e.rowId === asRow?.id && e.targetKind === 'assumption'), fxM = in1.effects.find(e => e.rowId === msRow?.id && e.targetKind === 'milestone');
+  ok('C10 假設行及效果保留前後狀態（假設→實際行動）', fxA && asRow.row.from === 'guess' && asRow.row.to === 'did' && /假設.*實際行動/.test(fxA.change), fxA);
+  ok('C10 站點行及效果保留前後狀態（未完成→已完成及日期）', fxM && msRow.row.from !== 'done' && msRow.row.to === 'done' && /已完成（11 月 6 日/.test(fxM.change), fxM);
+  const nadPack = fs.readdirSync(path.join(DATA, 'asks')).filter(f => f.endsWith('.json')).map(f => JSON.parse(fs.readFileSync(path.join(DATA, 'asks', f), 'utf8'))).find(p => p.realEvent?.inputId === in1.id && p.questions?.some(q => q.id === 'nad'));
+  ok('C20 確認里程碑後有追問，輸入等候確認', !!nadPack && in1.status === 'awaitingFounder' && P1.questions.every(q => in1.sheetApplied?.[P1.id]?.includes(q.id)), in1.status);
+  if (nadPack) {
+    seen0 = await A.seen();
+    const nadAnswer = await A.answer(nadPack);
+    const nadRun = await A.newRun(seen0, x => x.kind === 'ask' && x.ref === nadPack.id);
+    in1 = state().inputs.find(i => i.id === in1.id);
+    ok('C20 答完追問後輸入已處理', nadAnswer.code === 200 && nadRun?.state === 'done' && in1.status === 'processed', in1.status);
+  }
 
   /* ---- C9 不加入：不寫任何行動 ---- */
-  const evSecond = await evRun({ type: 'event', text: '11 月 6 日乙餐廳來電，要求下週回覆報價。', date: '2026-11-06' }, ['event:event-follow']);
+  // 獨立重播使用另一項行動，避免與上一項日程被判作同一事項。
+  const replayC9 = path.join(DATA, 'replay-event.json');
+  fs.writeFileSync(replayC9, JSON.stringify({ summary: '乙餐廳要求回覆。', grade: 'said', read: { summary: '已讀原話。', highlights: [] }, contrasts: [], items: [{ kind: 'followUp', date: '2026-11-21', action: '回覆乙餐廳報價', why: '乙餐廳要求回覆。' }] }));
+  let evSecond;
+  try { evSecond = await evRun({ type: 'event', text: '11 月 6 日乙餐廳來電，要求回覆乙餐廳報價。', date: '2026-11-06' }); } finally { fs.rmSync(replayC9, { force: true }); }
   s = state(); const in2 = s.inputs.find(i => i.id === 'in-' + evSecond.sub.j.id);
-  const P2 = in2 && pack(in2.packId), fuQ2 = P2 && P2.questions.find(q => (q.options || []).some(o => o.apply && o.apply.op === 'addFollowUp'));
+  const P2 = in2 && pack(in2.packId), fuQ2 = findRow(P2, row => row.kind === 'followUp');
   const nTasks = s.tasks.length;
   seen0 = await A.seen();
   await A.answer(P2, q => q === fuQ2 ? N.ui.followUpNo : q.value);
   await A.newRun(seen0, x => x.kind === 'ask' && x.ref === P2.id);
   s = state(); const in2b = s.inputs.find(i => i.id === in2.id);
-  ok('C9 創辦人答「不加入」：不寫 tasks[]，只記「沒有加入日程」', s.tasks.length === nTasks && !s.tasks.some(t => t.id === 'fu-' + in2.id + '-' + fuQ2.id) && in2b.effects.some(e => e.targetKind === 'decision' && /沒有加入日程/.test(e.change)) && !in2b.effects.some(e => e.targetKind === 'followUp'), in2b.effects);
+  ok('C9 創辦人略過跟進行：不加入日程，該行記為已處理', fuQ2?.row.op === 'add' && s.tasks.length === nTasks && !s.tasks.some(t => t.id === 'fu-' + in2.id + '-' + fuQ2.id) && in2b.sheetSkipped?.[P2.id]?.includes(fuQ2.id) && in2b.effects.some(e => e.rowId === fuQ2.id && e.targetKind === 'todo' && e.how === 'skip'), in2b.effects);
+
+  ok('原有要求 C9：略過後回饋說明沒有加入日程', in2b.effects.some(e => /沒有加入日程/.test(e.change)), in2b.effects);
 
   /* ---- C7 不合格的跟進日期（早於事件日）→ 退回修正一次 ---- */
   const logPath = path.join(DATA, 'ledger', 'runs.log');
   const evBad = await evRun({ type: 'event', text: '11 月 6 日丙餐廳確認會面，下週回覆。', date: '2026-11-06' }, ['event:event-follow-bad', 'event-repair:event-follow-bad']);
-  ok('C7 跟進日期早於事件日：叫 AI 修正一次，修正後處理成功', evBad.r && evBad.r.state === 'done' && /followUp 的 date 不可早於事件日期/.test(fs.readFileSync(logPath, 'utf8')), evBad.r && { state: evBad.r.state, error: evBad.r.error });
-  { const inB = state().inputs.find(i => i.id === 'in-' + evBad.sub.j.id), PB = inB && pack(inB.packId); ok('C7 修正後的確認題帶合規日期', PB && PB.questions.some(q => (q.options || []).some(o => o.apply && o.apply.op === 'addFollowUp' && o.apply.date === '2026-11-20')), PB && PB.questions.map(q => q.ask)); }
+  // 確認單路線保留不合規事項為待決紀錄，不代替創辦人修正日期。
+  const inB = state().inputs.find(i => i.id === 'in-' + evBad.sub.j.id), PB = inB && pack(inB.packId);
+  const badRow = findRow(PB, row => row.op === 'misc' && row.to?.reason === 'followUpBeforeEvent');
+  ok('C7 跟進日期早於事件日：保留為待決行，不建立不合規日程', evBad.r && evBad.r.state === 'done' && !!badRow && !state().tasks.some(t => t.fromInput === inB.id), badRow?.row);
+  const legacyC7 = await legacyEvent('c7', 'event-follow-bad', 'event-follow-bad', '11 月 6 日丙餐廳確認會面，下週回覆。', '2026-11-06');
+  ok('原有要求 C7：跟進日期早於事件日須叫 AI 修正一次', legacyC7.run?.state === 'done' && /followUp 的 date 不可早於事件日期/.test(legacyC7.log), legacyC7.run);
+  ok('C7 不合規行有明確原因，沒有偽造合規日期', badRow?.row.reasonKey === 'sheetMiscFollowUpBeforeEvent' && !findRow(PB, row => row.kind === 'followUp' && row.to?.date === '2026-11-20'), PB && PB.questions.map(q => q.row));
 
   /* ---- C10b 沒有確認題：reason 必填並存入 ---- */
   const evNone = await evRun({ type: 'event', text: '11 月 7 日丁餐廳只是問候，沒有任何新安排。', date: '2026-11-07' }, ['event:event-none']);
@@ -201,10 +252,12 @@ try {
   const idF = 'in-' + evFail.sub.j.id;
   const snapshotCounts = () => { const st = state(); return { inputs: st.inputs.filter(i => i.id === idF).length, events: (st.events || []).filter(e => (e.relatedIds || []).includes(idF)).length, tasks: st.tasks.length, effects: (st.inputs.find(i => i.id === idF) || { effects: [] }).effects.length }; };
   const c0 = snapshotCounts();
-  mode('event:event-follow');
+  // 重試以獨立跟進建議驗證不重複，避免與其他測試的待決行相撞。
+  const retryReplay = path.join(DATA, 'replay-event.json');
+  fs.writeFileSync(retryReplay, JSON.stringify({ summary: '重試測試。', grade: 'said', read: { summary: '已讀原話及附件。', highlights: [] }, contrasts: [], items: [{ kind: 'followUp', date: '2026-11-28', action: '回覆戊餐廳文件', why: '需要跟進文件。' }] }));
   seen0 = await A.seen();
-  await A.post('/api/retry', { runId: evFail.r.id });
-  const rRetry = await A.newRun(seen0, x => x.kind === 'note' && x.noteType === 'event');
+  let rRetry;
+  try { await A.post('/api/retry', { runId: evFail.r.id }); rRetry = await A.newRun(seen0, x => x.kind === 'note' && x.noteType === 'event'); } finally { fs.rmSync(retryReplay, { force: true }); }
   const c1 = snapshotCounts();
   ok('C11 重試成功，輸入仍只有一項、事件紀錄不重複、任務與效果不因重做而增加', rRetry && rRetry.state === 'done' && c1.inputs === 1 && c1.events === c0.events && c1.tasks === c0.tasks && c1.effects === 0, { c0, c1 });
   ok('C11 重試給 Zero 的清單仍有文字版', rRetry && /文字版：files\/重做\.docx\.md/.test(fs.readFileSync(path.join(DATA, 'sandbox', rRetry.id, 'event.md'), 'utf8')));
@@ -214,17 +267,18 @@ try {
   const deb = await A.post('/api/intake', { kind: 'note', type: 'debrief', text: '今日與己餐廳見面，對方說會考慮。', commitment: 'partly', followUp: '2026-11-25' });
   const rDeb = await A.newRun(seen0, x => x.kind === 'note' && x.noteType === 'debrief');
   const inD = state().inputs.find(i => i.id === 'in-' + deb.j.id), PD = inD && inD.packId && pack(inD.packId);
-  const fuD = PD && PD.questions.find(q => (q.options || []).some(o => o.apply && o.apply.op === 'addFollowUp'));
-  ok('C12 會後紀錄的跟進日期：外殼補一條跟進題（仍要確認才入日程），尚未寫任務', rDeb && rDeb.state === 'done' && fuD && fuD.options[0].apply.date === '2026-11-25' && !state().tasks.some(t => t.dueAt === '2026-11-25'), PD && PD.questions.map(q => q.ask));
-  if (PD) { seen0 = await A.seen(); await A.answer(PD); await A.newRun(seen0, x => x.kind === 'ask' && x.ref === PD.id); }
-  ok('C12 確認後跟進日期入日程', state().tasks.some(t => t.owner === 'founder' && t.dueAt === '2026-11-25' && /跟進與/.test(t.title)), state().tasks.filter(t => t.dueAt).map(t => [t.title, t.dueAt]));
+  const debriefTasks = state().tasks.filter(t => t.fromInput === inD.id && t.owner === 'founder' && t.dueAt === '2026-11-25');
+  const debriefEffect = (inD.effects || []).find(e => debriefTasks.some(t => t.id === e.targetId));
+  ok('C12 創辦人填寫的跟進日期處理後已入日程', rDeb && rDeb.state === 'done' && inD.via === 'debrief' && debriefTasks.length === 1, { run: rDeb?.state, tasks: debriefTasks });
+  ok('C12 跟進日期由即時套用的 -fa 題目包處理', !!debriefEffect && /-fa$/.test(debriefEffect.packId), debriefEffect);
+  if (PD && /-cl$/.test(PD.id)) { seen0 = await A.seen(); await A.answer(PD); await A.newRun(seen0, x => x.kind === 'ask' && x.ref === PD.id); }
 
   /* ---- C17 請 Zero 做一件事（帶附件、來源）：登記成輸入，進度跟問題包 ---- */
   seen0 = await A.seen();
   const ad = await A.post('/api/intake', { kind: 'note', type: 'adhoc', text: '請準備一頁簡介，星期五要。', files: [file('參考.md', '# 參考資料')], date: '2026-11-07' });
   const rAd = await A.newRun(seen0, x => x.kind === 'note' && x.noteType === 'adhoc');
   const inAd = state().inputs.find(i => i.id === 'in-' + ad.j.id);
-  ok('C17 請 Zero 做一件事：登記成輸入（via adhoc），附件封存、進度為等你確認，不帶事件日期', rAd && rAd.state === 'done' && inAd && inAd.via === 'adhoc' && inAd.files.length === 1 && fs.existsSync(path.join(DATA, inAd.files[0])) && inAd.status === 'awaitingFounder' && inAd.packId && !('eventDate' in inAd), inAd);
+  ok('C17 請 Zero 做一件事：登記成輸入（via adhoc），附件封存、進度為等你確認，保留表格日期及網頁渠道', rAd && rAd.state === 'done' && inAd && inAd.via === 'adhoc' && inAd.files.length === 1 && fs.existsSync(path.join(DATA, inAd.files[0])) && inAd.status === 'awaitingFounder' && inAd.packId && inAd.eventDate === '2026-11-07' && inAd.channel === 'web', inAd);
   ok('C16 臨時工作擬出問題包：收尾值 asked', (state().runs || []).find(x => x.id === rAd.id)?.ending === 'asked');
   ok('C17 附件在給 Zero 的要求內', /files\/參考\.md/.test(fs.readFileSync(path.join(DATA, 'sandbox', rAd.id, 'note.md'), 'utf8')));
   { const PAd = pack(inAd.packId); seen0 = await A.seen(); await A.answer(PAd); await A.newRun(seen0, x => x.kind === 'ask' && x.ref === PAd.id); ok('C17 問題包答完：輸入為已處理', state().inputs.find(i => i.id === inAd.id).status === 'processed'); }

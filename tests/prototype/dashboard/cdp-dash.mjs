@@ -47,6 +47,14 @@ async function go(u, w = 1440, h = 900) { await send('Emulation.setDeviceMetrics
 await send('Page.enable'); await send('Runtime.enable');
 try {
   await go('dashboard');
+  // 聯絡人頁眉題：保持原字句；手機各段不拆字，桌面保持一行。
+  for (const width of [390, 1440]) {
+    await go('dashboard/brain/pipeline', width, 900);
+    const crumbs = await waitFor(() => ev(`(()=>{const e=document.querySelector('#desk-head .ident .eyebrow'),s=e&&[...e.querySelectorAll('.crumb-seg')],d=window.SOS_NAMES.dash;if(!e||s.length!==4)return null;return {text:e.textContent,parts:s.map(x=>x.textContent),expectedParts:[d.shell,d.navRun,d.brain,d.brain_pipeline],expected:[d.shell,d.navRun,d.brain,d.brain_pipeline].join(' · '),rects:s.map(x=>x.getClientRects().length),tops:s.map(x=>x.getBoundingClientRect().top)}})()`));
+    ok('聯絡人頁眉題字句及各段不斷行：' + width, !!crumbs && crumbs.text === crumbs.expected && crumbs.parts.every((s, i) => s === crumbs.expectedParts[i]) && crumbs.rects.every(n => n === 1), crumbs);
+    if (width === 1440) ok('聯絡人頁眉題桌面一行', !!crumbs && crumbs.tops.every(y => y === crumbs.tops[0]), crumbs);
+  }
+  await go('dashboard');
   // 一個殼（決定二十五）：CrewZero 同監察台同一列導航，待決事項分頁就係去 CrewZero 嘅入口
   ok('公司現況：導航有待決事項分頁（CrewZero）', await ev(`document.querySelector('nav.tabs a[data-tab="pending"]').getAttribute('href')==='/'`));
   ok('示範標記顯示', (await text('#sample')).includes('示範資料'));
@@ -61,7 +69,7 @@ try {
   ok('壓縮條：全部、每站一格、其他工作；有下一個對外動作小旗', await ev(`document.querySelector('.st-stage[data-scope="all"]')&&document.querySelector('.st-stage[data-scope="other"]')&&document.querySelectorAll('.stages .st-stage').length>=4&&!!document.querySelector('.strip-cap .flag')`));
   // 新版首頁（設計稿 2026-10-28）：待你處理只列三個數同首項，首項得一個主入口去 CrewZero
   ok('待你處理：三個數、首項一個入口去 CrewZero', await ev(`(()=>{const a=[...document.querySelectorAll('#needs #todo a')];return document.querySelectorAll('#needs .needn').length===3 && a.length===1 && /^\\/#\\/ask\\//.test(a[0].getAttribute('href'))})()`), await text('#needs'));
-  ok('監察台冇作答框', await ev(`!document.querySelector('textarea,input[type=radio],form')`));
+  ok('監察台沒有題目包作答表格，頁頂交給 Zero 收起', await ev(`!!document.querySelector('#give-open') && !!document.querySelector('#tell-form') && document.querySelector('#tell-form').hidden && !document.querySelector('#app form, #app input[type=radio], #app textarea, #ask-form, #ask-questions')`));
   // 示範今日唯一一項係 21:00 AI 開工；過咗 21:00 會變明日；未來兩星期日程已搬去業務路徑頁
   await go('dashboard/path');
   ok('未來兩星期（業務路徑頁）：有逾期同今日（21:00 後係明日）', (await text('#schedule-panel #schedule')).includes('已逾期') && /今日|明日/.test(await text('#schedule-panel #schedule')));
@@ -89,7 +97,7 @@ try {
   await click('#modal-close');
   // 業務路徑：時間線
   await go('dashboard/path');
-  ok('業務路徑：只有一個入口「告訴 Zero 一件事」，去首頁的盒', await ev(`[...document.querySelectorAll('#reqbar a')].map(a=>a.getAttribute('href')+'|'+a.textContent.trim()).join()==='/#quick-input|告訴 Zero 一件事 →'`), await ev(`[...document.querySelectorAll('#reqbar a')].map(a=>a.getAttribute('href')+'|'+a.textContent.trim()).join()`));
+  ok('業務路徑：只有一個入口「告訴 Zero 一件事」，去首頁的盒', await ev(`[...document.querySelectorAll('#reqbar a')].map(a=>a.getAttribute('href')+'|'+a.textContent.trim()).join()==='/#quick-input|交給 Zero 一件事 →'`), await ev(`[...document.querySelectorAll('#reqbar a')].map(a=>a.getAttribute('href')+'|'+a.textContent.trim()).join()`));
   await click('#view-timeline');
   ok('時間線：有今日線、試行期、目標日、決定期限、訪問日', await ev(`!!document.querySelector('.tl-today') && !!document.querySelector('.tl-bar') && document.querySelectorAll('.tl-dia').length>=4 && !!document.querySelector('.tl-dl.od') && document.querySelectorAll('.tl-iv').length>=4`));
   ok('時間線：冇日子嘅站放「未定日期」', (await text('#undated')).includes('首批續訂'));
@@ -137,12 +145,19 @@ try {
   // 首頁「告訴 Zero 一件事」：頁頭導航有公司現況分頁；交一件臨時工作全程
   await go(''); await waitFor(() => has('nav.tabs a[data-tab="overview"]')); // 三份測試並行時首頁要多於 1.6 秒才畫好：等導航出現才核對
   ok('首頁同一列導航有公司現況分頁', await ev(`document.querySelector('nav.tabs a[data-tab="overview"]').getAttribute('href')==='/dashboard'`));
-  ok('首頁「告訴 Zero 一件事」有三個選項：發生了一件事、請 Zero 做一件事、想改計劃', await has('#quick-event') && await has('#quick-adhoc') && await has('#quick-order') && (await ev(`document.querySelector('#tell-form').hidden`)), await text('#tell-intents'));
+  ok('頁頂入口收起，提供兩個可選提示', await has('#quick-adhoc') && await has('#quick-order') && (await ev(`document.querySelector('#tell-form').hidden`)), await text('#tell-intents'));
+  await click('#give-open');
+  ok('展開後說明完整，Google 連結欄先隱藏', await ev(`document.querySelector('#tell-intro').textContent===window.SOS_NAMES.ui.giveLead && document.querySelector('.give-link-fields').hidden && !!document.getElementById('give-link-open')`));
+  await click('#give-link-open');
+  ok('按加 Google 連結才顯示輸入欄', await ev(`!document.querySelector('.give-link-fields').hidden && document.activeElement.id==='quick-link'`));
   await click('#quick-adhoc');
-  ok('選「請 Zero 做一件事」後展開表格，說明先擬範圍', !(await ev(`document.querySelector('#tell-form').hidden`)) && (await text('#tell-after')).includes('先擬範圍'), await text('#tell-form'));
+  ok('選「請 Zero 做一件事」後顯示選取狀態', await ev(`!document.querySelector('#tell-form').hidden && document.querySelector('#quick-adhoc').getAttribute('aria-pressed')==='true' && document.querySelector('#quick-order').getAttribute('aria-pressed')==='false'`), await text('#tell-form'));
+  await ev(`(()=>{const original=window.fetch;window.__giveRequests=[];window.fetch=function(url,opts){if(String(url).includes('/api/intake')&&opts&&opts.body)window.__giveRequests.push(JSON.parse(opts.body));return original.apply(this,arguments)}})()`);
   await ev(`document.querySelector('#quick-text').focus()`); await send('Input.insertText', { text: '幫我擬一張聖誕咖啡禮盒推廣頁，下星期五前要。' });
   await click('#quick-send');
-  ok('交咗：顯示已收到，並有「查看回饋」', await waitFor(async () => (await text('#quick-note')).includes('已收到') && await has('#quick-track'), 20000), await text('#quick-note'));
+  ok('交咗：顯示已收到，並有「查看回饋」', await waitFor(async () => (await text('.give-receipt')).includes('已收到') && await has('#quick-track'), 20000), await text('#quick-note'));
+  ok('選「請 Zero 做一件事」送出 adhoc；沒有選日期時不帶日期', await ev(`window.__giveRequests.length===1 && window.__giveRequests[0].type==='adhoc' && !('date' in window.__giveRequests[0])`), await ev(`window.__giveRequests.map(x=>x.type)`));
+  ok('回條保留收起框、本地粗體時間及內容摘要', await ev(`(()=>{const r=document.querySelector('.give-receipt'),b=r&&r.querySelector('b'),s=window.SOS_DESK.giveState.sent,d=s&&new Date(s.at),pad=n=>String(n).padStart(2,'0');return !!r&&!r.hidden&&!!b&&b.textContent===window.SOS_NAMES.t('giveReceivedTime',{t:(d.getMonth()+1)+' 月 '+d.getDate()+' 日 '+pad(d.getHours())+':'+pad(d.getMinutes())})&&r.textContent.includes('幫我擬一張聖誕咖啡禮盒')&&!document.querySelector('.give-bar').hidden})()`));
   const recentInput = await waitFor(() => ev(`(()=>{const d=document.querySelector('#recent-inputs'),li=[...document.querySelectorAll('#recent-list li')].find(x=>x.textContent.includes('聖誕咖啡禮盒推廣頁'));return d&&li?{id:li.dataset.input,details:d.tagName==='DETAILS',open:d.open,rows:d.querySelectorAll('#recent-list li').length,feedback:!!li.querySelector('[data-feedback]'),answer:!!li.querySelector('[data-answer]')}:null})()`), 40000);
   ok('交咗：「最近交給 Zero 的事」收起、最多三行，這一件只有「查看回饋」', recentInput && recentInput.details && !recentInput.open && recentInput.rows <= 3 && recentInput.feedback && !recentInput.answer, recentInput);
   const answerPack = await waitFor(async () => {
@@ -150,13 +165,45 @@ try {
     const input = (home.inputs || []).find(x => x.id === (recentInput || {}).id);
     return input && input.packId ? input.packId : null;
   }, 40000);
-  const answerHref = answerPack && await waitFor(() => ev(`(()=>{const r=document.querySelector('[data-todo="${answerPack}"]'),a=r&&r.querySelector('a[href^="#/ask/"]');return a&&a.getAttribute('href')})()`), 40000);
-  ok('AI 擬好問題後，作答入口留在「接下來」或其他待決事項', typeof answerHref === 'string' && answerHref.startsWith('#/ask/'), answerHref);
+  const answerHref = answerPack && await waitFor(() => ev(`(()=>{const r=document.querySelector('[data-todo="${answerPack}"]'),a=r&&r.querySelector('a[href^="#/ask/"]')||Array.from(document.querySelectorAll('#u04-optional a[href^="#/ask/"]')).find(x=>x.getAttribute('href').startsWith('#/ask/${answerPack}/'));if(a&&a.closest('details'))a.closest('details').open=true;return a&&a.getAttribute('href')})()`), 40000);
+  ok('AI 擬好問題後，作答入口留在待決清單或可再補充', typeof answerHref === 'string' && answerHref.startsWith('#/ask/'), answerHref);
   await go(answerHref || '#/');
-  ok('由待決事項的入口可打開作答問題包', await waitFor(async () => (await ev('location.hash')).startsWith('#/ask/') && (await ev('document.body.innerText')).includes('測試單張')));
+  // 84 之後直接交的『請 Zero 做一件事』整理成確認單，題目由 Zero 擬，不再含固定字眼
+  ok('由待決事項的入口可打開確認單並可作答（84 之後交辦整理成確認單）', await waitFor(async () => (await ev('location.hash')).startsWith('#/ask/') && await ev("!!document.querySelector('#u02-grasp') && document.body.innerText.includes('聖誕咖啡禮盒推廣頁') && !!document.querySelector('#go-main') && !document.querySelector('#go-main').disabled")));
   // 監察台即時見到臨時工作
   await go('dashboard/team');
   ok('監察台看板：里程碑以外見到新臨時工作', (await text('#kanban .kcol[data-col="adhoc"]')).includes('測試推廣單張'));
+  // 其他頁送出後即使外殼尚未登記，重新載入的回饋仍顯示處理中並重試。
+  await go('dashboard'); await click('#give-open'); await click('#quick-adhoc');
+  await ev(`window.__crossCalls=[];window.__crossFetch=window.fetch;window.fetch=function(u,o){if(String(u).includes('/api/intake') && o && o.body)window.__crossCalls.push(JSON.parse(o.body));return window.__crossFetch.apply(this,arguments)}`);
+  await ev(`document.querySelector('#quick-text').value='跨頁回饋測試';document.querySelector('#quick-text').dispatchEvent(new Event('input',{bubbles:true}))`);
+  await click('#give-link-open'); await ev(`document.querySelector('#quick-link').value='https://example.com/bad';document.querySelector('#quick-link').dispatchEvent(new Event('input',{bubbles:true}))`); await click('#quick-send');
+  ok('未加入的無效連結阻止送出並顯示原因', await ev(`document.querySelector('#quick-note').textContent===window.SOS_NAMES.ui.tellLinkBad && window.__crossCalls.length===0`));
+  await ev(`document.querySelector('#quick-link').value='https://docs.google.com/document/d/test';document.querySelector('#quick-link').dispatchEvent(new Event('input',{bubbles:true}))`); await click('#quick-send');
+  const crossHref = await waitFor(() => ev(`document.querySelector('#quick-track')?.getAttribute('href')`), 20000);
+  ok('未按加入的有效 Google 連結隨送出記錄', !!crossHref && await ev(`window.__crossCalls.length===1 && window.__crossCalls[0].text.includes('https://docs.google.com/document/d/test') && window.SOS_DESK.giveState.sent.links.includes('https://docs.google.com/document/d/test')`));
+  if (crossHref) {
+    const intercept = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{const old=window.fetch;window.__inputReads=0;window.fetch=function(u,o){if(String(u).includes('/api/input?id=')){window.__inputReads++;return Promise.resolve(new Response('{}',{status:404,headers:{'Content-Type':'application/json'}}))}return old.apply(this,arguments)}})()` });
+    await click('#quick-track'); await waitFor(() => ev(`location.hash.startsWith('#/feedback/')`));
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: intercept.identifier });
+    ok('其他頁送出後的回饋在 404 時顯示處理中並重讀', !!(await waitFor(() => ev(`window.__inputReads>=2 && !document.querySelector('#fb-missing') && !!document.querySelector('.fb-card, #feedback, [data-step]')`), 12000)));
+    await click('#give-open'); await ev(`window.__oldHead=document.querySelector('#desk-head');window.__focusBox=document.querySelector('#quick-text');window.__focusBox.focus();window.__focusBox.value='焦點測試';window.__focusBox.setSelectionRange(1,3)`);
+    await sleep(4000);
+    ok('回饋重畫後頁頂文字框保留焦點及選取範圍', await ev(`document.querySelector('#desk-head')!==window.__oldHead && document.activeElement===window.__focusBox && document.querySelector('#quick-text')===window.__focusBox && window.__focusBox.selectionStart===1 && window.__focusBox.selectionEnd===3`));
+    await ev(`window.__imeHead=document.querySelector('#desk-head');window.__focusBox.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}))`);
+    await sleep(4000);
+    ok('輸入法選字時延後回饋重畫', await ev(`document.querySelector('#desk-head')===window.__imeHead && document.activeElement===window.__focusBox`));
+    await ev(`window.__focusBox.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}))`);
+    ok('選字完畢後才重畫並保留焦點', !!(await waitFor(() => ev(`document.querySelector('#desk-head')!==window.__imeHead && document.activeElement===window.__focusBox`), 6000)));
+    await click('#quick-cancel');
+  }
+  // U01：每頁共用入口及手機展開狀態
+  for (const t of ['dashboard', 'dashboard/path', 'dashboard/team', 'proofread.html', '']) {
+    await go(t, 390, 844);
+    ok('手機頁頂有交給 Zero：' + t, await has('#give-open') && await ev(`document.querySelector('#tell-form').hidden`));
+    await click('#give-open');
+    ok('手機展開入口不橫向捲動：' + t, await ev(`!document.querySelector('#tell-form').hidden && document.documentElement.scrollWidth<=innerWidth && !!document.querySelector('#quick-date') && document.querySelectorAll('#tell-intents button').length===2`));
+  }
   // 手機闊度
   for (const t of ['dashboard', 'dashboard/path', 'dashboard/team']) {
     await go(t, 390, 844);

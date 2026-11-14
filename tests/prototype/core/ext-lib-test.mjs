@@ -92,10 +92,20 @@ const table = decl.tables[0], validValues = { f1: '文字', f2: { id: 'pc-1', na
 for (const [id, value] of Object.entries(validValues)) { const field = table.fields.find(item => item.id === id); ok(`validateRow：${field.type} 合格值`, E.validateRow(table, { [id]: value }).ok); const bad = field.type === 'text' ? 3 : field.type === 'number' ? '3' : field.type === 'money' ? { amountCents: 1.2, currency: 'HKD' } : field.type === 'date' ? '2026-02-30' : field.type === 'bool' ? 'true' : field.type === 'choice' ? 'o99' : field.type === 'stage' ? 's99' : { id: 'x', name: 3 }; ok(`validateRow：${field.type} 不合格值`, !E.validateRow(table, { [id]: bad }).ok); }
 ok('validateRow：不認識欄位代號不合格', !E.validateRow(table, { f99: 'x' }).ok);
 ok('validateRow：新增缺必填欄不合格，修改時不要求', !E.validateRow(table, {}, { requireAll: true }).ok && E.validateRow(table, {}, { requireAll: false }).ok);
+const b08Actors = ['pr-1', 'pc-2', 'ac-20261113-090000-ab12'].map(id => ({ id }));
+ok('validateRow：帶名單時接受三種名單內編號並拒絕名單外編號', b08Actors.every(actor => E.validateRow(table, { f2: { id: actor.id, name: '甲' } }, { actors: b08Actors }).ok) && !E.validateRow(table, { f2: { id: 'pr-9', name: '乙' } }, { actors: b08Actors }).ok);
+ok('validateRow：不帶名單時接受非空文字編號，拒絕空白及非文字', E.validateRow(table, { f2: { id: 'pr-1', name: '甲' } }).ok && ['', '  ', 5].every(id => !E.validateRow(table, { f2: { id, name: '甲' } }).ok));
+ok('validateRow：不帶名單時核對編號及名稱長度', E.validateRow(table, { f2: { id: '甲'.repeat(120), name: '乙'.repeat(80) } }).ok && !E.validateRow(table, { f2: { id: '甲'.repeat(121), name: '乙' } }).ok && !E.validateRow(table, { f2: { id: 'pr-1', name: '乙'.repeat(81) } }).ok);
+const actor120 = 'pc-' + 'x'.repeat(117), actor121 = 'pc-' + 'x'.repeat(118);
+ok('validateRow：有無名單均接受 120 字編號並拒絕 121 字編號', [undefined, [{ id: actor120 }, { id: actor121 }]].every(actors => E.validateRow(table, { f2: { id: actor120, name: '甲' } }, { actors }).ok && !E.validateRow(table, { f2: { id: actor121, name: '甲' } }, { actors }).ok));
+const longActorRows = E.readRows({ schema: 1, rows: [{ id: 'r3', v: { f2: { id: actor120, name: '甲' } } }] }, table);
+ok('readRows：120 字對象編號讀回有效', longActorRows.rows[0].v.f2.id === actor120 && !longActorRows.rows[0].v.f2.invalid && longActorRows.problems.length === 0, longActorRows);
 
 ok('readRows：整檔不是物件時回 bad', !!E.readRows([], table).bad);
 const readRows = E.readRows({ schema: 1, rows: [{ id: 'r1', v: { f1: 3, f5: 's99' } }] }, table);
 ok('readRows：不符種類的值標記 raw/invalid，未知工序歸 unsorted', readRows.rows[0].v.f1.invalid === true && readRows.rows[0].stage === 'unsorted' && readRows.problems.length >= 2, readRows);
+const oldActorRows = E.readRows({ schema: 1, rows: [{ id: 'r2', v: { f2: { id: 'pr-9', name: '乙' } } }] }, table);
+ok('readRows：已存名單外對象仍可讀取', oldActorRows.rows[0].v.f2.id === 'pr-9' && !oldActorRows.rows[0].v.f2.invalid && oldActorRows.problems.length === 0, oldActorRows);
 
 const rows = [
   { id: 'a', archived: false, v: { ...validValues, f1: '過期', f4: '2026-11-09', f5: 's1', f6: { amountCents: 100, currency: 'HKD' } } },

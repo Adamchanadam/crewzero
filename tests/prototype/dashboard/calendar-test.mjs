@@ -99,7 +99,10 @@ try {
   state = read(stateFile);
   state.runs = Array.from({ length: 200 }, (_, i) => ({ id: 'R' + i, trigger: 'schedule', slot: add(today, -i - 1), startedAt: add(today, -i - 1) + 'T15:00:00', state: i % 9 === 0 ? 'skipped' : i % 7 === 0 ? 'failed' : 'ended', ...(i % 9 === 0 ? { skipReason: 'alreadyRan' } : {}), label: '日常工作', summary: '夾具工作 ' + i })).reverse();
   for (let i = 1; i <= 90; i++) for (const n of [1, 2]) state.tasks.push({ id: 'F' + i + '-' + n, title: '夾具事項 ' + i + '-' + n, owner: 'founder', status: 'planned', dueAt: add(today, i) + 'T10:00', milestoneId: 'M1' });
+  state.tasks.push({ id: 'B5-OVERDUE', title: '逾期測試工作', owner: 'founder', status: 'planned', dueAt: add(today, -3) + 'T10:00', milestoneId: 'M1' });
   state.company.nextExternalAction = { text: '約客戶見面', milestoneId: 'M1', date: add(today, 3) };
+  state.company.assumptions = [{ id: 'H1', text: '需要驗證的假設', grade: 'said', status: 'open' }, { id: 'H2', text: '已歸檔的假設', grade: 'guess', status: 'dropped' }];
+  state.milestones.push({ id: 'M2', short: '已完成的里程碑', state: 'done', pathStatus: 'confirmed', order: 2 }, { id: 'M3', short: '未定日期的里程碑', state: 'not_started', pathStatus: 'confirmed', order: 3 });
   write(stateFile, state);
   write(path.join(DATA, 'ledger', 'schedule.json'), { mode: 'server', cadence: 'daily', runTime: '15:00', interviewWeekday: 3, approvedAt: new Date().toISOString(), autostart: { enabled: false } });
   server = spawn(process.execPath, [path.join(PROTO, 'server.mjs'), '--port', PORT], { cwd: PROTO, env: { ...clean, SOS_DATA: DATA, SOS_ADAPTER: FAKE, SOS_NO_OPEN: '1', CZ_NO_WELCOME: '1' }, stdio: 'ignore' });
@@ -117,6 +120,130 @@ try {
   const idleFrames = () => chrome.ev(`new Promise(done=>{const t=performance.now();requestAnimationFrame(()=>requestAnimationFrame(()=>done(performance.now()-t)));})`);
   const detail = () => chrome.ev(`(document.querySelector('#calendar-day')||{}).innerText||''`);
   const noOverflow = () => chrome.ev(`document.documentElement.scrollWidth<=document.documentElement.clientWidth`);
+
+  // F02：日程中的創辦人工作在項目下方展開更正選單；伺服器拒絕時不可顯示成功。
+  await chrome.go(BASE + '/dashboard/path', 390, 2200);
+  if (!await chrome.ev(`!!document.querySelector('#schedule-panel #schedule')`)) { await chrome.click('#schedule-panel .seg button:first-child'); await sleep(300); }
+  ok('F02 已完成里程碑可撤回，未定日期可展開日期欄', await chrome.ev(`(()=>{const a=document.querySelector('[data-f02-milestone="M2"]'),b=document.querySelector('[data-f02-milestone="M3"]');if(!a||!a.querySelector('[data-op=milestoneUndone]')||a.textContent.includes('定目標日')||a.textContent.includes('改目標日')||!b)return false;b.querySelector('button').click();return !!b.querySelector('input[type=date]')&&b.textContent.includes('儲存')&&b.textContent.includes('取消')})()`));
+  // N3：同處確認，失敗回到原狀；已完成的里程碑沒有停做按鈕。
+  ok('N3 未完成里程碑可展開確認，已完成不可停做', await chrome.ev(`(()=>{const a=document.querySelector('[data-n3-milestone="M1"]'),done=document.querySelector('[data-f02-milestone="M2"]');if(!a||done.querySelector('[data-n3-open]'))return false;a.querySelector('[data-n3-open]').click();return a.querySelector('[data-n3-open]').hidden&&!a.querySelector('.n3-confirm').hidden&&a.querySelectorAll('.n3-confirm li').length===3&&a.textContent.includes('名下 182 項工作')})()`));
+  await chrome.ev(`(()=>{const c=document.querySelector('[data-n3-milestone="M1"] .n3-confirm .f02-acts button:first-child');c.focus();document.querySelector('#view-timeline').click()})()`);
+  ok('B3a 確認框重畫後保留焦點', await chrome.ev(`(()=>{const a=document.querySelector('[data-n3-milestone="M1"]');return !!a&&!a.querySelector('.n3-confirm').hidden&&document.activeElement===a.querySelector('.n3-confirm .f02-acts button:first-child')})()`));
+  await chrome.ev(`window.__n3Fetch=window.fetch;window.__n3Body=null;window.fetch=function(u,o){if(String(u)==='/api/founder-op'){window.__n3Body=JSON.parse(o.body);return Promise.resolve(new Response(JSON.stringify({ok:false,message:'停做未支援'}),{status:400,headers:{'Content-Type':'application/json'}}));}return window.__n3Fetch.apply(this,arguments)};document.querySelector('[data-n3-milestone="M1"] [data-op=milestoneArchive]').click()`);
+  await sleep(300);
+  ok('N3 伺服器拒絕後顯示原文並收起確認，不假裝成功', await chrome.ev(`(()=>{const a=document.querySelector('[data-n3-milestone="M1"]');return window.__n3Body.op==='milestoneArchive'&&window.__n3Body.target==='M1'&&document.querySelector('#toast').textContent==='停做未支援'&&!a.querySelector('[data-n3-open]').hidden&&a.querySelector('.n3-confirm').hidden&&!document.querySelector('#n3-stopped')})()`));
+  await chrome.ev(`window.fetch=window.__n3Fetch`);
+  const f02Task = `[data-f02-task="T1"]`;
+  ok('F02 創辦人工作有完成及更多，選單初始收起', await chrome.ev(`(()=>{const r=document.querySelector('${f02Task}');return !!r&&!!r.querySelector('[data-op=taskDone]')&&r.querySelector('.f02-task-menu').hidden})()`));
+  await chrome.ev(`document.querySelector('${f02Task} .f02-acts > button:nth-child(2)').click()`);
+  ok('F02 沒有在職成員時不顯示改負責人，手機不橫向溢出', await chrome.ev(`(()=>{const r=document.querySelector('${f02Task}'),m=r.querySelector('.f02-task-menu');return !m.hidden&&m.querySelectorAll('button').length===3&&!m.textContent.includes('改負責人')&&getComputedStyle(m).position!=='absolute'&&getComputedStyle(m.querySelector('.f02-sep')).display==='none'&&document.documentElement.scrollWidth<=document.documentElement.clientWidth})()`));
+  await chrome.ev(`window.__f02Fetch=window.fetch;window.__f02Body=null;window.fetch=function(u,o){if(String(u)==='/api/founder-op'){window.__f02Body=JSON.parse(o.body);return Promise.resolve(new Response(JSON.stringify({ok:false,message:'測試拒絕'}),{status:400,headers:{'Content-Type':'application/json'}}));}return window.__f02Fetch.apply(this,arguments)};document.querySelector('${f02Task} [data-op=taskDone]').click()`);
+  await sleep(300);
+  ok('F02 伺服器拒絕時顯示原文且不假裝完成', await chrome.ev(`window.__f02Body.op==='taskDone'&&document.querySelector('#toast').textContent==='測試拒絕'&&!!document.querySelector('${f02Task} [data-op=taskDone]')&&!document.querySelector('${f02Task} .f02-undo')`));
+  await chrome.ev(`window.fetch=window.__f02Fetch`);
+  await chrome.go(BASE + '/dashboard/brain', 390, 2200);
+  ok('F02 生意大腦列出假設及已歸檔項目', await chrome.ev(`!!document.querySelector('[data-f02-assumption="H1"] .f02-grade')&&document.querySelector('[data-f02-assumption="H1"] .f02-grade').tagName==='SPAN'&&!!document.querySelector('[data-f02-assumption="H2"]')`));
+  await chrome.ev(`document.querySelector('[data-f02-assumption="H1"] .f02-acts button').click()`);
+  ok('F02 更正級別展開五個選擇', await chrome.ev(`(()=>{const p=document.querySelector('[data-f02-assumption="H1"] .f02-edit');return !p.hidden&&p.querySelectorAll('button').length===5})()`));
+  await chrome.ev(`window.__f02Fetch=window.fetch;window.__f02Body=null;window.fetch=function(u,o){if(String(u)==='/api/founder-op'){window.__f02Body=JSON.parse(o.body);return Promise.resolve(new Response(JSON.stringify({ok:true,affected:[]}),{status:202,headers:{'Content-Type':'application/json'}}));}return window.__f02Fetch.apply(this,arguments)};document.querySelector('#f02-assumptions details').open=true;document.querySelector('[data-f02-assumption="H2"] button').click()`);
+  await sleep(300);
+  ok('F02 已歸檔假設可不帶操作編號取回並顯示成功', await chrome.ev(`window.__f02Body.op==='restore'&&window.__f02Body.target==='H2'&&window.__f02Body.value.of==='assumptionDrop'&&!('opId' in window.__f02Body.value)&&document.querySelector('#toast').textContent===window.SOS_NAMES.ui.f02Restored&&!document.querySelector('#f02-response')`));
+  await chrome.ev(`window.fetch=window.__f02Fetch`);
+
+  // 重新載入時以伺服器資料建立近期取消項；模擬衝突及成功回應。
+  const f02ReloadScript = await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{const old=window.fetch;window.fetch=async function(u,o){if(String(u)==='/api/dashboard'){const r=await old.apply(this,arguments);if(!r.ok)return r;const j=await r.json();j.tasks.push({id:'B7-CANCEL',title:'近期取消測試',status:'cancelled',column:null,recentlyCancelled:true,owner:'founder',opId:'b7-original'},{id:'B7-NO-OP',title:'沒有操作編號的取消工作',status:'cancelled',column:null,recentlyCancelled:true,owner:'founder',cancelledAt:new Date().toISOString()});return new Response(JSON.stringify(j),{status:200,headers:{'Content-Type':'application/json'}})}if(String(u)==='/api/founder-op'){window.__b7Body=JSON.parse(o.body);const mode=sessionStorage.getItem('b7-mode');return new Response(JSON.stringify(mode==='changed'?{ok:false,error:'changed',affected:[{kind:'task',title:'近期取消測試',why:'changed',detail:'資料已有更新'}]}:mode==='needOpId'?{ok:false,error:'needOpId'}:{ok:true,affected:[]}),{status:mode?409:202,headers:{'Content-Type':'application/json'}})}return old.apply(this,arguments)}})()` });
+  await chrome.ev(`sessionStorage.setItem('b7-mode','changed')`);
+  await chrome.go(BASE + '/dashboard/path', 390, 2200);
+  if (!await chrome.ev(`!!document.querySelector('#schedule')`)) await chrome.click('#schedule-panel .seg button:first-child');
+  ok('F02 近期取消工作位於日程表尾並有分組標題', await chrome.ev(`(()=>{const l=document.querySelector('#schedule'),r=l.querySelector('[data-f02-task="B7-CANCEL"]');return !!r&&l.lastElementChild?.getAttribute('data-f02-task')==='B7-NO-OP'&&r.nextElementSibling===l.lastElementChild&&r.previousElementSibling.textContent===window.SOS_NAMES.ui.f02CancelledGroup})()`));
+  ok('F02 無操作編號的近期取消工作顯示已取消但沒有還原按鈕', await chrome.ev(`(()=>{const r=document.querySelector('[data-f02-task="B7-NO-OP"]');return !!r&&r.textContent.includes('沒有操作編號的取消工作')&&r.textContent.includes(window.SOS_NAMES.ui.f02CancelledShort)&&!r.querySelector('.f02-undo button')})()`));
+  await chrome.ev(`document.querySelector('[data-f02-task="B7-CANCEL"] .f02-undo button').click()`); await sleep(300);
+  ok('F02 還原衝突顯示受影響清單及專用提示，不顯示成功', await chrome.ev(`(()=>{const p=document.querySelector('#f02-response'),t=document.querySelector('#toast').textContent;return !!p&&p.textContent.includes('近期取消測試')&&p.textContent.includes('資料已有更新')&&t===window.SOS_NAMES.ui.f02RestoreChanged&&t!==window.SOS_NAMES.ui.f02Restored})()`));
+  await chrome.ev(`sessionStorage.setItem('b7-mode','needOpId')`); await chrome.go(BASE + '/dashboard/path', 390, 2200);
+  if (!await chrome.ev(`!!document.querySelector('#schedule')`)) await chrome.click('#schedule-panel .seg button:first-child');
+  await chrome.ev(`document.querySelector('[data-f02-task="B7-CANCEL"] .f02-undo button').click()`); await sleep(300);
+  ok('F02 缺少操作編號提示重新讀取，不顯示英文代碼', await chrome.ev(`document.querySelector('#toast').textContent===window.SOS_NAMES.ui.f02NeedOpId&&!document.querySelector('#toast').textContent.includes('needOpId')`));
+  await chrome.ev(`sessionStorage.removeItem('b7-mode')`);
+  await chrome.go(BASE + '/dashboard/path', 390, 2200);
+  if (!await chrome.ev(`!!document.querySelector('#schedule')`)) await chrome.click('#schedule-panel .seg button:first-child');
+  await chrome.ev(`document.querySelector('[data-f02-task="B7-CANCEL"] .f02-undo button').click()`); await sleep(300);
+  ok('F02 重新載入後按工作操作編號還原，空清單不出浮動框', await chrome.ev(`window.__b7Body.op==='restore'&&window.__b7Body.value.of==='taskCancel'&&window.__b7Body.target==='B7-CANCEL'&&window.__b7Body.value.opId==='b7-original'&&document.querySelector('#toast').textContent===window.SOS_NAMES.ui.f02Restored&&!document.querySelector('#f02-response')`));
+  await chrome.go(BASE + '/dashboard/path', 390, 2200);
+  if (!await chrome.ev(`!!document.querySelector('#schedule')`)) await chrome.click('#schedule-panel .seg button:first-child');
+  await chrome.ev(`document.querySelector('[data-f02-task="B7-CANCEL"] .f02-undo button').click()`); await sleep(300);
+  ok('F02 重新載入後使用工作資料的操作編號', await chrome.ev(`window.__b7Body.value.opId==='b7-original'`));
+  await chrome.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: f02ReloadScript.identifier });
+
+  // B2a：以隔離的網絡回應模擬地基讀回；不改真實帳本。
+  await chrome.go(BASE + '/dashboard/path', 390, 2200);
+  if (!await chrome.ev(`!!document.querySelector('#schedule')`)) { await chrome.click('#schedule-panel .seg button:first-child'); await sleep(200); }
+  ok('B2a 未來兩星期沒有其他要做的事區', await chrome.ev(`!document.querySelector('#schedule').textContent.includes('其他要做的事')`));
+  await chrome.ev(`(()=>{const r=document.querySelector('[data-f02-task="T1"]');r.querySelector('.f02-acts > button:nth-child(2)').click();r.querySelector('.f02-task-menu button').click();const i=r.querySelector('input');i.value='未完成的文字';i.dispatchEvent(new Event('input',{bubbles:true}));i.focus();i.setSelectionRange(2,5);document.querySelector('#view-timeline').click()})()`);
+  ok('B2a 重畫保留更多、編輯欄及輸入', await chrome.ev(`(()=>{const r=document.querySelector('[data-f02-task="T1"]');return !r.querySelector('.f02-task-menu').hidden&&r.querySelector('input').value==='未完成的文字'&&document.activeElement===r.querySelector('input')&&document.activeElement.selectionStart===2&&document.activeElement.selectionEnd===5})()`));
+  await chrome.ev(`window.__b2fetch=window.fetch;window.__b2data=null;window.__b2ops=[];window.fetch=async function(u,o){if(String(u)==='/api/dashboard'){if(!window.__b2data)window.__b2data=await (await window.__b2fetch.apply(this,arguments)).json();return new Response(JSON.stringify(window.__b2data),{status:200,headers:{'Content-Type':'application/json'}})}if(String(u)==='/api/founder-op'){const b=JSON.parse(o.body);window.__b2ops.push(b);if(b.op==='taskDone'){window.__b2data.tasks=window.__b2data.tasks.filter(t=>t.id!==b.target);window.__b2data.schedule=window.__b2data.schedule.filter(t=>t.taskId!==b.target)}if(b.op==='setTarget'){window.__b2data.milestones.find(m=>m.id===b.target).targetDate=b.value.date}if(b.op==='setTaskDue'){window.__b2data.tasks.find(t=>t.id===b.target).dueAt=b.value.date;window.__b2data.schedule=window.__b2data.schedule.filter(t=>t.taskId!==b.target)}if(b.op==='milestoneUndone'){window.__b2data.milestones.find(m=>m.id===b.target).state='active'}return new Response(JSON.stringify({ok:true,op:{id:'mock'}}),{status:202,headers:{'Content-Type':'application/json'}})}return window.__b2fetch.apply(this,arguments)};`);
+  await chrome.ev(`window.fetch('/api/dashboard').then(r=>r.json())`);
+  await chrome.ev(`(()=>{const r=document.querySelector('[data-f02-task="T1"]');let h=r.previousElementSibling;while(h&&!h.classList.contains('dh'))h=h.previousElementSibling;window.__b3Position={heading:h&&h.textContent,prev:r.previousElementSibling&&r.previousElementSibling.textContent,next:r.nextElementSibling&&r.nextElementSibling.textContent};r.querySelector('[data-op="taskDone"]').click()})()`); await sleep(500);
+  ok('B2a 完成後還原留在原日期分組及原位置', await chrome.ev(`(()=>{const r=document.querySelector('[data-f02-task="T1"]');if(!r||!r.querySelector('.f02-undo button'))return false;let h=r.previousElementSibling;while(h&&!h.classList.contains('dh'))h=h.previousElementSibling;const p=window.__b3Position;return !!h&&h.textContent===p.heading&&(r.previousElementSibling&&r.previousElementSibling.textContent)===p.prev&&(r.nextElementSibling&&r.nextElementSibling.textContent)===p.next})()`));
+  // 伺服器接受空日期，首次定日期可還原至未定日期。
+  await chrome.ev(`(()=>{const a=document.querySelector('[data-f02-milestone="M3"]');[...a.querySelectorAll('button')].find(b=>b.textContent==='定目標日').click();const i=a.querySelector('input');i.value=${JSON.stringify(add(today, 9))};i.dispatchEvent(new Event('input',{bubbles:true}));a.querySelector('.f02-edit button').click()})()`); await sleep(500);
+  ok('B3a 首次定日期可還原至空日期', await chrome.ev(`(()=>{const a=document.querySelector('[data-f02-milestone="M3"]');return !!a.querySelector('.f02-undo button')})()`));
+  // 操作詳情後，對話框要讀回新日期並可再次操作。
+  await chrome.ev(`(()=>{document.querySelector('#M1 > p:last-child button').click()})()`);
+  if (await chrome.ev(`!!document.querySelector('#modal [data-f02-milestone="M1"]')`)) {
+    await chrome.ev(`(()=>{const a=document.querySelector('#modal [data-f02-milestone="M1"]');[...a.querySelectorAll('button')].find(b=>b.textContent==='改目標日').click();const i=a.querySelector('input');i.value=${JSON.stringify(add(today, 18))};i.dispatchEvent(new Event('input',{bubbles:true}));a.querySelector('.f02-edit button').click()})()`); await sleep(500);
+    ok('B3a 詳情儲存後讀回並可還原', await chrome.ev(`(()=>{const a=document.querySelector('#modal [data-f02-milestone="M1"]');return !!a&&!!a.querySelector('.f02-undo button')&&!a.querySelector('.f02-undo button').disabled&&document.querySelector('#modal').textContent.includes('目標日已定為')})()`));
+    await chrome.ev(`document.querySelector('#modal [data-f02-milestone="M1"] .f02-undo button').click()`); await sleep(500);
+    ok('B3a 詳情還原後按鈕可用且顯示原日期', await chrome.ev(`(()=>{const a=document.querySelector('#modal [data-f02-milestone="M1"]');return !!a&&!a.querySelector('.f02-undo')&&[...a.querySelectorAll('button')].some(b=>b.textContent==='改目標日'&&!b.disabled)})()`));
+    await chrome.ev(`document.querySelector('#modal-close').click()`);
+  } else ok('B3a 可打開里程碑詳情', false);
+  await chrome.ev(`window.__b2ops=[]`);
+  await chrome.ev(`(()=>{const a=document.querySelector('[data-f02-milestone="M1"]');[...a.querySelectorAll('button')].find(b=>b.textContent==='改目標日').click();const i=a.querySelector('input');i.value=${JSON.stringify(add(today, 20))};i.dispatchEvent(new Event('input',{bubbles:true}));a.querySelector('.f02-edit button').click()})()`); await sleep(500);
+  await chrome.ev(`document.querySelector('[data-f02-milestone="M1"] .f02-undo button').click()`); await sleep(500);
+  ok('B2a redo 還原重送舊目標日', await chrome.ev(`(()=>{const a=window.__b2ops.filter(x=>x.op==='setTarget');return a.length===2&&a[1].value.date===${JSON.stringify(add(today, 12))}})()`));
+  // 改到兩星期以外仍在原日期分組，列出新日期及還原。
+  await chrome.ev(`(()=>{const r=document.querySelector('[data-f02-task="B5-OVERDUE"]');let h=r.previousElementSibling;while(h&&!h.classList.contains('dh'))h=h.previousElementSibling;window.__b3MovedHead=h&&h.textContent;r.querySelector('.f02-acts > button:nth-child(2)').click();r.querySelectorAll('.f02-task-menu button')[1].click();const i=r.querySelector('input');i.value=${JSON.stringify(add(today, 25))};i.dispatchEvent(new Event('input',{bubbles:true}));r.querySelector('.f02-edit button').click()})()`); await sleep(500);
+  ok('B3a 改日期到兩星期外留在原位，過去日期不能還原', await chrome.ev(`(()=>{const r=document.querySelector('[data-f02-task="B5-OVERDUE"]');if(!r)return false;let h=r.previousElementSibling;while(h&&!h.classList.contains('dh'))h=h.previousElementSibling;return !!h&&h.textContent===window.__b3MovedHead&&h.textContent==='已逾期'&&r.textContent.includes('日期已改為')&&!r.textContent.includes('已逾期')&&!r.classList.contains('od')&&!!r.querySelector('.f02-undo')&&!r.querySelector('.f02-undo button')})()`));
+  // 在詳情內撤回完成後，重新讀回的對話框仍能操作。
+  await chrome.ev(`document.querySelector('#M2 > p:last-child button').click()`);
+  await chrome.ev(`document.querySelector('#modal [data-op=milestoneUndone]').click()`); await sleep(500);
+  ok('B4 詳情撤回已完成後重開', await chrome.ev(`(()=>{const m=document.querySelector('#modal'),a=m&&m.querySelector('[data-f02-milestone="M2"]');return !!a&&!a.querySelector('[data-op=milestoneUndone]')&&m.textContent.includes('回到進行中')})()`));
+  await chrome.ev(`document.querySelector('#modal-close').click()`);
+  // 伺服器已接納但讀回未變：收起確認並鎖定至下一次資料確實改變。
+  await chrome.ev(`(()=>{const a=document.querySelector('[data-n3-milestone="M3"]');a.querySelector('[data-n3-open]').click();a.querySelector('[data-op=milestoneArchive]').click()})()`); await sleep(500);
+  ok('B3a 停做已送出未讀回時收起確認並保持停用', await chrome.ev(`(()=>{const a=document.querySelector('[data-n3-milestone="M3"]');return !!a&&a.querySelector('.n3-confirm').hidden&&a.querySelector('[data-n3-open]').disabled&&document.querySelector('#toast').textContent.includes('已送出')})()`));
+  await chrome.ev(`window.__b2data.milestones.find(m=>m.id==='M3').archivedAt=new Date().toISOString();window.dispatchEvent(new Event('focus'))`); await sleep(500);
+  ok('B3a 讀回停做後解除送出中', await chrome.ev(`(()=>{const a=document.querySelector('[data-n3-archived="M3"]');return !!a&&!!a.querySelector('[data-n3-restore]')&&!a.querySelector('[data-n3-restore]').disabled})()`));
+  await chrome.ev(`window.fetch=window.__b2fetch`);
+  // 以不同頁面讀回停做資料，檢查停做標記及零工作顯示。
+  state = read(stateFile); const b2Before = JSON.parse(JSON.stringify(state));
+  state.milestones.find(m => m.id === 'M3').archivedAt = new Date().toISOString();
+  state.milestones.find(m => m.id === 'M3').archivedBy = 'founder'; write(stateFile, state);
+  await chrome.go(BASE + '/dashboard/path', 390, 2200);
+  ok('B2a 零工作停做列不寫工作後半句', await chrome.ev(`(()=>{const r=document.querySelector('[data-n3-archived="M3"]');return !!r&&r.textContent.includes('未定日期的里程碑')&&r.textContent.includes('你停做')&&!r.textContent.includes('名下')&&!r.textContent.includes('項工作已暫停')})()`));
+  ok('B8 窄版路徑圖顯示灰色停做節點並可開啟詳情', await chrome.ev(`(()=>{const b=[...document.querySelectorAll('#plist .n3-stopped-row button')].find(e=>e.textContent.includes('未定日期的里程碑'));if(!b||!b.textContent.includes('已停做')||!b.closest('li').classList.contains('ret'))return false;b.click();const m=document.querySelector('#modal'),p=m&&m.querySelector('.m-body > p');return !!p&&p.textContent.includes('已停做')&&!p.textContent.includes('進行中')&&!!m.querySelector('[data-op=milestoneRestore]')&&!m.textContent.includes('名下工作 0 項')})()`));
+  await chrome.ev(`document.querySelector('#modal-close')?.click()`);
+  await chrome.ev(`document.querySelector('#view-timeline').click()`);
+  ok('B2a 停做里程碑不列未定日期或目標日', await chrome.ev(`document.querySelector('#timeline .nm.ret').textContent.includes('未定日期的里程碑')&&!document.querySelector('#undated').textContent.includes('未定日期的里程碑')&&!document.querySelector('#timeline .sched').textContent.includes('目標日：未定日期的里程碑')`));
+  await chrome.go(BASE + '/dashboard/path', 1440, 2200);
+  ok('B8 寬版路徑圖顯示灰色停做節點及狀態', await chrome.ev(`(()=>{const b=[...document.querySelectorAll('#pmap .pnode')].find(e=>(e.getAttribute('aria-label')||'').includes('未定日期的里程碑'));if(!b)return false;const label=[...document.querySelectorAll('#pmap .plab.retired')].find(e=>e.textContent.includes('未定日期的里程碑'));return b.getAttribute('aria-label').includes('已停做')&&!!label&&label.textContent.includes('已停做')&&!b.textContent.trim()})()`));
+  await chrome.ev(`(()=>{const b=[...document.querySelectorAll('.pnode')].find(e=>(e.getAttribute('aria-label')||'').includes('未定日期的里程碑'));if(b)b.click()})()`);
+  ok('B4 停做詳情顯示還原，狀態不顯示進行中或零工作', await chrome.ev(`(()=>{const m=document.querySelector('#modal'),p=m&&m.querySelector('.m-body > p');return !!m&&m.querySelector('[role=dialog]').getAttribute('aria-label').includes('未定日期的里程碑')&&p&&p.textContent.includes('已停做')&&!p.textContent.includes('進行中')&&!!m.querySelector('[data-op=milestoneRestore]')&&!m.textContent.includes('名下工作 0 項')})()`));
+  await chrome.go(BASE + '/dashboard/overview#M3', 390, 2200);
+  ok('B2a 公司現況路徑條不列停做里程碑，深連回到全部', await chrome.ev(`(()=>{const strip=document.querySelector('#strip');return !!strip&&!!strip.querySelector('[data-scope="all"][aria-pressed="true"]')&&!strip.textContent.includes('未定日期的里程碑')})()`));
+  state.milestones.find(m => m.id === 'M3').targetDate = add(today, 5);
+  state.tasks.push({ id: 'B3STOP', title: '停做里程碑測試工作', owner: 'founder', status: 'planned', dueAt: add(today, 5) + 'T10:00', milestoneId: 'M3' }); write(stateFile, state);
+  await chrome.go(BASE + '/dashboard/path', 390, 2200);
+  if (!await chrome.ev(`!!document.querySelector('#schedule')`)) await chrome.click('#schedule-panel .seg button:first-child');
+  ok('B3a 日程排除停做目標及工作', await chrome.ev(`(()=>{const e=document.querySelector('#schedule');return !!e&&!e.textContent.includes('停做里程碑測試工作')&&!e.textContent.includes('未定日期的里程碑')})()`));
+  // 決定期限的里程碑由待決事項的網址及原文對回；保留有明確連結的正常期限。
+  await chrome.ev(`(()=>{window.__b4fetch=window.fetch;window.fetch=async function(u,o){const r=await window.__b4fetch.apply(this,arguments);if(String(u)!=='/api/dashboard')return r;const j=await r.json(),day=${JSON.stringify(add(today, 5))};for(const [id,mid,text] of [['b4stop','M3','停做期限'],['b4live','M1','正常期限']]){const href='/#/ask/'+id;j.todo.push({id,href,text,milestoneId:mid});const item={kind:'decision',text:'決定期限：'+text,date:day,href,action:'去作答',overdue:false};j.schedule.push(item);j.calendar.items.push(item)}return new Response(JSON.stringify(j),{status:200,headers:{'Content-Type':'application/json'}})};window.dispatchEvent(new Event('focus'))})()`); await sleep(500);
+  ok('B4 日程期限排除停做但保留正常', await chrome.ev(`(()=>{const e=document.querySelector('#schedule');return !!e&&!e.textContent.includes('停做期限')&&e.textContent.includes('正常期限')})()`));
+  await chrome.click('#schedule-panel .seg button:last-child'); await pickDay(add(today, 5));
+  ok('B4 月曆期限排除停做但保留正常', await chrome.ev(`(()=>{const e=document.querySelector('#calendar-day');return !!e&&!e.textContent.includes('停做期限')&&e.textContent.includes('正常期限')})()`));
+  ok('B3a 月曆排除停做目標及工作', await chrome.ev(`(()=>{const e=document.querySelector('#calendar-day');return !!e&&!e.textContent.includes('停做里程碑測試工作')&&!e.textContent.includes('未定日期的里程碑')})()`));
+  await chrome.go(BASE + '/dashboard/team', 390, 2200);
+  ok('B4 看板全部排除停做里程碑工作', await chrome.ev(`(()=>{const k=document.querySelector('#kanban');return !!k&&document.querySelector('#kb-ms').value==='all'&&!k.textContent.includes('停做里程碑測試工作')&&k.textContent.includes('夾具事項')})()`));
+  write(stateFile, b2Before);
 
   await openCalendar(1440);
   const plannedCell = await chrome.ev(`(()=>{const e=document.querySelector('.cal-mark.planned');return e?{font:getComputedStyle(e).fontSize,h:e.getBoundingClientRect().height}:null;})()`);

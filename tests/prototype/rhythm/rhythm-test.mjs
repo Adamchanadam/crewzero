@@ -16,6 +16,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const results = []; const ok = (n, p, i) => { results.push({ name: n, pass: !!p, info: i }); console.log((p ? 'PASS ' : 'FAIL ') + n + (p ? '' : '  ' + JSON.stringify(i ?? '').slice(0, 300))); };
 freshTestOut(OUT);
 const DATA = path.join(OUT, 'data'), BASE = 'http://127.0.0.1:' + PORT;
+const simulatedIso = () => lib.localIso(new Date(Date.now() + JSON.parse(fs.readFileSync(path.join(DATA, 'founder', 'desk', 'sim-clock.json'), 'utf8')).offsetMs));
 fs.mkdirSync(DATA, { recursive: true });
 const get = async p => (await fetch(BASE + p)).json();
 const post = async (p, body) => { const r = await fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: BASE }, body: JSON.stringify(body) }); let j = null; try { j = await r.json(); } catch { } return { code: r.status, j }; };
@@ -31,7 +32,7 @@ const today = async () => (await get('/api/status')).today;
 async function idle(ms = 60000) { const t = Date.now(); while (Date.now() - t < ms) { const s = await get('/api/status'); if (!s.busy && !s.pending.length) { await sleep(400); const s2 = await get('/api/status'); if (!s2.busy && !s2.pending.length) return true; } await sleep(300); } return false; }
 function proofread() {
   const p = page(), order = p.path.milestones.map(m => m.id);
-  const machine = { format: 'startup-os.proofread-reply/0.1', page: p.page.id, company: p.company.name, confirmedAt: lib.localIso(), confirm: ['intake', 'order'], order, orderProposed: order, orderChanged: false, nextActionMilestone: 'm1', decided: [], edits: [], keptAsAI: [], tentativeKept: [], stillMissing: [], note: '', kinds: {}, kindsChanged: [] };
+  const machine = { format: 'startup-os.proofread-reply/0.1', page: p.page.id, company: p.company.name, confirmedAt: simulatedIso(), confirm: ['intake', 'order'], order, orderProposed: order, orderChanged: false, nextActionMilestone: 'm1', decided: [], edits: [], keptAsAI: [], tentativeKept: [], stillMissing: [], note: '', kinds: {}, kindsChanged: [] };
   const head = ['kind: proofread', 'ref: ' + p.page.id, 'option: confirm-with-edits', 'rev: 1', 'hash: ' + lib.fnv(JSON.stringify(p)), 'batch: false', 'shownAt: ' + lib.localIso()];
   return post('/api/submit', { kind: 'proofread', ref: p.page.id, text: head.join('\n') + '\n\n# 確認\n\n```json\n' + JSON.stringify(machine) + '\n```\n' });
 }
@@ -40,12 +41,25 @@ async function answer(P, pick) {
   P = JSON.parse(fs.readFileSync(path.join(DATA, 'asks', P.id + '.json'), 'utf8'));
   const done = answers(P.id);
   const list = P.questions.filter(q => !done[q.id]).map(q => { let v = pick ? pick(q) : q.value; if (v === undefined && q.bind === 'results') v = '沒有'; return v === undefined ? null : { id: q.id, value: v, ai: q.value, changed: JSON.stringify(v) !== JSON.stringify(q.value) }; }).filter(Boolean);
-  const machine = { format: 'startup-os.ask-reply/0.1', pack: P.id, confirmedAt: lib.localIso(), batch: list.map(a => a.id), answers: list };
+  const machine = { format: 'startup-os.ask-reply/0.1', pack: P.id, confirmedAt: simulatedIso(), batch: list.map(a => a.id), answers: list };
   const head = ['kind: ask-answer', 'ref: ' + P.id, 'option: confirm', 'rev: 1', 'hash: ' + (lib.packHash ? lib.packHash(P) : lib.fnv(JSON.stringify(P))), 'batch: false', 'shownAt: ' + lib.localIso()];
   const r = await post('/api/submit', { kind: 'ask-answer', ref: P.id, text: head.join('\n') + '\n\n# 答案\n\n```json\n' + JSON.stringify(machine) + '\n```\n' });
   await idle();
   return r;
 }
+// 確認單須取畫面雜湊，並以模擬時鐘日期確認每一行。
+async function answerSheet(P) {
+  const view = await get('/api/ask?id=' + encodeURIComponent(P.id));
+  if (!view.ok || !view.hash) throw new Error('未能取得確認單及雜湊：' + P.id);
+  const list = P.questions.map(q => ({ id: q.id, value: q.value, ...(q.kind !== 'money' ? { choice: 'accept' } : {}) }));
+  const machine = { format: 'startup-os.ask-reply/0.1', pack: P.id, confirmedAt: simulatedIso(), batch: list.map(a => a.id), answers: list, sheet: { basisDate: await today(), basisAssumed: false } };
+  const head = ['kind: ask-answer', 'ref: ' + P.id, 'option: confirm', 'rev: 1', 'hash: ' + view.hash, 'batch: false', 'shownAt: ' + simulatedIso()];
+  const r = await post('/api/submit', { kind: 'ask-answer', ref: P.id, text: head.join('\n') + '\n\n```json\n' + JSON.stringify(machine) + '\n```\n' });
+  if (r.code !== 200) throw new Error('確認單送出失敗：' + JSON.stringify(r));
+  if (!await idle()) throw new Error('確認單處理逾時：' + P.id);
+  return r;
+}
+const pendingFlag = state => Object.hasOwn(state.company.nextExternalAction, 'pendingUpdate') ? state.company.nextExternalAction.pendingUpdate : '未有欄位';
 const schedRuns = () => (st().runs || []).filter(r => r.trigger === 'schedule');
 // 推前一日：等計時器觸發嗰日嘅排程 run 做完
 async function advance() {
@@ -67,14 +81,14 @@ try {
   fs.mkdirSync(GUARD, { recursive: true });
   for (const e of fs.readdirSync(PROTO, { withFileTypes: true })) if (e.isFile()) fs.copyFileSync(path.join(PROTO, e.name), path.join(GUARD, e.name));
   fs.cpSync(path.join(PROTO, 'adapters'), path.join(GUARD, 'adapters'), { recursive: true });
-  let r0 = spawnSync(process.execPath, [path.join(GUARD, 'server.mjs'), '--port', String(Number(PORT) + 5)], { cwd: GUARD, env: { ...process.env, SOS_SIM: '1', SOS_DATA: '' }, timeout: 8000 });
+  let r0 = spawnSync(process.execPath, [path.join(GUARD, 'server.mjs'), '--port', String(Number(PORT) + 5)], { cwd: GUARD, env: { ...process.env, SOS_SHEETS: '1', SOS_SIM: '1', SOS_DATA: '' }, timeout: 8000 });
   ok('零：模擬模式冇獨立資料夾即拒絕啟動', r0.status === 1 && !fs.existsSync(path.join(GUARD, 'data')), r0.status);
-  r0 = spawnSync(process.execPath, [path.join(GUARD, 'server.mjs'), '--port', String(Number(PORT) + 5)], { cwd: GUARD, env: { ...process.env, SOS_SIM: '1', SOS_DATA: path.join(GUARD, 'data') }, timeout: 8000 });
+  r0 = spawnSync(process.execPath, [path.join(GUARD, 'server.mjs'), '--port', String(Number(PORT) + 5)], { cwd: GUARD, env: { ...process.env, SOS_SHEETS: '1', SOS_SIM: '1', SOS_DATA: path.join(GUARD, 'data') }, timeout: 8000 });
   ok('零：模擬模式指向程式本身嘅資料夾即拒絕啟動', r0.status === 1 && !fs.existsSync(path.join(GUARD, 'data')), r0.status);
 
   fs.mkdirSync(path.join(DATA, 'founder', 'desk'), { recursive: true });
   fs.writeFileSync(path.join(DATA, 'founder', 'desk', 'sim-clock.json'), JSON.stringify({ offsetMs: Date.parse(START) - Date.now(), at: new Date().toISOString() }));
-  srv = spawn(process.execPath, [path.join(PROTO, 'server.mjs'), '--port', PORT], { cwd: PROTO, env: { ...process.env, SOS_SIM: '1', SOS_DATA: DATA, SOS_ADAPTER: ADAPTER, SOS_NO_OPEN: '1' }, stdio: 'ignore' });
+  srv = spawn(process.execPath, [path.join(PROTO, 'server.mjs'), '--port', PORT], { cwd: PROTO, env: { ...process.env, SOS_SHEETS: '1', SOS_SIM: '1', SOS_DATA: DATA, SOS_ADAPTER: ADAPTER, SOS_NO_OPEN: '1' }, stdio: 'ignore' });
   // 機器忙時伺服器可能遲啲先起好：最多等 60 秒，起唔到就清楚報錯
   let up = false;
   await usePass(BASE);
@@ -169,22 +183,36 @@ try {
       ivAnswered = 1;
       s = st();
       ok('三：答訪問後下次訪問日更新（一星期後）', s.interviews.nextOn === lib.localIso(new Date(Date.parse(nextOn0) + 7 * 86400000)).slice(0, 10) && s.interviews.lastOn === (await today()), s.interviews);
-      // 文字答案走真實事件確認：AI 建議站點完成、證據級改變
-      const cf = openPacks().find(p => p.realEvent);
-      ok('三：訪問文字答案 → AI 建議（確認訪問答案），未確認唔改', cf && cf.title.startsWith(U.interviewConfirm) && st().milestones.find(m => m.id === 'm1').state !== 'done', cf && cf.title);
+      // 0.45.0 確認單路線（地基甲工作票 21f）：每週訪問文字答案是創辦人親口所講，普通行即時以創辦人身份確認寫入；
+      // 只有衝突、收支、同一件事才另出待決單。舊路線「未確認唔改」不再適用。
+      const input = [...(s.inputs || [])].reverse().find(x => x.kind === 'interview');
+      // 確認單按 sheet.inputId 找（2026-11-14 測試線）：里程碑完成而追問下一個對外動作時，外殼把 input.packId 改指追問包（run.mjs handleSheetConfirm 末段 followUpPack），
+      // 輸入維持「等你處理」直至答追問；以 input.packId 找確認單會找不到，令整段訪問核對被略過（第二輪全套後斷言由 55 減到 49）
+      // 次序照產品原本的 input.packId：有要決定的單（-cl）先取，否則取已自動確認的單（-fa）
+      const sheetsOfInput = input ? packs().filter(p => p.type === 'changeList' && p.sheet?.inputId === input.id) : [];
+      const cf = sheetsOfInput.find(p => !/-fa$/.test(p.id)) || sheetsOfInput.find(p => /-fa$/.test(p.id));
+      const atSheet = pendingFlag(s), beforeSheet = s.milestones.find(m => m.id === 'm1').state, autoAns = cf ? answers(cf.id) : {};
+      ok('三：訪問文字答案 → Zero 讀出里程碑改動，屬你親口所講即時寫入（確認單全部行已自動確認）', cf && cf.questions.some(q => q.row?.kind === 'milestone') && cf.questions.every(q => autoAns[q.id]?.auto === true) && beforeSheet === 'done', [cf && cf.questions.map(q => q.row), autoAns, beforeSheet]);
       if (cf) {
-        await answer(cf, q => q.value);
+        const unanswered = cf.questions.some(q => !answers(cf.id)[q.id]);
+        if (unanswered) await answerSheet(cf);
         s = st();
+        const afterSheet = pendingFlag(s);
         const m1 = s.milestones.find(m => m.id === 'm1'), m2 = s.milestones.find(m => m.id === 'm2');
         ok('三：確認後站點完成、下一站自動進行中', m1.state === 'done' && m2.state === 'active', s.milestones.map(m => m.id + ':' + m.state));
-        const cf2 = JSON.parse(fs.readFileSync(path.join(DATA, 'asks', cf.id + '.json'), 'utf8')), nad = cf2.questions.find(q => q.id === 'nad');
-        ok('三：小旗題加入同一份確認：AI 預填下一站要發生的事、小旗標「待更新」', nad && nad.options[0].rec && nad.options[0].apply.milestoneId === 'm2' && s.company.nextExternalAction.pendingUpdate === true && s.company.nextExternalAction.milestoneId === 'm1', [nad, s.company.nextExternalAction]);
+        const follow = openPacks().find(p => p.questions.some(q => q.id === 'nad'));
+        const nad = follow && follow.questions.find(q => q.id === 'nad');
+        ok('三：小旗題：AI 預填下一站要發生的事', nad && nad.options[0].rec && nad.options[0].apply.milestoneId === 'm2', nad);
+        // 地基甲核實（主線 11-14 01:2x 轉達）：同一張確認單沒有換下一個對外動作，確認時插「待更新」小旗並放出追問；有換就不插旗
+        ok('三：小旗標「待更新」（確認單沒有換下一個對外動作）', !cf.questions.some(q => q.row?.kind === 'nextAction') && s.company.nextExternalAction.pendingUpdate === true && s.company.nextExternalAction.milestoneId === 'm1', s.company.nextExternalAction);
         const dsh = await get('/api/dashboard');
-        ok('三：監察台：已完成嘅站唔再顯示待深化、小旗資料帶「待更新」', dsh.nextAction.pendingUpdate === true && dsh.milestones.find(m => m.id === 'm1').state === 'done', dsh.nextAction);
-        await answer(cf2, q => q.value);
+        ok('三：監察台：已完成嘅站唔再顯示待深化', dsh.milestones.find(m => m.id === 'm1').state === 'done', dsh.milestones.find(m => m.id === 'm1'));
+        ok('三：監察台小旗資料帶「待更新」', dsh.nextAction.pendingUpdate === true, dsh.nextAction);
+        if (follow) await answer(follow, q => q.value);
         s = st();
         ok('三：答咗小旗題，小旗移去下一站', s.company.nextExternalAction.milestoneId === 'm2' && !s.company.nextExternalAction.pendingUpdate, s.company.nextExternalAction);
-        eventDone = 'interview';
+        console.log('小旗時機：' + JSON.stringify({ 放題時讀回: atSheet, 確認後: afterSheet, 追問題確認後: pendingFlag(s), 確認方式: unanswered ? '手動確認' : '系統已自動確認' }));
+        if (m1.state === 'done' && m2.state === 'active') eventDone = 'interview';
       }
     } else if (iv && ivAnswered === 1) {
       // 第二次訪問：夾具令佢係第四次（每月覆核）；文字題全部「沒有」→ 唔開 AI
@@ -211,17 +239,19 @@ try {
     if (d === 5) {
       await post('/api/intake', { kind: 'note', type: 'event', text: '測試：第二站的對方已書面答覆同意試用。', date: await today(), files: [] });
       await idle(60000);
-      const cf = openPacks().find(p => p.realEvent && p.title.startsWith(U.eventConfirm));
+      const cf = openPacks().find(p => p.type === 'changeList' && p.questions.some(q => q.row?.kind === 'milestone'));
       const before = st().company.nextExternalAction;
-      ok('三：記錄真實事件 → AI 建議，經你確認先生效', cf && cf.questions.some(q => (q.options || []).some(o => o.apply && o.apply.op === 'markDone')), cf && cf.questions.map(q => q.ask));
-      if (cf) {
-        const target = cf.questions.find(q => (q.options || []).some(o => o.apply && o.apply.op === 'markDone')).options[0].apply.id;
-        await answer(cf, q => q.value);
+      const row = cf && cf.questions.find(q => q.row?.kind === 'milestone' && q.row.op === 'close');
+      const target = row && row.row.target;
+      ok('三：記錄真實事件 → AI 建議，經你確認先生效', row && st().milestones.find(m => m.id === target).state !== 'done', cf && cf.questions.map(q => q.row));
+      if (cf && target) {
+        await answerSheet(cf);
         s = st();
-        const cf2 = JSON.parse(fs.readFileSync(path.join(DATA, 'asks', cf.id + '.json'), 'utf8')), nad = cf2.questions.find(q => q.id === 'nad');
+        const follow = openPacks().find(p => p.questions.some(q => q.id === 'nad'));
+        const nad = follow && follow.questions.find(q => q.id === 'nad');
         ok('三：真實事件確認後站點完成、小旗題出現', s.milestones.find(m => m.id === target).state === 'done' && (before.milestoneId !== target || (nad && s.company.nextExternalAction.pendingUpdate)), [target, before, nad && nad.ask]);
-        if (nad) { await answer(cf2, q => q.value); s = st(); ok('三：答咗小旗題，小旗移站', s.company.nextExternalAction.milestoneId !== target && !s.company.nextExternalAction.pendingUpdate, s.company.nextExternalAction); }
-        eventDone = 'both';
+        if (nad) { await answer(follow, q => q.value); s = st(); ok('三：答咗小旗題，小旗移站', s.company.nextExternalAction.milestoneId !== target && !s.company.nextExternalAction.pendingUpdate, s.company.nextExternalAction); }
+        if (s.milestones.find(m => m.id === target).state === 'done' && eventDone === 'interview') eventDone = 'both';
       }
     }
     const tr = packOf('trial');

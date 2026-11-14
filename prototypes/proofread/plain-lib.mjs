@@ -19,7 +19,7 @@ export const ORIGINAL = new Set(['founder', 'founderNote', 'founderQuote', 'quot
 export const MARK = '〔含內部用語〕';
 // 唔掃、唔改嘅欄位。例外：裁判結論嘅假設變動（有 assumptionId、冇 text）入面嘅 change 係畫面文字（改寫後嘅假設內容）；
 // 轉強卡嘅假設變動 change 係列舉值（改寫／新增…），文字喺 text。
-const skip = (k, holder) => ORIGINAL.has(k) || (MACHINE.has(k) && !(k === 'change' && holder && typeof holder === 'object' && 'assumptionId' in holder && !('text' in holder)));
+const skip = (k, holder) => /[a-z0-9]Ids?$/.test(k) || ORIGINAL.has(k) || (MACHINE.has(k) && !(k === 'change' && holder && typeof holder === 'object' && 'assumptionId' in holder && !('text' in holder)));
 // 要加標記嘅命中類型（口語字只記警告，唔加標記）
 const SELF = ['code', 'section', 'date', 'field', 'level', 'jargon', 'tone'];
 
@@ -61,7 +61,7 @@ export function partsOf(seg) {
   return out.filter(p => p.t);
 }
 // 命中：AI 腔只計 AI 自己寫嘅字，引號入面引述嘅原文（外部文件、對方說話）唔計 AI 腔
-const issuesIn = t => NAMES.styleIssues(t).filter(i => i.kind !== 'tone').concat(NAMES.styleIssues(String(t).replace(/「[^」]*」|“[^”]*”/g, '「」')).filter(i => i.kind === 'tone'));
+const issuesIn = t => NAMES.styleIssues(t).filter(i => i.kind !== 'tone').concat([...String(t).matchAll(/\b(?:as|ms|ac)-\d{8}-\d{6}-[0-9a-f]{4}\b/g)].map(m => ({ kind: 'code', term: m[0] })), NAMES.styleIssues(String(t).replace(/「[^」]*」|“[^”]*”/g, '「」')).filter(i => i.kind === 'tone'));
 // 一段文字嘅命中：原話唔計；已加標記嘅格（已經照放）唔再計
 export function issuesOf(s) {
   if (typeof s !== 'string') return [];
@@ -171,12 +171,13 @@ function transform(t, ctx) {
   R('來源標籤', FILE_RE, () => '相關文件');
   R('級數', /(假設|口頭表示|實際行動|付出成本|形成依賴)(」?)（(未有人講過|有人講過|有人做過|有人付出代價|冇咗會痛)）/g, (m, a, q2, b) => NAMES.evName(b) === a ? a + q2 : m);
   R('級數', OLD_EV, m => NAMES.evName(m));
+  R('編號', /\b(?:as|ms|ac)-\d{8}-\d{6}-[0-9a-f]{4}\b/g, m => m.startsWith('as-') ? (look(ctx.assumptions, m) ? '假設' + q(ctx.assumptions[m]) : m) : m.startsWith('ms-') ? (look(ctx.milestones, m) ? '里程碑' + q(ctx.milestones[m]) : m) : (look(ctx.actors, m) || m));
   R('編號', /\bH\d{1,3}\b/g, m => look(ctx.assumptions, m) ? '假設' + q(ctx.assumptions[m]) : m);
   R('編號', /\bS\d{1,2}\b/g, m => look(ctx.routes, m) ? q(ctx.routes[m], 30) + '路線' : m);
   R('編號', /\bB\d{1,2}\b/g, m => look(ctx.claims, m) ? '論點' + q(ctx.claims[m]) : m);
   R('編號', /\bT\d{1,2}\b/g, m => { const c = look(ctx.cards, m); return c ? (c.title ? '轉強卡' + q(c.title) : '第 ' + c.n + ' 張轉強卡') : m; });
   R('編號', /\bR\d{1,3}\b/g, m => look(ctx.attacks, m) ? '紅方攻擊' + q(ctx.attacks[m]) : m);
-  R('編號', /\b[tm]\d{1,3}\b/g, m => look(ctx.tasks, m) ? '工作' + q(ctx.tasks[m]) : look(ctx.milestones, m) ? '站點' + q(ctx.milestones[m]) : m);
+  R('編號', /\b[tm]\d{1,3}\b/g, m => look(ctx.tasks, m) ? '工作' + q(ctx.tasks[m]) : look(ctx.milestones, m) ? '里程碑' + q(ctx.milestones[m]) : m);
   R('編號', /\bD\d{1,3}\b/g, m => look(ctx.decisions, m) ? '決定' + q(ctx.decisions[m]) : m);
   // 級數只喺證據級語境換：「同一級別」「採購級別」嘅「級別」唔係證據級（主線 2026-10-28 真機核對）
   R('級數', /([零一二三四])[級级](?!方程|別)/g, (m, d) => '「' + EV[LV[d]] + '」');

@@ -36,7 +36,7 @@ async function attach(file) {
 }
 async function home() {
   await chrome.go(BASE + '/#/', 1440, 1000);
-  await waitFor(() => chrome.ev('!!document.getElementById("quick-event")'));
+  await waitFor(() => chrome.ev('!!document.getElementById("give-open")'));
 }
 
 try {
@@ -49,7 +49,7 @@ try {
 
   /* ===== A：發生了一件事 → 請 Zero 做一件事 ===== */
   await home();
-  await chrome.click('#quick-event');
+  await chrome.click('#give-open');
   await attach(transcript);
   const shown = await waitFor(speakerCount);
   const lockedA = await sendState();
@@ -58,17 +58,29 @@ try {
   await sleep(400);
   const afterA = await sendState();
   ok('MS-02 轉去「請 Zero 做一件事」：送出鍵恢復可按', afterA && afterA.disabled === false, afterA);
-  ok('MS-03 轉去「請 Zero 做一件事」：送出鍵字句回到「' + N.ui.tellSend + '」', afterA && afterA.text === N.ui.tellSend, afterA);
+  ok('MS-03 轉去「請 Zero 做一件事」：送出鍵字句回到「' + N.ui.giveSubmit + '」', afterA && afterA.text === N.ui.giveSubmit, afterA);
+  await chrome.ev(`(async()=>{const st=await (await fetch('/api/status')).json(),old=document.getElementById('desk-head');const next=window.SOS_DESK.header({page:'pending',company:st.company,giveStatus:st});old.replaceWith(next)})()`);
+  ok('重畫頁頭後仍選「請 Zero 做一件事」，且不顯示講者確認', await chrome.ev(`document.getElementById('quick-adhoc').getAttribute('aria-pressed')==='true' && document.getElementById('quick-order').getAttribute('aria-pressed')==='false' && !document.querySelector('#minutes-speakers select') && document.getElementById('quick-send').textContent===window.SOS_NAMES.ui.giveSubmit`));
 
   /* ===== B：請 Zero 做一件事（附逐字稿）→ 發生了一件事 ===== */
+  await chrome.click('#quick-cancel');
   await home();
+  await chrome.click('#give-open');
   await chrome.click('#quick-adhoc');
   await attach(transcript);
   await sleep(1500);
   ok('MS-04 前提：「請 Zero 做一件事」附檔不會出現講者確認區', (await speakerCount()) === 0);
-  await chrome.click('#quick-event');
+  await chrome.click('#quick-adhoc');
   const shownB = await waitFor(speakerCount, 15000);
   ok('MS-05 轉回「發生了一件事」：重新檢查附件並出現講者確認區（不用移除再選檔）', shownB > 0, { shownB, note: await chrome.ev('document.getElementById("quick-note")?.innerText||""') });
+  await chrome.ev(`(()=>{const t=document.querySelector('#quick-text'),d=document.querySelector('#quick-date');t.value='測試草稿';t.dispatchEvent(new Event('input',{bubbles:true}));d.value='2026-11-12';d.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.give-heading button').click()})()`);
+  await chrome.click('#give-open');
+  ok('收起後重開：文字、日期、附件及講者確認保留', await chrome.ev(`document.querySelector('#quick-text').value==='測試草稿' && document.querySelector('#quick-date').value==='2026-11-12' && document.querySelectorAll('#tell-file-list li').length===1 && document.querySelectorAll('#minutes-speakers select').length>0`));
+  await chrome.click('#quick-adhoc');
+  await chrome.ev(`document.querySelector('.give-heading button').click()`); await chrome.click('#give-open');
+  ok('收起後重開：快捷提示保留', await chrome.ev(`document.querySelector('#quick-adhoc').getAttribute('aria-pressed')==='true'`));
+  await chrome.click('#quick-cancel'); await chrome.click('#give-open');
+  ok('取消後重開：文字、日期、附件、快捷提示及講者確認清空', await chrome.ev(`!document.querySelector('#quick-text').value && !document.querySelector('#quick-date').value && !document.querySelector('#tell-file-list li') && document.querySelector('#quick-adhoc').getAttribute('aria-pressed')==='false' && document.querySelector('#quick-order').getAttribute('aria-pressed')==='false' && !document.querySelector('#minutes-speakers select') && !window.SOS_DESK.giveState.minutesTell && !window.SOS_DESK.giveState.quickUnsure`));
   ok('MS-06 頁面沒有錯誤', chrome.errors.length === 0, chrome.errors);
 } catch (e) {
   ok('交事類型切換測試中斷', false, String(e && e.stack || e));

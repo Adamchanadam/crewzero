@@ -11,6 +11,7 @@ if (!PROTO || !outArg) throw new Error('用法：node review-fix-c-test.mjs <原
 const OUT = freshTestOut(outArg);
 const TEMP = makeTestTemp('crewzero-review-fix-c-');
 const load = name => import(pathToFileURL(path.join(PROTO, name)).href);
+const { newOpId, newInputId } = await load('store-lib.mjs');
 const money = await load('money-lib.mjs');
 const moneyStore = await load('money-store.mjs');
 const csv = await load('money-import.mjs');
@@ -45,11 +46,11 @@ function dirs(name) {
 }
 function server(DIR, override = {}) {
   const context = vm.createContext({
-    fs, path, crypto, process, Buffer, DIR, ROOT: PROTO, PORT: 4380, FOUNDER_OPS: path.join(DIR.ledger, 'founder-ops.json'), FOUNDER_OPS_LOCK: path.join(DIR.ledger, '.founder-ops.lock'), NAMES: ask.NAMES,
+    fs, path, crypto, process, Buffer, newOpId, newInputId, DIR, ROOT: PROTO, PORT: 4380, FOUNDER_OPS: path.join(DIR.ledger, 'founder-ops.json'), FOUNDER_OPS_LOCK: path.join(DIR.ledger, '.founder-ops.lock'), NAMES: ask.NAMES,
     localIso: () => '2026-11-11T12:00:00+00:00', readJSON: ask.readJSON, writeJSON: ask.writeJSON, fnv: ask.fnv, packHash: ask.packHash, readListStrict: ask.readListStrict, validateAskReply: ask.validateAskReply, parseFounderReply: ask.parseFounderReply,
     ...money, ...moneyStore, ...csv, ...people, ...limits,
     hasContactInfo: people.hasContactInfo, plain: value => !!value && typeof value === 'object' && !Array.isArray(value), own: (value, key) => Object.hasOwn(value || {}, key),
-    schedule: () => {}, certInfo: () => ({ host: 'test' }), companyStatus: () => ({ confirmed: true }), receiveNote: async () => ({ ok: true }), isDemoInstance: () => false, say: () => {},
+    schedule: () => {}, certInfo: () => ({ host: 'test' }), companyStatus: () => ({ confirmed: true }), receiveNote: async () => ({ ok: true }), isDemoInstance: () => false, isDemoData: () => false, readFounderOpsSnapshot: dash.readFounderOpsSnapshot, say: () => {},
     ...override
   });
   vm.runInContext(cut(serverSource, 'const minutesNote =', 'const removeMinuteFiles'), context);
@@ -90,10 +91,12 @@ function server(DIR, override = {}) {
 {
   const DIR = dirs('m5'), id = 'mb-2026-11-11-120000-112', paths = moneyStore.moneyPaths(DIR);
   write(path.join(paths.imports, `${id}.json`), { id, state: 'confirmed', rows: [] });
-  const blockedWrite = (file, value) => { if (path.resolve(file) === path.resolve(paths.founderOps)) { const error = new Error('locked'); error.code = 'EPERM'; throw error; } return ask.writeJSON(file, value); };
+  write(paths.money, baseMoney([{ ...receiptRecord(), source: 'import', importBatch: id, importKey: 'm5' }]));
+  let writeAttempted = false;
+  const blockedWrite = (file, value) => { if (path.resolve(file) === path.resolve(paths.founderOps)) { writeAttempted = true; const error = new Error('locked'); error.code = 'EPERM'; throw error; } return ask.writeJSON(file, value); };
   const s = server(DIR, { writeJSON: blockedWrite });
   const result = s.receiveMoney({ action: 'importUndo', id });
-  check('M5 撤銷操作檔被鎖回 busy 並保持批次', result.error === 'busy' && moneyStore.readImportBatch(DIR, id).batch?.state === 'confirmed', JSON.stringify(result));
+  check('M5 撤銷操作檔被鎖回 busy 並保持批次', writeAttempted && result.error === 'busy' && moneyStore.readImportBatch(DIR, id).batch?.state === 'confirmed', JSON.stringify(result));
 }
 
 // R15：在同一個受保護暫存實例直接執行外殼，仍可換入匯入紀錄與欄位對應。

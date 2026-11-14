@@ -50,7 +50,17 @@ for (const [name, input, ctx, want] of rows) {
   ok('狀態表 ' + name, !bad.length, bad.length ? bad.map(([k, v]) => `${k}: 要 ${JSON.stringify(v)} 得 ${JSON.stringify(got[k])}`) : got.code);
 }
 // 每個狀態都有名稱鍵，名稱表內有字
+const withdrawnStatus = inputStatus({ ...base, status: 'withdrawn' }, {});
+ok('撤回是終態', withdrawnStatus.code === 'withdrawn' && withdrawnStatus.tag === 'inStWithdrawn' && withdrawnStatus.button === 'feedback' && withdrawnStatus.steps.includes('withdrawn') && !withdrawnStatus.steps.includes('confirm'));
 for (const code of ['working', 'failed', 'awaiting', 'updated', 'noeffect']) { const t = inputStatus({ ...base, status: code === 'awaiting' ? 'awaitingFounder' : code === 'updated' || code === 'noeffect' ? 'processed' : 'unprocessed', effects: code === 'updated' ? [{ change: 'a' }] : [] }, { pack: pack(1), runs: code === 'failed' ? [run('failed')] : [] }); ok('狀態名稱存在：' + code, t.code === code && N.ui[t.tag], t.tag); }
+
+// 款項未記入的狀態優先次序與原有更新狀態
+const moneyWithEffect = inputStatus({ ...base, status: 'processed', effects: [{ targetKind: 'decision' }], moneyNotRecorded: 1 }, {});
+ok('有改動但款項未記入', moneyWithEffect.code === 'updated' && moneyWithEffect.tag === 'inStMoneyNotRecorded' && moneyWithEffect.moneyNotRecorded === true);
+const moneyWithoutEffect = inputStatus({ ...base, status: 'processed', effects: [], moneyNotRecorded: 1 }, {});
+ok('沒有改動且款項未記入', moneyWithoutEffect.code === 'noeffect' && moneyWithoutEffect.tag === 'inStMoneyNotRecorded');
+const effectWithoutMoney = inputStatus({ ...base, status: 'processed', effects: [{ targetKind: 'decision' }] }, {});
+ok('有改動且沒有款項未記入', effectWithoutMoney.tag === 'inStUpdated' && !('moneyNotRecorded' in effectWithoutMoney));
 
 /* ---------- B. 夾具＋資料層 ---------- */
 freshTestOut(OUT); fs.mkdirSync(OUT, { recursive: true });
@@ -60,6 +70,24 @@ const [idB, idD, idA, idF, idC, idE, idG, idH] = built.inputs;
 process.env.SOS_DATA = DATA;
 const lib = await import(pathToFileURL(path.join(PROTO, 'ask-lib.mjs')).href);
 const DIR = lib.dataDirs(PROTO);
+// 款項原因在清單與詳情均保留指定欄位，不帶其他資料。
+const issueRoot = path.join(OUT, 'money-issues');
+const issueDir = { data: path.join(issueRoot, 'data'), ledger: path.join(issueRoot, 'ledger') };
+fs.mkdirSync(issueDir.data, { recursive: true }); fs.mkdirSync(issueDir.ledger, { recursive: true });
+const issueInput = { ...base, moneyIssues: [
+  { fileOk: true, what: '購買材料', amountText: 'HK$123', reasonKey: 'invalidAmount', extra: '不交出' },
+  { fileOk: false, file: 'missing.jpg', files: ['a.jpg', 'b.jpg'] }
+] };
+const expectedIssues = [
+  { fileOk: true, what: '購買材料', amountText: 'HK$123', reasonKey: 'invalidAmount' },
+  { file: 'missing.jpg', files: ['a.jpg', 'b.jpg'], fileOk: false }
+];
+for (const detail of [false, true]) {
+  const issues = inputView(issueDir, issueInput, {}, { detail }).moneyIssues;
+  ok('款項原因欄位完整且只交指定欄位：' + (detail ? '詳情' : '清單'), JSON.stringify(issues) === JSON.stringify(expectedIssues));
+  ok('沒有款項原因時交空陣列：' + (detail ? '詳情' : '清單'), JSON.stringify(inputView(issueDir, base, {}, { detail }).moneyIssues) === '[]');
+  ok('款項原因不是陣列時交空陣列：' + (detail ? '詳情' : '清單'), JSON.stringify(inputView(issueDir, { ...base, moneyIssues: {} }, {}, { detail }).moneyIssues) === '[]');
+}
 const ds = dash.dashboardState(DIR, {});
 const all = ds.inputs.all;
 ok('真實進展頁清單包含文件類（不再過濾 via=doc）', all.some(v => v.via === 'doc') && all.length === 8, all.map(v => v.via).join(','));
@@ -84,7 +112,7 @@ const detA = inputView(DIR, st0.inputs.find(i => i.id === idA), { packs: lib.lis
 ok('等你確認：兩題未答、有 Zero 建議', detA.status.open === 2 && detA.qa.every(q => !q.answer && q.suggest), detA.qa.map(q => q.suggest));
 // 名稱表：未能讀取、類型判定固定字句
 ok('類型判定固定字句', N.fileJudge('a.pdf') === N.ui.attJudgeFull && N.fileJudge('a.docx') === N.ui.attJudgeNew && N.fileJudge('a.xls') === N.ui.attJudgeOld && N.fileJudge('a.png') === N.ui.attJudgeImg);
-ok('未能讀取原因：新格式三種及舊格式', /密碼/.test(N.unreadReason('a.docx', 'encrypted')) && /太大/.test(N.unreadReason('a.xlsx', 'too-big')) && /損壞/.test(N.unreadReason('a.pptx', 'corrupt')) && /另存為新版格式/.test(N.unreadReason('a.doc')) && /告訴 Zero/.test(N.unreadReason('a.docx')));
+ok('未能讀取原因：新格式三種及舊格式', N.unreadReason('a.docx', 'encrypted') === N.t('unreadReasonPassword', { page: N.ui.giveTitle }) && N.unreadReason('a.xlsx', 'too-big') === N.t('unreadReasonTooBig', { page: N.ui.giveTitle }) && N.unreadReason('a.pptx', 'corrupt') === N.t('unreadReasonCorrupt', { page: N.ui.giveTitle }) && N.unreadReason('a.doc') === N.t('unreadReasonOffice', { page: N.ui.giveTitle }) && N.unreadReason('a.docx') === N.t('unreadReasonConvert', { page: N.ui.giveTitle }));
 
 /* ---------- C. 伺服器：首頁資料、回饋卡、讀附件、更正來源連結 ---------- */
 const BASE = `http://127.0.0.1:${PORT}`;

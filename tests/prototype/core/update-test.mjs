@@ -78,6 +78,35 @@ try {
   ok('新項目安裝成 crewzero/（冇 startup-os/）', fs.existsSync(path.join(T2, 'ask.mjs')) && !fs.existsSync(path.join(PROJ2, 'startup-os')), fs.readdirSync(PROJ2));
   const u1 = run(UPDATE, [PROJ2]), u2 = run(UPDATE, [PROJ2, '--apply']);
   ok('已是最新：檢查同 --apply 都結束碼 0、講已是最新、一個檔都唔改', u1.status === 0 && u2.status === 0 && /與目前的插件版本.*相同/.test(u1.stdout) && /與目前的插件版本.*相同/.test(u2.stdout) && same(tree(T2), snap2), { u1: u1.stdout, u2: u2.stdout, err: u1.stderr });
+  /* 同版本修復：先固定測試插件，再以獨立項目核對公司資料。 */
+  const repairPlugin = path.join(OUT, 'repair-plugin'), repairProgram = path.join(repairPlugin, 'program');
+  const repairFiles = rules.programFiles(PROTO, ['MANIFEST.sha256']);
+  for (const file of repairFiles) {
+    const dest = path.join(repairProgram, ...file.split('/'));
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(path.join(PROTO, ...file.split('/')), dest);
+  }
+  fs.writeFileSync(path.join(repairProgram, 'MANIFEST.sha256'), rules.manifestOf(repairProgram, repairFiles).join('\n') + '\n');
+  fs.mkdirSync(path.join(repairPlugin, '.claude-plugin'), { recursive: true });
+  fs.writeFileSync(path.join(repairPlugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'crewzero', version: newVersion }));
+  for (const mode of ['改動', '缺失']) {
+    const proj = path.join(OUT, 'repair-' + mode); fs.mkdirSync(proj);
+    const installed = run(path.join(repairProgram, 'install.mjs'), [proj]);
+    const target = path.join(proj, 'crewzero'), data = path.join(target, 'data');
+    oldInstall(data, PROTO);
+    const file = 'FIRST-WEEK.md', targetFile = path.join(target, file);
+    if (mode === '改動') fs.appendFileSync(targetFile, '\n修復測試\n');
+    else fs.unlinkSync(targetFile);
+    const damaged = mode === '改動' ? sha(targetFile) : '';
+    const beforeData = tree(data), beforeCheck = tree(target);
+    const check = run(path.join(repairProgram, 'update.mjs'), [proj]);
+    const unchanged = same(tree(target), beforeCheck);
+    const applied = run(path.join(repairProgram, 'update.mjs'), [proj, '--apply']);
+    const backup = path.join(target, '.backup-' + newVersion);
+    const backed = mode === '改動' ? fs.existsSync(path.join(backup, file)) && sha(path.join(backup, file)) === damaged : fs.existsSync(backup) && !fs.existsSync(path.join(backup, file));
+    ok(`同版本${mode}一個程式檔：先詢問、備份並修復，公司資料逐檔不變且沒有遺留鎖`, installed.status === 0 && check.status === 3 && /有 1 個程式檔與插件不同，可以換回插件的版本/.test(check.stdout) && /好嗎？/.test(check.stdout) && /備份位置：/.test(check.stderr) && unchanged && applied.status === 0 && /原有 1 個程式檔與插件不同，已換回插件的版本/.test(applied.stdout) && sha(targetFile) === sha(path.join(repairProgram, file)) && backed && same(tree(data), beforeData) && !fs.existsSync(path.join(data, 'ledger', '.lock')), { check: check.stdout, apply: applied.stdout, err: applied.stderr });
+  }
+
   fs.writeFileSync(path.join(T2, 'VERSION'), '9.9.9\n');
   const u3 = run(UPDATE, [PROJ2, '--apply']);
   ok('已安裝版本比插件新：拒絕（結束碼 1），唔改成舊版', u3.status === 1 && /比插件的版本/.test(u3.stdout) && fs.readFileSync(path.join(T2, 'VERSION'), 'utf8').trim() === '9.9.9' && same(Object.fromEntries(Object.entries(tree(T2)).filter(([k]) => k !== 'VERSION')), Object.fromEntries(Object.entries(snap2).filter(([k]) => k !== 'VERSION'))), u3.stdout);

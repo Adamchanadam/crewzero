@@ -24,8 +24,12 @@ ok('3. 截檔名保留完整會議紀錄結尾及副檔名', cleanMeeting.endsWi
 const same = L.tellDuplicateKey({ type: 'event', text: '同一件事', date: '2026-11-12', files: [{ bytes: Buffer.from([1, 2, 3]) }] });
 const sameAgain = L.tellDuplicateKey({ type: 'event', text: '同一件事', date: '2026-11-12', files: [{ bytes: Buffer.from([1, 2, 3]) }] });
 const changed = L.tellDuplicateKey({ type: 'event', text: '同一件事', date: '2026-11-12', files: [{ bytes: Buffer.from([1, 2, 4]) }] });
+const differentType = L.tellDuplicateKey({ type: 'adhoc', text: '同一件事', date: '2026-11-12', files: [{ bytes: Buffer.from([1, 2, 3]) }] });
+const differentDate = L.tellDuplicateKey({ type: 'event', text: '同一件事', date: '2026-11-13', files: [{ bytes: Buffer.from([1, 2, 3]) }] });
 const seen = new Map([[same, { at: 1000 }]]);
 ok('4. 去重雜湊同內容相同、改一位元不同，並以傳入時間判斷十分鐘', same === sameAgain && same !== changed && L.tellDuplicateWithin(seen, same, 1000 + 10 * 60 * 1000) && !L.tellDuplicateWithin(seen, same, 1000 + 10 * 60 * 1000 + 1));
+ok('4a. 同一文字、日期及附件的不同類型視為重複', same === differentType);
+ok('4b. 同一文字及附件的不同日期不視為重複', same !== differentDate);
 
 const sourceOf = name => fs.readFileSync(path.join(PROTO, name), 'utf8');
 const usesLimit = name => {

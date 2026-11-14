@@ -22,7 +22,7 @@ export const SEATS = {
   pricing: ['付款者', '採購或審批者', '競爭者', '投資者'],
   partner: ['伙伴本人', '伙伴的競爭者', '我方其他伙伴', '投資者'],
   pitch: ['投資者聽眾', '客戶聽眾', '競爭者'],
-  milestone: ['該站的外部角色', '競爭者', '投資者']
+  milestone: ['該里程碑的外部角色', '競爭者', '投資者']
 };
 export const LEVELS = { easy: '溫和', normal: '一般', hard: '嚴厲' };
 export const VERDICTS = ['企得住', '受傷', '倒下'];
@@ -241,7 +241,7 @@ export function loadMatch(DIR, src, id, { now = new Date(), reveal = null, prev 
   v.phase = phaseOf(v, match);
   // 最後保險：AI 文字仲有編號就機械換成名稱（創辦人 2026-10-28：畫面唔可以有冇解釋嘅編號）
   const ctx = { claims: Object.fromEntries(v.rows.map(r => [r.claim.id, r.claim.claim])), routes: Object.fromEntries(v.strategies.map(s => [s.id, s.name]).concat(v.synthesis ? v.synthesis.routes.map(r => [r.id, r.name]) : [])), cards: v.strengthen ? Object.fromEntries(v.strengthen.cards.map((c, i) => [c.id, { n: i + 1, title: c.critique || '' }])) : {},
-    attacks: Object.fromEntries(v.rows.flatMap(r => r.attacks || []).map(x => [x.id, x.attack])), assumptions: src && src.kind === 'folder' ? folderAssumptions(src.dir) : {} };
+    attacks: Object.fromEntries(v.rows.flatMap(r => r.attacks || []).map(x => [x.id, x.attack])), ...(() => { const st = DIR.ledger ? readJSON(path.join(DIR.ledger, 'state.json'), {}) || {} : {}; return { assumptions: { ...Object.fromEntries(((st.company || {}).assumptions || []).filter(a => a && a.id && a.text).map(a => [a.id, a.text])), ...(src && src.kind === 'folder' ? folderAssumptions(src.dir) : {}) }, actors: Object.fromEntries(((st.company || {}).actors || []).filter(a => a && a.id && a.name).map(a => [a.id, a.name])), milestones: Object.fromEntries((st.milestones || []).map(m => [m.id, m.short || m.title])) }; })() };
   if (prev && prev.score && v.score) v.delta = { prevId: prev.id, standing: v.score.standing - prev.score.standing, wounded: v.score.wounded - prev.score.wounded, fallen: v.score.fallen - prev.score.fallen };
   return deCodeJSON(v, ctx);
 }

@@ -16,6 +16,46 @@ const statuses = rows => rows.map(row => row.status);
 const metrics = (records, month, mainCurrency, links) => M.monthMetrics(records, month, mainCurrency, links);
 freshTestOut(OUT); fs.mkdirSync(OUT, { recursive: true });
 
+// 對象身份按名單或連結判斷，並經實際推進計算驗證。
+const b08Ids = ['pr-1', 'pc-2', 'ac-20261113-090000-ab12'];
+const b08Missing = 'ac-20261113-090000-dead';
+const b08Actors = b08Ids.map(id => ({ id }));
+const b08Record = (index, counterpartId, payer, evidence = [{ store: 'money', file: 'a.pdf' }]) => ({
+  ...deep(fixture.records[0]), id: `mn-2026-11-13-090000-${String(index).padStart(3, '0')}`,
+  counterpartId, payer, payerKey: M.payerKeyOf(payer), evidence
+});
+const b08Records = [
+  ...b08Ids.map((id, i) => b08Record(i + 1, id, `名單對象${i + 1}`)),
+  b08Record(4, '', '未連名單'), b08Record(5, b08Missing, '名單外對象')
+];
+const sorted = values => [...values].sort();
+const b08Links = { [M.payerKeyOf('未連名單')]: 'pr-1' };
+ok('靜態檢查：業績及延伸功能不再以字首正規式判斷', ['money-lib.mjs', 'ext-lib.mjs'].every(file => !fs.readFileSync(path.join(PROTO, file), 'utf8').includes('^pc-')));
+ok('測試紀錄均通過業績紀錄核對', b08Records.every(record => M.validateRecord(record).ok), b08Records.map(M.validateRecord));
+ok('已有憑證付款：帶名單只收名單內三種編號', same(sorted(M.pipelinePaidIds(b08Records, {}, b08Actors)), sorted(b08Ids)));
+ok('已有憑證付款：不帶名單按連結收取全部編號', same(sorted(M.pipelinePaidIds(b08Records)), sorted([...b08Ids, b08Missing])));
+ok('已有憑證付款：名稱連結在有無名單時均有效', [undefined, b08Actors].every(actors => M.pipelinePaidIds([b08Records[3]], b08Links, actors).has('pr-1')));
+const b08Unlisted = M.topUnlistedPayers(b08Records, 'HKD');
+const b08UnlistedWithActors = M.topUnlistedPayers(b08Records, 'HKD', {}, 5, b08Actors);
+ok('未連名單付款者：不帶名單時略過已連結編號', same(b08Unlisted.map(item => item.name), ['未連名單']), b08Unlisted);
+ok('未連名單付款者：帶名單時包括名單外編號', same(sorted(b08UnlistedWithActors.map(item => item.name)), sorted(['未連名單', '名單外對象'])), b08UnlistedWithActors);
+const b08NameKey = { ...b08Record(7, '', '新客甲'), payerKey: 'pr-1' };
+ok('名稱鍵恰似名單編號但沒有連結時，有無名單均列為未連付款者且不計作已付款', M.validateRecord(b08NameKey).ok && [undefined, b08Actors].every(actors => same(M.topUnlistedPayers([b08NameKey], 'HKD', {}, 5, actors).map(item => item.name), ['新客甲']) && !M.pipelinePaidIds([b08NameKey], {}, actors).has('pr-1')));
+
+const brain = await import(pathToFileURL(path.join(PROTO, 'brain-lib.mjs')).href);
+const data = fs.mkdtempSync(path.join(OUT, 'data-'));
+const dirs = { data, ledger: path.join(data, 'ledger'), company: path.join(data, 'company') };
+fs.mkdirSync(dirs.ledger); fs.mkdirSync(dirs.company);
+const pipelineActors = [...b08Ids, 'pr-4'].map((id, i) => ({ id, name: `客戶${i + 1}`, label: `客戶${i + 1}`, kind: 'customer', aliases: [], status: 'active', fromMilestoneIds: [] }));
+fs.writeFileSync(path.join(dirs.ledger, 'state.json'), JSON.stringify({ company: { actors: pipelineActors }, milestones: [], inputs: [], events: [], tasks: [] }));
+const stagesBefore = brain.pipelineOf(dirs, { today: '2026-11-13' }).prospects;
+const pipelineRecords = [...b08Records.slice(0, 3), b08Record(6, 'pr-4', '客戶4', []), b08Records[4]];
+fs.writeFileSync(path.join(dirs.ledger, 'money.json'), JSON.stringify({ schema: 1, mainCurrency: 'HKD', records: pipelineRecords }));
+const stagesAfter = brain.pipelineOf(dirs, { today: '2026-11-13' }).prospects;
+const stageOf = (rows, id) => rows.find(row => row.id === id)?.stage;
+ok('推進格位：三種名單編號的有憑證收入經 pipelineOf 推至第三格', b08Ids.every(id => stageOf(stagesBefore, id) < 3 && stageOf(stagesAfter, id) === 3), { stagesBefore, stagesAfter });
+ok('推進格位：沒有憑證維持原格，名單外對象不出現', stageOf(stagesBefore, 'pr-4') === stageOf(stagesAfter, 'pr-4') && stageOf(stagesAfter, 'pr-4') !== undefined && !stagesAfter.some(row => row.id === b08Missing), { stagesBefore, stagesAfter });
+
 // 情景表：主要貨幣、月份指標、比較、趨勢、目標、付款者及格位。
 const base = M.mergeMoney({ base: { records: fixture.records } });
 ok('情景表：主要貨幣', base.mainCurrency === fixture.expect.mainCurrency, base.mainCurrency);
@@ -263,7 +303,421 @@ ok('P2：同期截止日處理平年、閏年及跨年', p2a.cutoff === '2026-02
 const p3 = M.samePeriodMetrics(p1Records, 'x', 'HKD');
 ok('P3：不合格 today 回傳空指標', p3.cur.income === 0 && p3.cur.avg === null && p3.prev.income === 0, p3);
 
+// 收款生命周期：所有狀態變更先由計劃函數產生，再交給四種合併路徑。
+const lifeId = n => `mn-2026-11-10-120000-${String(n).padStart(3, '0')}`;
+const lifeTime = '2026-11-10T12:00:00Z';
+const lifeRec = (n, extra = {}) => ({ id: lifeId(n), dir: 'in', amountCents: 10000, currency: 'HKD', date: '2026-11-10', counterpartId: '', payer: '顧客', payerKey: M.payerKeyOf('顧客'), category: 'sales', what: '貨品', refund: false, evidence: [{ store: 'money', file: 'a.pdf' }], source: 'quick', importBatch: '', importKey: '', confirmedAt: lifeTime, confirmedBy: 'founder', status: 'confirmed', voidedAt: '', voidReason: '', replaces: '', ...extra });
+const snapshot = ledger => ledger.records.map(({ id, status, voidReason }) => ({ id, status, voidReason })).sort((a, b) => a.id.localeCompare(b.id));
+const validChains = ledger => ledger.records.every(record => M.chainMembers(record.id, ledger.records).filter(item => item.status === 'confirmed').length <= 1);
+function checkReplay(name, { base, steps }) {
+  const all = { pending: [], ops: [], batches: [] };
+  for (const step of steps) for (const key of Object.keys(all)) all[key].push(...(step[key] || []));
+  const once = M.mergeMoney({ base, ...all });
+  const replay = M.mergeMoney({ base: once, ...all });
+  let shell = base, server = base, valid = true;
+  const cumulative = { pending: [], ops: [], batches: [] };
+  for (const step of steps) {
+    shell = M.mergeMoney({ base: shell, ...step });
+    for (const key of Object.keys(cumulative)) cumulative[key].push(...(step[key] || []));
+    server = M.mergeMoney({ base: server, ...cumulative });
+    valid &&= validChains(shell) && validChains(server);
+  }
+  const snapshots = [once, replay, shell, server].map(snapshot);
+  ok(`${name}：四種走法及每步版本鏈`, valid && snapshots.every(value => same(value, snapshots[0])), snapshots);
+  return once;
+}
+function scenario(base = { records: [] }) {
+  let state = M.mergeMoney({ base }), tick = 0;
+  const steps = [];
+  const stamp = (op, at) => ({ ...op, id: `fo-${(1800000000000 + ++tick).toString(36)}-000000`, at: at ?? new Date(Date.parse(lifeTime) + tick * 1000).toISOString() });
+  const add = (plan, options = {}) => {
+    if (!plan.ok) throw new Error(`計劃失敗：${JSON.stringify(plan)}`);
+    const step = { pending: plan.record ? [plan.record] : [], ops: plan.ops.map(op => stamp(op, options.at)), batches: options.batches || [] };
+    steps.push(step); state = M.mergeMoney({ base: state, ...step }); return plan.record;
+  };
+  const undo = (batch, extra = {}) => {
+    const op = stamp({ op: 'moneyUndoImport', target: batch.id });
+    const step = { pending: [], ops: [op], batches: [{ ...batch, state: 'undone', undoneAt: op.at }], ...extra };
+    steps.push(step); state = M.mergeMoney({ base: state, ...step });
+  };
+  return { get state() { return state; }, steps, add, undo, stamp, check: name => checkReplay(name, { base, steps }) };
+}
+const get = (s, id) => s.state.records.find(r => r.id === id);
+const edit = (s, id, n, amount, reason = '') => s.add(M.makeEdit(get(s, id), { amount }, { id: lifeId(n), confirmedAt: lifeTime, reason }, s.state.records));
+const voidIt = (s, id, reason = '') => s.add(M.planVoid(get(s, id), s.state.records, { reason, undoneBatches: s.state.undoneBatches }));
+const unvoidIt = (s, id) => s.add(M.planUnvoid(get(s, id), s.state.records, { undoneBatches: s.state.undoneBatches }));
+
+const a = lifeRec(1);
+ok('退款原紀錄欄位可選但必須是文字', M.validateRecord(a).ok && M.validateRecord({ ...a, refundOf: '' }).ok && !M.validateRecord({ ...a, refundOf: 5 }).ok);
+const s1 = scenario({ records: [a] }); edit(s1, a.id, 2, '120'); voidIt(s1, lifeId(2), '作廢新版'); voidIt(s1, a.id, '作廢舊版');
+const r1 = s1.check('反例1 重播修改與兩次作廢');
+ok('反例1：兩筆最終作廢，重播不改業績', r1.records.every(r => r.status === 'void') && metrics(r1.records, '2026-11', 'HKD').income === 0);
+const s2 = scenario({ records: [a] }); edit(s2, a.id, 2, '120'); voidIt(s2, lifeId(2)); edit(s2, a.id, 3, '140');
+const rejectB = M.planUnvoid(get(s2, lifeId(2)), s2.state.records); const r2 = s2.check('反例2 分支及取消作廢');
+ok('反例2：分支舊修改拒絕取消作廢', !rejectB.ok && rejectB.reason === 'superseded' && rejectB.ops.length === 0 && metrics(r2.records, '2026-11', 'HKD').income === 14000);
+const s3 = scenario({ records: [a] }); edit(s3, a.id, 2, '120'); edit(s3, lifeId(2), 3, '140');
+ok('反例2：隔代舊版不可取消作廢', M.canUnvoid(get(s3, a.id), s3.state.records).reason === 'superseded');
+voidIt(s3, lifeId(3)); const r3 = s3.check('兩次修改後作廢最新版');
+ok('兩次修改只回復第二版', r3.records.find(r => r.id === a.id).status === 'void' && r3.records.find(r => r.id === lifeId(2)).status === 'confirmed');
+const s4 = scenario({ records: [a] });
+const refundA = s4.add(M.makeRefund(get(s4, a.id), { amount: '80', date: a.date }, { id: lifeId(10), confirmedAt: lifeTime }, s4.state.records));
+voidIt(s4, refundA.id); s4.add(M.makeRefund(get(s4, a.id), { amount: '20', date: a.date }, { id: lifeId(11), confirmedAt: lifeTime }, s4.state.records));
+s4.add(M.makeRefund(get(s4, a.id), { amount: '80', date: a.date }, { id: lifeId(12), confirmedAt: lifeTime }, s4.state.records));
+const rejectRefund = M.planUnvoid(get(s4, refundA.id), s4.state.records); const r4 = s4.check('反例4 退款還原超額');
+ok('反例4：拒絕超額還原', !rejectRefund.ok && rejectRefund.reason === 'overRefund' && rejectRefund.ops.length === 0 && M.refundState(a, r4.records).refundedCents === 10000);
+const s6 = scenario({ records: [a] }); for (let n = 2; n <= 52; n++) edit(s6, lifeId(n - 1), n, String(100 + n));
+s6.add(M.makeRefund(get(s6, lifeId(52)), { amount: '80', date: a.date }, { id: lifeId(53), confirmedAt: lifeTime }, s6.state.records));
+const r6 = s6.check('反例6 五十二個版本');
+ok('反例6：整條長鏈只有一筆確認且退款不歸零', M.versionChain(r6.records[0], r6.records).length === 52 && M.chainRootId(lifeId(52), r6.records) === a.id && r6.records.filter(r => !r.refund && r.status === 'confirmed').length === 1 && M.refundState(get(s6, lifeId(52)), r6.records).refundedCents === 8000);
+const sr = scenario({ records: [a] }); edit(sr, a.id, 2, '120', ' 金額打錯 '); voidIt(sr, lifeId(2)); unvoidIt(sr, lifeId(2));
+const rr = sr.check('修改後還原及重新套用');
+ok('重新套用修改後只有新版確認', rr.records.find(r => r.id === a.id).voidReason === '已修改' && rr.records.find(r => r.id === lifeId(2)).status === 'confirmed');
+const chain = M.versionChain(get(sr, a.id), sr.state.records);
+ok('版本鏈記錄各自前版差異', same(chain.map(x => x.replaces), ['', a.id]) && same(chain[1].changes, [{ field: 'amountCents', from: 10000, to: 12000 }]));
+const cyc = [{ ...a, replaces: lifeId(2) }, lifeRec(2, { replaces: a.id })];
+ok('版本鏈防止循環且同根', M.chainRootId(a.id, cyc) === M.chainRootId(lifeId(2), cyc) && M.chainMembers(a.id, cyc).length === 2 && M.replacedById(cyc) instanceof Map);
+
+const draft = { dir: 'in', amountCents: 10000, currency: 'HKD', date: '2026-11-10', payer: '顧客', what: '貨品', category: 'sales', orderNo: '訂單1' };
+const row = { ...M.classifyImportRows([draft], [], { mapId: 'map-m6' })[0], line: 1 };
+const batch = { id: 'mb-2026-11-10-100000-011', state: 'confirmed', confirmedAt: lifeTime, rows: [row] };
+const imported = M.mergeMoney({ batches: [batch] }).records[0];
+for (const variant of ['原封不動', '手動作廢同一步', '手動作廢分開', '修改', '修改後作廢新版', '原因已修改備註', '作廢後取消作廢']) {
+  const s = scenario({ records: [imported], mergedBatches: [batch.id] });
+  if (variant === '手動作廢同一步' || variant === '手動作廢分開' || variant === '作廢後取消作廢') voidIt(s, imported.id, '重複');
+  if (variant === '原因已修改備註') voidIt(s, imported.id, '已修改備註');
+  if (variant === '修改' || variant === '修改後作廢新版') edit(s, imported.id, 9, '120');
+  if (variant === '修改後作廢新版') voidIt(s, lifeId(9), '退回');
+  if (variant === '作廢後取消作廢') unvoidIt(s, imported.id);
+  if (variant === '手動作廢同一步') {
+    const previous = s.steps.pop(), op = s.stamp({ op: 'moneyUndoImport', target: batch.id });
+    s.steps.push({ ...previous, ops: [...previous.ops, op], batches: [{ ...batch, state: 'undone', undoneAt: op.at }] });
+  } else s.undo(batch);
+  const result = s.check(`反例3／5及 M-6 ${variant}`);
+  const classified = M.classifyImportRows([draft], result.records, { mapId: 'map-m6' })[0];
+  const shouldReturn = !['手動作廢同一步', '手動作廢分開', '原因已修改備註'].includes(variant);
+  ok(`M-6 ${variant}：重匯分類及原金額`, shouldReturn ? classified.status === 'ok' && classified.include && classified.draft.amountCents === 10000 : classified.status === 'seen' && !classified.include, classified);
+}
+const sameSecond = scenario({ records: [a] }); sameSecond.add(M.planVoid(a, sameSecond.state.records, { reason: '重複' }), { at: lifeTime }); sameSecond.add(M.planUnvoid(get(sameSecond, a.id), sameSecond.state.records), { at: lifeTime });
+const sameResult = sameSecond.check('同秒作廢及取消作廢');
+ok('同秒按操作編號排序', sameResult.records[0].status === 'confirmed');
+const secondStart = Date.parse(lifeTime);
+const timedVoid = { id: `fo-${(secondStart + 300).toString(36)}-000000`, op: 'moneyVoid', target: imported.id, at: lifeTime, value: { reason: '手動' } };
+const timedUndo = { id: `fo-${(secondStart + 800).toString(36)}-000000`, op: 'moneyUndoImport', target: batch.id, at: lifeTime };
+const timedBatch = { ...batch, state: 'undone', undoneAt: lifeTime };
+const timedMerge = (ops, batches = [timedBatch]) => M.mergeMoney({ base: { records: [imported] }, ops, batches }).records[0].voidReason;
+ok('撤銷時間優先採用操作毫秒，沒有操作才採批次時間或最早',
+  timedMerge([timedVoid, timedUndo]) === '手動' && timedMerge([timedVoid]) === '撤銷匯入' &&
+  timedMerge([timedVoid], [{ ...timedBatch, undoneAt: '' }]) === '撤銷匯入' &&
+  timedMerge([timedVoid, { ...timedUndo, id: '', at: '2026-11-10T12:00:00.800Z' }]) === '手動' &&
+  timedMerge([timedVoid, timedUndo, { ...timedUndo, id: `fo-${(secondStart + 100).toString(36)}-000001` }]) === '撤銷匯入' &&
+  timedMerge([timedVoid, { ...timedUndo, id: '', at: '無效' }]) === '撤銷匯入');
+const tiedId = `fo-${(secondStart + 500).toString(36)}-`;
+const tiedVoid = { ...timedVoid, id: tiedId + '1', at: '2026-11-10T12:00:02Z' };
+const tiedUnvoid = { id: tiedId + '2', op: 'moneyUnvoid', target: imported.id, at: '2026-11-10T12:00:01Z' };
+ok('同編號毫秒按 at 排序；缺少編號與無效時間按原位置排序',
+  M.mergeMoney({ base: { records: [imported] }, ops: [tiedVoid, tiedUnvoid] }).records[0].status === 'void' &&
+  M.mergeMoney({ base: { records: [imported] }, ops: [{ ...tiedVoid, id: '' }, { ...tiedUnvoid, id: '' }] }).records[0].status === 'void' &&
+  M.mergeMoney({ base: { records: [imported] }, ops: [{ ...tiedVoid, id: '', at: '無效' }, { ...tiedUnvoid, id: '', at: '無效' }] }).records[0].status === 'confirmed');
+ok('撤銷匯入與同毫秒操作按各自 at 排序',
+  timedMerge([{ ...timedVoid, id: tiedId + '1', at: '2026-11-10T12:00:02Z' }, { ...timedUndo, id: tiedId + '2', at: '2026-11-10T12:00:01Z' }]) === '撤銷匯入' &&
+  timedMerge([{ ...timedVoid, id: tiedId + '1', at: '2026-11-10T12:00:01Z' }, { ...timedUndo, id: tiedId + '2', at: '2026-11-10T12:00:02Z' }]) === '手動');
+const forged = M.planVoid(imported, [imported], { reason: ' 撤銷匯入 ' });
+const forgedResult = M.mergeMoney({ base: { records: [imported] }, ops: forged.ops });
+const longVoid = M.planVoid(a, [a], { reason: '甲'.repeat(201) });
+const longResult = M.mergeMoney({ base: { records: [a] }, ops: longVoid.ops });
+const externalLong = M.mergeMoney({ base: { records: [a] }, ops: [{ op: 'moneyVoid', target: a.id, value: { reason: '😀'.repeat(201) } }] });
+ok('手動原因不可冒充撤銷匯入', forgedResult.records[0].voidReason === '手動作廢：撤銷匯入' && M.classifyImportRows([draft], forgedResult.records, { mapId: 'map-m6' })[0].status === 'seen');
+ok('長作廢原因整理後可重播', longResult.records[0].voidReason.length === 190 && M.mergeMoney({ base: longResult }).rejected.length === 0 && Array.from(externalLong.records[0].voidReason).length === 200 && M.mergeMoney({ base: externalLong }).rejected.length === 0);
+const duplicate = scenario({ records: [a] }); voidIt(duplicate, a.id, '重複'); duplicate.steps[0].ops.push({ ...duplicate.steps[0].ops[0], value: { reason: '不應套用' } });
+const dupResult = duplicate.check('重複操作編號');
+ok('重複編號只取第一次', dupResult.records[0].voidReason === '重複');
+const invalid = scenario({ records: [a] }); voidIt(invalid, a.id, '第一個原因');
+invalid.add(M.planUnvoid(get(invalid, a.id), invalid.state.records), { at: '無效' });
+voidIt(invalid, a.id, '第二個原因');
+const invalidResult = invalid.check('無法解析的時間');
+ok('無效時間仍按操作編號保留第二個作廢原因', invalidResult.records[0].status === 'void' && invalidResult.records[0].voidReason === '第二個原因');
+
+const refund1 = M.makeRefund(a, { amount: '30', date: a.date }, { id: lifeId(20), confirmedAt: lifeTime }, [a]).record;
+const refund2 = M.makeRefund(a, { amount: '70', date: a.date }, { id: lifeId(21), confirmedAt: lifeTime }, [a, refund1]).record;
+const fullList = [a, refund1, refund2], state = M.refundState(a, fullList);
+ok('部分及多次退款、全退與超額標記', M.refundState(a, [a, refund1]).remainingCents === 7000 && state.full && !state.over && M.refundState(a, [a, refund1, { ...refund2, amountCents: 7100 }]).over && !M.refundState(a, [a, refund1, { ...refund2, amountCents: 7100 }]).full);
+ok('退款禁止超額、早於原日期及不合資格紀錄', !M.makeRefund(a, { amount: '1', date: a.date }, { id: lifeId(22), confirmedAt: lifeTime }, fullList).ok && !M.makeRefund(a, { amount: '1', date: '2026-11-09' }, { id: lifeId(22), confirmedAt: lifeTime }, [a]).ok && !M.makeRefund({ ...a, category: 'funding' }, { amount: '1', date: a.date }, { id: lifeId(22), confirmedAt: lifeTime }, [a]).ok && !M.makeRefund(refund1, { amount: '1', date: a.date }, { id: lifeId(22), confirmedAt: lifeTime }, fullList).ok);
+ok('退款限制修改及作廢原收入', M.canVoid(a, fullList).reason === 'hasRefunds' && !M.makeEdit(a, { amount: '50' }, { id: lifeId(23), confirmedAt: lifeTime }, fullList).ok && M.makeEdit(refund1, { amount: '31' }, { id: lifeId(23), confirmedAt: lifeTime }, fullList).reason === 'refundNotEditable' && M.makeEdit(refund1, { amount: '29' }, { id: lifeId(23), confirmedAt: lifeTime }, fullList).reason === 'refundNotEditable');
+const incomeEdit = M.makeEdit(a, { amount: '120' }, { id: lifeId(24), confirmedAt: lifeTime }, [a, refund1]);
+ok('修改收入後退款仍計入同一版本鏈', M.refundState(incomeEdit.record, [{ ...a, status: 'void' }, incomeEdit.record, refund1]).refundedCents === 3000);
+ok('修改保留來源、匯入鍵及證據', ['source', 'importBatch', 'importKey', 'evidence', 'refund', 'dir', 'currency'].every(field => same(incomeEdit.record[field], a[field])) && !M.makeEdit(a, {}, { id: lifeId(25), confirmedAt: lifeTime }, [a]).ok);
+ok('退款取消作廢核對原收入及餘額', M.canUnvoid({ ...refund1, status: 'void' }, [refund1]).reason === 'incomeVoid' && M.canUnvoid({ ...refund1, status: 'void', amountCents: 3100 }, [a, refund2]).reason === 'overRefund' && M.canUnvoid({ ...refund1, status: 'void' }, [a, refund2]).ok);
+const flags = M.recordFlags(fullList)[a.id];
+ok('業績標記反映全退及作廢限制', flags.fullyRefunded && !flags.canRefund && !flags.canVoid && flags.canEdit);
+const summary = M.importSummaryOf(batch, 'HKD');
+ok('匯入摘要與手算一致', summary.total === 1 && summary.inSum === 10000 && M.importSummaryOf(null, 'HKD').total === 0);
+ok('未確認批次按時間排序並只顯示檔名', M.openImportBatches([{ ...batch, state: 'parsed', file: { name: 'C:\\來源\\記錄.csv' } }], 'HKD')[0].fileName === '記錄.csv');
+ok('撤銷預覽計算已確認紀錄', M.undoImportPreview(batch.id, [imported], 'HKD').count === 1 && M.undoImportPreview(batch.id, [imported], 'HKD').months[0].incomeCents === 10000);
+// 舊計法直接逐筆追查，供索引結果對照；包括分支、循環及找不到的原紀錄。
+function referenceRoot(id, records) {
+  const byId = new Map(records.map(item => [item.id, item])), seen = new Set();
+  let current = id;
+  while (!seen.has(current)) {
+    seen.add(current);
+    const previous = byId.get(current)?.replaces;
+    if (!previous || !byId.has(previous)) break;
+    if (seen.has(previous)) return [...seen].slice([...seen].indexOf(previous)).sort()[0];
+    current = previous;
+  }
+  return current;
+}
+function referenceMembers(id, records) {
+  const root = referenceRoot(id, records);
+  return records.filter(item => referenceRoot(item.id, records) === root)
+    .sort((x, y) => String(x.confirmedAt || '').localeCompare(String(y.confirmedAt || '')) || String(x.id || '').localeCompare(String(y.id || '')));
+}
+function referenceRefund(record, records) {
+  const root = referenceRoot(record.id, records);
+  const refunds = records.filter(item => item.status === 'confirmed' && item.refund === true && item.refundOf && referenceRoot(item.refundOf, records) === root);
+  const refundedCents = refunds.reduce((sum, item) => sum + item.amountCents, 0);
+  return { refundedCents, remainingCents: record.amountCents - refundedCents, full: refundedCents === record.amountCents, over: refundedCents > record.amountCents, refundIds: refunds.map(item => item.id) };
+}
+const compareRecords = Array.from({ length: 30 }, (_, i) => lifeRec(i + 100, {
+  status: i % 4 === 0 ? 'void' : 'confirmed',
+  replaces: i === 1 || i === 2 ? lifeId(100) : i === 3 ? lifeId(102) : i === 4 ? lifeId(105) : i === 5 ? lifeId(104) : '',
+  ...(i >= 20 ? { refund: true, refundOf: i === 20 ? 'missing' : lifeId(i % 2 ? 101 : 103), amountCents: 100 + i } : {})
+}));
+const compared = compareRecords.every(record => {
+  const members = referenceMembers(record.id, compareRecords);
+  return M.chainRootId(record.id, compareRecords) === referenceRoot(record.id, compareRecords) &&
+    same(M.chainMembers(record.id, compareRecords), members) &&
+    M.isSuperseded(record, compareRecords) === members.some(item => item.id !== record.id && item.status === 'confirmed') &&
+    same(M.refundState(record, compareRecords), referenceRefund(record, compareRecords));
+});
+ok('索引結果與逐筆舊計法一致：分支、修改鏈、循環及退款', compared);
+
+// 核對撤銷有退款的匯入、重新匯入及三條共用規則。
+const guarded = scenario({ records: [imported], mergedBatches: [batch.id] });
+const guardedRefund = guarded.add(M.makeRefund(imported, { amount: '80', date: imported.date }, { id: lifeId(40), confirmedAt: lifeTime }, guarded.state.records));
+const rejectedUndo = M.planUndoImport(batch.id, guarded.state.records);
+ok('撤銷匯入拒絕已確認退款及未知政策', rejectedUndo.reason === 'hasRefunds' && same(rejectedUndo.refundIds, [guardedRefund.id]) && rejectedUndo.ops.length === 0 && M.planUndoImport(batch.id, guarded.state.records, { refundPolicy: 'other' }).reason === 'hasRefunds');
+voidIt(guarded, guardedRefund.id);
+const acceptedUndo = M.planUndoImport(batch.id, guarded.state.records);
+guarded.add(acceptedUndo);
+const newBatch = { ...batch, id: 'mb-2026-11-10-100000-012' };
+const reimported = M.recordsFromBatch(newBatch)[0];
+guarded.add({ ok: true, ops: [{ op: 'moneyImport', target: newBatch.id }] }, { batches: [newBatch] });
+const againRefund = M.makeRefund(get(guarded, reimported.id), { amount: '80', date: reimported.date }, { id: lifeId(41), confirmedAt: lifeTime }, guarded.state.records);
+guarded.add(againRefund);
+ok('退款作廢後可撤銷，重新匯入後可再退款', acceptedUndo.ok && againRefund.ok && M.planUndoImport(batch.id, guarded.state.records, { undoneBatches: guarded.state.undoneBatches }).reason === 'undoneImport' && M.planUndoImport('missing', guarded.state.records).reason === 'notFound' && !checkRandomReplay({ records: [imported], mergedBatches: [batch.id] }, guarded.steps));
+const touchedChain = M.checkTouched([a, lifeRec(42, { status: 'void', replaces: a.id })], [{ op: 'moneyUnvoid', target: lifeId(42) }]);
+const touchedCap = M.checkTouched([a, refund1], [{ op: 'moneyAdd', target: lifeId(43) }], { pending: [lifeRec(43, { refund: true, refundOf: a.id, amountCents: 8000 })] });
+const touchedOrphan = M.checkTouched([imported, { ...refund1, refundOf: imported.id }], [{ op: 'moneyUndoImport', target: batch.id }]);
+const badOutside = [lifeRec(44), lifeRec(45, { replaces: lifeId(44) })];
+ok('共用核對直接識別三條規則', touchedChain.rule === 'chain' && touchedChain.ids.length === 2 && touchedCap.rule === 'refundCap' && touchedCap.ids.includes(a.id) && touchedOrphan.rule === 'orphanRefund' && touchedOrphan.ids.includes(refund1.id));
+ok('範圍外舊壞鏈不影響本次操作', M.checkTouched([a, ...badOutside], [{ op: 'moneyVoid', target: a.id }]).ok);
+const kindEdit = M.makeEdit(a, { category: 'funding' }, { id: lifeId(60), confirmedAt: lifeTime }, [a, refund1]);
+const lateEdit = M.makeEdit(a, { date: '2026-11-11' }, { id: lifeId(61), confirmedAt: lifeTime }, [a, refund1]);
+const fundingVersion = lifeRec(62, { status: 'void', replaces: a.id, category: 'funding' });
+const lateVersion = lifeRec(63, { status: 'void', replaces: a.id, date: '2026-11-11' });
+const kindUnvoid = M.planUnvoid(fundingVersion, [a, fundingVersion, refund1]);
+const lateUnvoid = M.planUnvoid(lateVersion, [a, lateVersion, refund1]);
+ok('退款後改資金注入或改日期，修改及重新套用均被拒', [kindEdit, lateEdit, kindUnvoid, lateUnvoid].every(plan => !plan.ok && plan.reason === 'ruleBroken' && plan.rule === 'refundKind' && plan.ops.length === 0), { kindEdit, lateEdit, kindUnvoid, lateUnvoid });
+ok('無退款的收入可改為資金注入', M.makeEdit(a, { category: 'funding' }, { id: lifeId(64), confirmedAt: lifeTime }, [a]).ok);
+const kindWrongDirection = M.checkTouched([{ ...a, dir: 'out', category: 'goods' }, refund1], [{ op: 'moneyAdd', target: a.id }]);
+const kindRefundIncome = M.checkTouched([{ ...a, refund: true }, refund1], [{ op: 'moneyAdd', target: a.id }]);
+ok('退款原鏈的已確認版本必須是非退款收入', kindWrongDirection.rule === 'refundKind' && kindRefundIncome.rule === 'refundKind');
+const originalNow = Date.now;
+let clockFree = false;
+try { Date.now = () => { throw new Error('不可讀取時鐘'); }; clockFree = M.checkTouched([], []).ok && M.makeEdit(a, { what: '時鐘核對' }, { id: lifeId(65), confirmedAt: lifeTime }, [a]).ok; } finally { Date.now = originalNow; }
+ok('共用核對及計劃函數不讀時鐘', clockFree);
+ok('退款不可修改及標記', same(M.makeEdit(refund1, { amount: '29' }, { id: lifeId(46), confirmedAt: lifeTime }, [a, refund1]), { ok: false, reason: 'refundNotEditable', errors: ['退款紀錄不可修改，請作廢後再記'], ops: [] }) && !M.recordFlags([a, refund1])[refund1.id].canEdit);
+const platformRefund = lifeRec(47, { refund: true, source: 'import', importBatch: 'platform' });
+const platformVoid = M.planVoid(platformRefund, [a, platformRefund]);
+ok('無原收入連結的匯入退款不可修改但不受連結退款規則限制', M.makeEdit(platformRefund, { what: '修改' }, { id: lifeId(48), confirmedAt: lifeTime }, [a, platformRefund]).reason === 'refundNotEditable' && M.makeRefund(a, { amount: '1', date: a.date }, { id: lifeId(49), confirmedAt: lifeTime }, [a, platformRefund]).ok && platformVoid.ok && M.planUnvoid({ ...platformRefund, status: 'void' }, [a, { ...platformRefund, status: 'void' }]).ok && M.planUndoImport('platform', [a, platformRefund]).ok);
+const badRefunds = [lifeRec(50, { refund: true, refundOf: a.id, amountCents: 100 }), lifeRec(51, { refund: true, refundOf: a.id, amountCents: 100, replaces: lifeId(50) })];
+const extraRefund = lifeRec(52, { refund: true, refundOf: a.id, amountCents: 100 });
+const guardRecords = [a, ...badRefunds, extraRefund];
+const guardedPlans = [M.makeEdit(a, { amount: '120' }, { id: lifeId(53), confirmedAt: lifeTime }, guardRecords), M.makeRefund(a, { amount: '1', date: a.date }, { id: lifeId(53), confirmedAt: lifeTime }, guardRecords), M.planVoid(extraRefund, guardRecords), M.planUnvoid({ ...extraRefund, status: 'void' }, [a, ...badRefunds, { ...extraRefund, status: 'void' }])];
+ok('各計劃函數保留原有檢查後再由共用核對兜底', guardedPlans.every(plan => !plan.ok && plan.reason === 'ruleBroken' && plan.rule === 'chain' && plan.ops.length === 0) && guardedPlans.slice(0, 2).every(plan => same(plan.errors, ['收支規則不合：chain'])), guardedPlans);
+
+// 固定種子產生可重現的操作序列，逐步核對四種重播路徑與金額約束。
+function checkRandomReplay(base, steps) {
+  const all = { pending: [], ops: [], batches: [] };
+  let shell = base, server = base;
+  const check = (ledger, route, step) => {
+    if (ledger.rejected.length) return { assertion: '沒有紀錄被拒絕', route, step, actual: ledger.rejected, expected: [] };
+    for (const record of ledger.records) {
+      const confirmed = M.chainMembers(record.id, ledger.records).filter(item => item.status === 'confirmed');
+      if (confirmed.length > 1) return { assertion: '版本鏈最多一筆確認', route, step, actual: confirmed.map(item => item.id), expected: '最多一筆' };
+      if (record.status === 'confirmed' && record.dir === 'in' && !record.refund) {
+        const total = M.refundState(record, ledger.records).refundedCents;
+        if (total > record.amountCents) return { assertion: '退款不超過收入', route, step, actual: total, expected: `不超過 ${record.amountCents}` };
+      }
+      if (record.status === 'confirmed' && record.refund === true && record.refundOf) {
+        const income = M.chainMembers(record.refundOf, ledger.records).find(item => item.status === 'confirmed');
+        if (!income) return { assertion: '退款有已確認原收入', route, step, actual: record.id, expected: '已確認收入' };
+        if (income.dir !== 'in' || income.refund || income.category === 'funding' || record.date < income.date) return { assertion: '退款類別及日期', route, step, actual: { income, refund: record }, expected: '收入類別合格且日期不遲於退款' };
+      }
+    }
+    for (const month of new Set(ledger.records.map(item => item.date.slice(0, 7)))) {
+      const manual = ledger.records.filter(item => item.status === 'confirmed' && item.currency === 'HKD' && item.date.startsWith(month + '-')).reduce((sum, item) => {
+        const value = item.refund ? -item.amountCents : item.amountCents;
+        if (item.category === 'funding') sum.funding += value; else if (item.dir === 'in') sum.income += value;
+        return sum;
+      }, { income: 0, funding: 0 });
+      const actual = M.monthMetrics(ledger.records, month, 'HKD');
+      if (actual.income !== manual.income || actual.funding !== manual.funding) return { assertion: '每月收入及資金合計', route, step, actual: { income: actual.income, funding: actual.funding }, expected: manual };
+    }
+    return null;
+  };
+  const view = ledger => ({ records: ledger.records.slice().sort((x, y) => x.id.localeCompare(y.id)),
+    mergedBatches: [...ledger.mergedBatches].sort(), undoneBatches: [...ledger.undoneBatches].sort() });
+  for (const [i, step] of steps.entries()) {
+    shell = M.mergeMoney({ base: shell, ...step });
+    for (const key of Object.keys(all)) all[key].push(...(step[key] || []));
+    server = M.mergeMoney({ base: server, ...all });
+    const once = M.mergeMoney({ base, ...all }), replay = M.mergeMoney({ base: once, ...all });
+    const routes = [once, replay, shell, server];
+    for (const [route, ledger] of routes.entries()) {
+      const failure = check(ledger, ['一次過', '重播', '外殼逐步', '伺服器累計'][route], i + 1);
+      if (failure) return failure;
+    }
+    const views = routes.map(view);
+    if (!views.every(value => same(value, views[0]))) return { assertion: '四種走法結果相同', step: i + 1, actual: views, expected: '四種結果相同' };
+  }
+  return null;
+}
+function randomSequences() {
+  const seed = 0x02f04504; let randomState = seed, rejected = 0, reimports = 0, newActions = 0;
+  const random = () => { randomState = (randomState + 0x6D2B79F5) >>> 0; let n = randomState; n = Math.imul(n ^ n >>> 15, n | 1); n ^= n + Math.imul(n ^ n >>> 7, n | 61); return ((n ^ n >>> 14) >>> 0) / 4294967296; };
+  const pick = n => Math.floor(random() * n), started = performance.now();
+  const fixed = scenario({ records: [a] });
+  edit(fixed, a.id, 2, '20'); voidIt(fixed, lifeId(2));
+  fixed.add(M.makeRefund(get(fixed, a.id), { amount: '80', date: a.date }, { id: lifeId(3), confirmedAt: lifeTime }, fixed.state.records));
+  const blocked = M.planUnvoid(get(fixed, lifeId(2)), fixed.state.records);
+  const fixedFailure = checkRandomReplay({ records: [a] }, fixed.steps);
+  if (fixedFailure || blocked.ok || blocked.reason !== 'overRefund' || blocked.ops.length) return { seed, sequence: '固定反例', actions: ['修改收入為 2000', '作廢修改版', '退款 8000', '取消作廢修改版'], failure: fixedFailure || { assertion: '拒絕超額退款', actual: blocked, expected: { ok: false, reason: 'overRefund', ops: [] } }, rejected, elapsed: performance.now() - started };
+  for (let sequence = 1; sequence <= 1500; sequence++) {
+    const importBatch = 'mb-2026-11-10-100000-011';
+    const originalBatch = { ...batch, id: importBatch };
+    const base = { records: [...M.recordsFromBatch(originalBatch), ...Array.from({ length: 2 + pick(3) }, (_, i) => lifeRec(i + 1, i === 1 ? { dir: 'out', category: 'goods' } : {}))], mergedBatches: [importBatch] };
+    let state = M.mergeMoney({ base }), tick = 0, nextId = 10;
+    const steps = [], actions = [], count = 2 + pick(5);
+    for (let i = 0; i < count; i++) {
+      const type = pick(8), target = state.records[pick(state.records.length)], opts = { undoneBatches: state.undoneBatches };
+      const id = lifeId(nextId++), stamp = op => ({ ...op, id: `fo-${(1800000000000 + ++tick).toString(36)}-000000`, at: lifeTime });
+      let plan, label;
+      if (type === 0) {
+        const changes = pick(2) ? { amount: String(1 + pick(150)) } : { what: `說明${sequence}-${i}` };
+        label = { action: '修改', target: target.id, changes }; plan = M.makeEdit(target, changes, { id, confirmedAt: lifeTime }, state.records);
+      } else if (type === 1) {
+        const amount = String(1 + pick(150)); label = { action: '退款', target: target.id, amount };
+        plan = M.makeRefund(target, { amount, date: target.date }, { id, confirmedAt: lifeTime }, state.records);
+      } else if (type === 2) { label = { action: '作廢', target: target.id }; plan = M.planVoid(target, state.records, opts); }
+      else if (type === 3) { label = { action: '取消作廢', target: target.id }; plan = M.planUnvoid(target, state.records, opts); }
+      else if (type === 4) {
+        const batches = [...new Set(state.records.map(item => item.importBatch).filter(Boolean))];
+        const chosen = batches[pick(batches.length)];
+        label = { action: '撤銷匯入', target: chosen };
+        plan = M.planUndoImport(chosen, state.records, opts);
+      } else if (type === 5) {
+        const fresh = { ...originalBatch, id: `mb-2026-11-10-${String(sequence).padStart(6, '0')}-${String(i + 100).padStart(3, '0')}` };
+        label = { action: '重新匯入', target: fresh.id };
+        plan = state.undoneBatches.length ? { ok: true, ops: [{ op: 'moneyImport', target: fresh.id }], batches: [fresh] } : { ok: false, reason: '未撤銷匯入' };
+      } else {
+        const changes = type === 6 ? { category: target.dir === 'in' ? (pick(2) ? 'funding' : 'sales') : 'goods' } : { date: pick(2) ? '2026-11-09' : '2026-11-11' };
+        label = { action: type === 6 ? '修改類別' : '修改日期', target: target.id, changes };
+        plan = M.makeEdit(target, changes, { id, confirmedAt: lifeTime }, state.records);
+      }
+      if (!plan.ok) { rejected++; actions.push({ ...label, result: '拒絕', reason: plan.reason || plan.errors }); continue; }
+      if (type === 5) reimports++;
+      if (type <= 1 && target.importBatch && target.importBatch !== importBatch) newActions++;
+      actions.push({ ...label, result: '接受' });
+      const step = { pending: plan.record ? [plan.record] : [], ops: plan.ops.map(stamp), batches: plan.batches || [] };
+      steps.push(step); state = M.mergeMoney({ base: state, ...step });
+      const failure = checkRandomReplay(base, steps);
+      if (failure) return { seed, sequence, actions, failure, rejected, elapsed: performance.now() - started };
+    }
+  }
+  return { seed, sequences: 1500, rejected, reimports, newActions, elapsed: performance.now() - started };
+}
+const randomResult = randomSequences();
+console.log(`隨機序列：${randomResult.sequences ?? randomResult.sequence}；拒絕 ${randomResult.rejected} 次；耗時 ${randomResult.elapsed.toFixed(2)} 毫秒`);
+ok('固定種子隨機序列及固定反例', !randomResult.failure && randomResult.reimports > 0 && randomResult.newActions > 0 && randomResult.elapsed < 5000, randomResult);
+
+const perfId = i => `mn-2026-11-10-${String(Math.floor(i / 1000)).padStart(6, '0')}-${String(i % 1000).padStart(3, '0')}`;
+const perfRecords = Array.from({ length: 2000 }, (_, i) => lifeRec(1, { id: perfId(i), status: i < 150 && i % 3 !== 2 ? 'void' : 'confirmed', replaces: i < 150 && i % 3 ? perfId(i - 1) : '' }));
+for (let i = 0; i < 20; i++) perfRecords.push(lifeRec(1, { id: perfId(2000 + i), refund: true, refundOf: perfId(150 + i), amountCents: 100 }));
+const measure = fn => { const start = performance.now(); fn(); return performance.now() - start; };
+const perfFlags = measure(() => M.recordFlags(perfRecords));
+let perfMerged;
+const perfMerge = measure(() => { perfMerged = M.mergeMoney({ base: { records: perfRecords } }); });
+const perfVoid = measure(() => M.planVoid(perfRecords[2], perfRecords));
+const perfUnvoid = measure(() => M.planUnvoid(perfRecords[0], perfRecords));
+const undoPerfRecords = perfRecords.map((item, i) => i >= 200 && i < 400 ? { ...item, importBatch: 'perf-batch' } : item);
+let undoPerfResult;
+const perfUndoImport = measure(() => { undoPerfResult = M.planUndoImport('perf-batch', undoPerfRecords); });
+const longChain = (count, start, confirmedLast = false) => Array.from({ length: count }, (_, i) => lifeRec(1, { id: perfId(start + i), replaces: i ? perfId(start + i - 1) : '', what: `版本${i}`, status: confirmedLast && i === count - 1 ? 'confirmed' : 'void' }));
+const allVoidChain = longChain(2000, 10000), lastConfirmedChain = longChain(500, 13000, true);
+const refundGroup = (start, count) => {
+  const income = lifeRec(1, { id: perfId(start), amountCents: 100000 });
+  return [income, ...Array.from({ length: count }, (_, i) => lifeRec(1, { id: perfId(start + i + 1), refund: true, refundOf: income.id, amountCents: 100 }))];
+};
+const manyRefunds = refundGroup(20000, 300), groupedRefunds = Array.from({ length: 10 }, (_, i) => refundGroup(21000 + i * 200, 100)).flat();
+const perfAllVoid = measure(() => M.recordFlags(allVoidChain));
+const perfLastConfirmed = measure(() => M.recordFlags(lastConfirmedChain));
+const perfManyRefunds = measure(() => M.recordFlags(manyRefunds));
+const perfGroupedRefunds = measure(() => M.recordFlags(groupedRefunds));
+function directFlags(records, undoneBatches = []) {
+  const replacements = M.replacedById(records), flags = {};
+  for (const record of records) {
+    const eligible = record.status === 'confirmed';
+    const state = record.dir === 'in' && !record.refund ? M.refundState(record, records) : { refundedCents: 0, remainingCents: 0, full: false };
+    const unvoid = M.planUnvoid(record, records, { undoneBatches });
+    flags[record.id] = { superseded: M.isSuperseded(record, records), replacedBy: replacements.get(record.id) || '', replaces: record.replaces || '', refundedCents: state.refundedCents,
+      remainingCents: state.remainingCents, fullyRefunded: state.full, canEdit: eligible && record.refund !== true,
+      canRefund: eligible && record.dir === 'in' && !record.refund && record.category !== 'funding' && state.remainingCents > 0,
+      canVoid: M.planVoid(record, records, { undoneBatches }).ok, canUnvoid: unvoid.ok, unvoidReason: unvoid.reason };
+  }
+  return flags;
+}
+const comparison = [...longChain(35, 30000), ...longChain(30, 31000, true), ...longChain(25, 32000, true), ...refundGroup(33000, 20)];
+comparison.push(lifeRec(1, { id: perfId(34000), refund: true, refundOf: perfId(32024), amountCents: 300 }));
+ok('標記與逐筆計劃函數完全一致', same(M.recordFlags(comparison), directFlags(comparison)) && same(M.recordFlags(comparison, { undoneBatches: ['x'] }), directFlags(comparison, ['x'])));
+ok('效能：二千版全作廢鏈少於一千毫秒', perfAllVoid < 1000, perfAllVoid);
+ok('效能：五百版最後確認鏈少於五百毫秒', perfLastConfirmed < 500, perfLastConfirmed);
+ok('效能：三百筆退款少於五百毫秒', perfManyRefunds < 500, perfManyRefunds);
+ok('效能：十組各百筆退款少於五百毫秒', perfGroupedRefunds < 500, perfGroupedRefunds);
+console.log(`新增效能量度：二千版全作廢 ${perfAllVoid.toFixed(2)} 毫秒；五百版最後確認 ${perfLastConfirmed.toFixed(2)} 毫秒；三百筆退款 ${perfManyRefunds.toFixed(2)} 毫秒；十組各百筆退款 ${perfGroupedRefunds.toFixed(2)} 毫秒`);
+ok('效能：recordFlags 少於五百毫秒', perfFlags < 500, perfFlags);
+ok('效能：mergeMoney 少於五百毫秒且合併全部紀錄', perfMerge < 500 && perfMerged.records.length === 2020 && perfMerged.rejected.length === 0, { perfMerge, count: perfMerged.records.length, rejected: perfMerged.rejected.length });
+ok('效能：planVoid 少於五十毫秒', perfVoid < 50, perfVoid);
+ok('效能：planUnvoid 少於五十毫秒', perfUnvoid < 50, perfUnvoid);
+ok('效能：二百行 planUndoImport 少於一百毫秒', perfUndoImport < 100 && undoPerfResult.ok, { perfUndoImport, undoPerfResult });
+console.log(`效能量度：recordFlags ${perfFlags.toFixed(2)} 毫秒；mergeMoney ${perfMerge.toFixed(2)} 毫秒；planVoid ${perfVoid.toFixed(2)} 毫秒；planUnvoid ${perfUnvoid.toFixed(2)} 毫秒；planUndoImport ${perfUndoImport.toFixed(2)} 毫秒`);
+
+// 只容許計劃函數建立作廢操作；第二階段 F05 收支路徑改用 `planVoid` 後刪除此豁免。
+// server 撤銷匯入的暫時豁免在第二階段改經 planUndoImport 後刪除。
+// 靜態搜尋不能識別以變數傳入的操作名稱或含插值的模板字串。
+function scanVoidCreation(file, source) {
+  const ranges = [];
+  if (file === 'money-lib.mjs') {
+    const exports = [...source.matchAll(/^export /gm)];
+    for (const [i, entry] of exports.entries()) {
+      const name = /^export function (makeEdit|planVoid|planUnvoid|planUndoImport)\(/.exec(source.slice(entry.index))?.[1];
+      if (name) ranges.push({ name, start: entry.index, end: exports[i + 1]?.index ?? source.length });
+    }
+  }
+  const creation = /(?:\bfounderOperation\s*\(\s*|(?:\bop\b|['"]op['"])\s*:\s*)(['"`])(?:moneyVoid|moneyUnvoid|moneyUndoImport)\1/g;
+  return [...source.matchAll(creation)].map(match => {
+    const range = ranges.find(item => match.index >= item.start && match.index < item.end);
+    return { file, line: source.slice(0, match.index).split('\n').length, location: range?.name ?? '違規' };
+  });
+}
+const voidCreations = fs.readdirSync(PROTO, { withFileTypes: true })
+  .filter(entry => entry.isFile() && /\.(?:mjs|js|html)$/.test(entry.name))
+  .flatMap(entry => scanVoidCreation(entry.name, fs.readFileSync(path.join(PROTO, entry.name), 'utf8')));
+for (const item of voidCreations) console.log(`作廢操作建立位置：${item.file}:${item.line} ${item.location}`);
+ok('作廢操作只在計劃函數建立', voidCreations.every(item => item.location !== '違規'), voidCreations);
+ok('作廢操作掃描自我核對：人造違規必須被發現', ["const x = founderOperation('moneyVoid', id, {});", '{"op":"moneyVoid"}', "{ 'op': 'moneyUnvoid' }", "founderOperation('moneyUndoImport', id)"].every(source => scanVoidCreation('example.mjs', source).some(item => item.location === '違規')));
+
 const pass = results.filter(item => item.pass).length;
-for (const item of results) console.log((item.pass ? 'PASS ' : 'FAIL ') + item.name + (item.pass ? '' : '\n      ' + JSON.stringify(item.info ?? '').slice(0, 400)));
+for (const item of results) console.log((item.pass ? 'PASS ' : 'FAIL ') + item.name + (item.pass ? '' : '\n      ' + (item.name === '固定種子隨機序列及固定反例' ? JSON.stringify(item.info ?? '') : JSON.stringify(item.info ?? '').slice(0, 400))));
 console.log(`\n${pass}/${results.length} 通過`);
 process.exit(pass === results.length ? 0 : 1);

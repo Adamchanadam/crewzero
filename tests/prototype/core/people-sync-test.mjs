@@ -9,6 +9,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { usePass, certify } from '../lib/testkit.mjs';
+// 起點外殼可能已放出訪問包（例如星期六放下星期一的訪問）；固定訪問日時一併收走
+import { pinInterviewDay } from '../lib/interview-pin.mjs';
 const [PROTO, OUT, PORT, ADAPTER] = process.argv.slice(2);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const { oldInstall } = await import(pathToFileURL(path.join(HERE, '..', 'fixtures', 'old-install.mjs')).href);
@@ -25,7 +27,7 @@ oldInstall(DATA, PROTO);
 const STATE = path.join(DATA, 'ledger', 'state.json'), PAGE = path.join(DATA, 'company', 'page.json'), CONF = path.join(DATA, 'ledger', 'confirmed.json');
 const state = () => JSON.parse(fs.readFileSync(STATE, 'utf8'));
 const put = s => fs.writeFileSync(STATE, JSON.stringify(s, null, 2));
-const env = { ...process.env, SOS_DATA: DATA, SOS_ADAPTER: ADAPTER, SOS_NO_OPEN: '1', CZ_NO_WELCOME: '1', SOS_FAKE_ACTORS: '1' };
+const env = { ...process.env, SOS_DATA: DATA, SOS_ADAPTER: ADAPTER, SOS_SHEETS: '1', SOS_NO_OPEN: '1', CZ_NO_WELCOME: '1', SOS_FAKE_ACTORS: '1' };
 const shell = (...a) => spawnSync(process.execPath, [path.join(PROTO, 'run.mjs'), ...a], { cwd: PROTO, env, encoding: 'utf8', timeout: 90000 });
 const packs = () => { const d = path.join(DATA, 'asks'); try { return fs.readdirSync(d).filter(f => f.endsWith('.json')).map(f => JSON.parse(fs.readFileSync(path.join(d, f), 'utf8'))); } catch { return []; } };
 const syncPacks = () => packs().filter(p => p.peopleSync);
@@ -46,6 +48,20 @@ async function answer(Q, pick) {
   const r = await post('/api/submit', { kind: 'ask-answer', ref: Q.id, text: head.join('\n') + '\n\n# 答案\n\n```json\n' + JSON.stringify(machine) + '\n```\n' });
   await sleep(3500); shell();
   return r;
+}
+// 確認單按事件日期作答；其他行接受，新對象行可略過。
+async function answerSheet(pack, basisDate, choices = {}) {
+  const view = await tryFetch(BASE + '/api/ask?id=' + encodeURIComponent(pack.id));
+  if (view.status !== 200) throw new Error('讀取確認單失敗：' + view.status);
+  const shown = await view.json();
+  const answers = pack.questions.map(q => ({ id: q.id, value: q.value, ...(q.kind !== 'money' ? { choice: 'accept' } : {}), ...(choices[q.id] || {}) }));
+  const machine = { format: 'startup-os.ask-reply/0.1', pack: pack.id, confirmedAt: lib.localIso(), batch: answers.map(a => a.id), answers, sheet: { basisDate, basisAssumed: false } };
+  const head = ['kind: ask-answer', 'ref: ' + pack.id, 'option: confirm', 'rev: 1', 'hash: ' + shown.hash, 'batch: false', 'shownAt: ' + lib.localIso()];
+  const seen = new Set((await get('/api/status')).runs.map(r => r.id));
+  const sent = await post('/api/submit', { kind: 'ask-answer', ref: pack.id, text: head.join('\n') + '\n\n```json\n' + JSON.stringify(machine) + '\n```\n' });
+  if (sent.code !== 200) throw new Error('送出確認單失敗：' + sent.code);
+  const run = await waitFor(async () => (await get('/api/status')).runs.find(r => !seen.has(r.id) && r.kind === 'ask' && r.ref === pack.id && ['done', 'failed'].includes(r.state)));
+  if (!run || run.state !== 'done') throw new Error('確認單處理失敗：' + JSON.stringify(run?.error));
 }
 const G6 = '願景及方向：我自己（李大文）；送貨及日常營運：我自己及 陳小明（2026 年 11 月 6 日已答應加入）；農務顧問：王伯（顧問，不負責營運）；銷售跟進：未有';
 const TODAY = new Date().toISOString().slice(0, 10);
@@ -104,7 +120,7 @@ try {
   fs.writeFileSync(PAGE, JSON.stringify(page, null, 2)); fs.writeFileSync(CONF, JSON.stringify(conf, null, 2));
   s = state();
   s.company.actors = [{ id: 'pr-a1', name: '甲餐廳陳經理', label: '甲餐廳陳經理', kind: '客戶', fromMilestoneIds: [] }, { id: 'pr-a2', name: '丙農場主', label: '丙農場主', kind: '供應', fromMilestoneIds: [] }];
-  s.interviews = { ...(s.interviews || {}), nextOn: '2099-01-01' };
+  pinInterviewDay(s, DATA);
   put(s);
   srv = spawn(process.execPath, [path.join(PROTO, 'server.mjs'), '--port', PORT], { cwd: PROTO, env, stdio: ['ignore', 'pipe', 'pipe'] });
   srv.stdout.on('data', d => { log += d; }); srv.stderr.on('data', d => { log += d; });
@@ -119,7 +135,7 @@ try {
   let sp = syncPacks();
   ok('P1 日常工作自動整理一次：出一包「Zero 整理名單」，最多 3 題', sp.length === 1 && sp[0].questions.length === 3 && sp[0].title === N.ui.peopleSyncTitle, { n: sp.length, qs: sp[0] && sp[0].questions.map(q => q.ask), out: r1.stdout.slice(-400) });
   const Q1 = sp[0];
-  ok('題目次序：團隊成員（陳小明）＞顧問（王伯）＞改類別（甲餐廳陳經理→顧問或協助者）；成員帶全職', Q1 && /陳小明/.test(Q1.questions[0].ask) && Q1.questions[0].options[0].apply.item.actorKind === 'team' && Q1.questions[0].options[0].apply.item.teamType === 'fulltime' && /王伯/.test(Q1.questions[1].ask) && Q1.questions[1].options[0].apply.item.actorKind === 'advisor' && Q1.questions[2].options[0].apply.op === 'fixKind' && Q1.questions[2].ask === N.t('peopleSyncKindAsk', { n: '甲餐廳陳經理', a: N.dash.ppl_kind_customer, b: N.dash.ppl_kind_advisor }), Q1 && Q1.questions.map(q => q.ask + ' | ' + q.options.map(o => o.text).join('/')));
+  ok('題目次序：團隊成員（陳小明）＞顧問（王伯）＞改類別（甲餐廳陳經理→顧問或協助者）；成員帶全職', Q1 && /陳小明/.test(Q1.questions[0].ask) && Q1.questions[0].options[0].apply.item.actorKind === 'team' && Q1.questions[0].options[0].apply.item.teamType === 'fulltime' && /王伯/.test(Q1.questions[1].ask) && Q1.questions[1].options[0].apply.item.actorKind === 'advisor' && Q1.questions[2].options.some(o => o.rec && o.apply && o.apply.op === 'fixKind' && o.apply.kind === 'advisor') && Q1.questions[2].ask === N.t('peopleSyncKindAsk', { n: '甲餐廳陳經理', a: N.dash.ppl_kind_customer, b: N.dash.ppl_kind_advisor }), Q1 && Q1.questions.map(q => q.ask + ' | ' + q.options.map(o => o.text).join('/')));
   ok('P13 創辦人本人（我自己／李大文）沒有成為題目', Q1 && !shown(Q1).some(t => /李大文|我自己/.test(String(t))));
   ok('題目問句用「公司概覽提到」，畫面文字零內部術語、零編號、零短日期', Q1 && Q1.questions[0].ask === N.t('peopleSyncAsk', { who: '陳小明（送貨及日常營運）' }) && !styleHits(shown(Q1)).length, Q1 && styleHits(shown(Q1)));
   ok('P1 狀態：peopleSync.for 記此版概覽；沒有擱置；packId 指向這一包', s.peopleSync && s.peopleSync.for === P.peopleSyncKey(s) && (s.peopleSync.pending || []).length === 0 && s.peopleSync.packId === Q1.id, s.peopleSync);
@@ -131,13 +147,13 @@ try {
   const rq = await post('/api/founder-op', { op: 'peopleSync', target: 'people', value: {} });
   ok('已有未答的題時再按「請 Zero 整理名單」：拒絕', rq.code === 400, rq);
   /* P10 部分作答：只答第一題「加入」 */
-  const a1 = await answer(Q1, q => q.id === 'q1' ? q.options[0].text : undefined);
+  const a1 = await answer(Q1, q => q.id === 'q1' ? q.options.find(o => o.apply?.op === 'addActor' && o.apply.mode === 'add' && o.apply.item.actorKind === 'team').text : undefined);
   s = state();
   const tm = s.company.actors.find(a => a.name === '陳小明');
   ok('P5／P10 只答一題：陳小明加入名單（成員、全職、角色、來源公司概覽、固定編號）；其餘兩題仍待答；不放新包', a1.code === 200 && tm && tm.kind === 'team' && tm.team.type === 'fulltime' && tm.team.state === 'active' && tm.role === '送貨及日常營運' && tm.addedFrom === 'overview' && tm.id === P.nextActorId(Q1.id, 'q1') && syncPacks().length === 1 && s.peopleSync.packId === Q1.id, tm);
   ok('P5 事件一筆「已加入名單：陳小明（團隊成員）」', (s.events || []).some(e => e.title === N.t('peopleAdded', { n: '陳小明', k: N.dash.ppl_kind_team })));
   /* 答齊：王伯「不加入」、類別「維持」 */
-  const a2 = await answer(Q1, q => q.id === 'q2' ? N.ui.newActorNo : q.id === 'q3' ? q.options[1].text : undefined);
+  const a2 = await answer(Q1, q => q.id === 'q2' ? N.ui.newActorNo : q.id === 'q3' ? q.options.find(o => o.apply?.op === 'keepKind' || o.apply?.op === 'keep').text : undefined);
   s = state();
   ok('P6／P9 答「不加入」記入 declined；答「維持」記入 declined（類別）；名單不變', a2.code === 200 && s.peopleSync.declined[P.norm('王伯')] === 1 && s.peopleSync.declined['kind:pr-a1:advisor'] === 1 && !s.company.actors.some(a => a.name === '王伯') && s.company.actors.find(a => a.id === 'pr-a1').kind === 'customer', s.peopleSync.declined);
   ok('答齊後 packId 清空；同一題不套用兩次（applied 記錄）', !s.peopleSync.packId && (s.peopleSync.applied[Q1.id] || []).length === 3, s.peopleSync.applied);
@@ -160,7 +176,7 @@ try {
   const d4 = await get('/api/dashboard');
   ok('整理後入口：已整理（done），帶日期', d4.people.sync.state === 'done' && d4.people.sync.at, d4.people.sync);
   { const rr = (s.runs || []).filter(r => !runsBefore.has(r.id) && r.type === 'inbox'); ok('按鍵觸發的整理名單 run 記為 Zero 有開工（ended、aiStarted），不是「只套用答案」的跳過', rr.length === 1 && rr[0].state === 'ended' && rr[0].aiStarted === true && !rr[0].skipReason, rr.map(r => [r.id, r.state, r.skipReason, r.aiStarted]));
-    ok('整理成功但零項目：收尾值 checked（完成類，顯示名「已核對，名單沒有缺口」），不是 blocked 或 advanced', rr.length === 1 && rr[0].ending === 'checked' && N.ui.runEnd_checked === '已核對，名單沒有缺口', rr.map(r => r.ending)); }
+    ok('整理成功但零項目：收尾值 checked（完成類，顯示名「已核對，名單沒有缺口」），不是 blocked 或 advanced', rr.length === 1 && rr[0].ending === 'checked' && N.ui.runEnd_checked === '已核對，聯絡人資料沒有缺口', rr.map(r => r.ending)); }
   { const rq0 = (s.runs || []).find(r => r.id === Q1.fromRun || (r.placed || []).includes(Q1.id)); ok('整理成功並出題：收尾值 asked', !rq0 || rq0.ending === 'asked', rq0 && rq0.ending); }
   ok('整理名單的創辦人操作事件標題正確（不是「取消暫停」）', (s.events || []).some(e => e.type === 'founder-op' && e.title === N.ui.peopleSyncRequested) && !(s.events || []).some(e => e.type === 'founder-op' && /取消暫停/.test(e.title)));
   /* P11 擱置分批：直接放 5 項擱置，答齊一包後自動放下一包 */
@@ -205,7 +221,8 @@ try {
   s = state();
   const pkK2 = syncPacks().find(p => p.id === s.peopleSync.packId);
   ok('8 改類別題的自訂答案：不記入 declined（不算維持）、類別沒變、下一批再問一次', !s.peopleSync.declined['kind:pr-a2:advisor'] && s.company.actors.find(a => a.id === 'pr-a2').kind === 'partner' && pkK2 && pkK2.id !== pkK.id && /丙農場主/.test(pkK2.questions[0].ask), { declined: s.peopleSync.declined, pk: pkK2 && pkK2.id });
-  if (pkK2) await answer(pkK2, q => q.options[0].text);
+  // F01 已批原型：改類別題首個選項是「保持」，按 apply 找「改為顧問或協助者」，不靠位置
+  if (pkK2) await answer(pkK2, q => (q.options.find(o => o.apply && o.apply.op === 'fixKind' && o.apply.kind === 'advisor') || q.options[0]).text);
   ok('8 再問時選「改為」：照常套用（丙農場主改為顧問或協助者）', state().company.actors.find(a => a.id === 'pr-a2').kind === 'advisor');
   /* 0.40.2 修正 9：擱置項目放出時全部失效（名單沒有缺口）→ 收尾「已核對」，不記失敗 */
   s = state(); s.peopleSync.pending = [{ kind: 'newActor', name: '陳小明', role: '送貨', actorKind: 'team', teamType: 'parttime', why: '測試：已在名單' }, { kind: 'newActor', name: '王伯', role: '顧問', actorKind: 'advisor', why: '測試：已拒絕' }]; s.peopleSync.packId = ''; s.peopleSync.requested = false; put(s);
@@ -220,7 +237,8 @@ try {
   s = state(); s.demo = true; put(s);
   const rd = await post('/api/founder-op', { op: 'peopleSync', target: 'people', value: {} });
   const d5 = await get('/api/dashboard');
-  ok('P17 示範帳本：要求整理拒絕；入口狀態 none', rd.code === 400 && d5.people.sync.state === 'none', { rd: rd.code, sync: d5.people.sync });
+  // 0.45.0：創辦人操作遇示範資料統一回 409 demo（介面第五節）
+  ok('P17 示範帳本：要求整理拒絕；入口狀態 none', rd.code === 409 && d5.people.sync.state === 'none', { rd: rd.code, sync: d5.people.sync });
   s = state(); delete s.demo; put(s);
 
   /* ---- AI 失敗：清 requested、畫面寫原因並恢復按鈕；無關操作不會再開 AI；自動路徑當日不再重試 ---- */
@@ -259,16 +277,16 @@ try {
     const ev = await post('/api/intake', { kind: 'note', type: 'event', text: '今日與乙餐廳黃小姐見面，她有興趣試單。', date: day, files: [] });
     const inp = await waitFor(async () => { const st = state(); const i = (st.inputs || []).find(x => x.id === 'in-' + ev.j.id); return i && ['awaitingFounder', 'processed'].includes(i.status) ? i : null; }, 40000);
     const pk = inp && inp.packId ? packs().find(p => p.id === inp.packId) : null;
-    return { inp, pk };
+    return { inp, pk, day };
   };
   fs.writeFileSync(path.join(DATA, 'fake-mode.txt'), ['event:event-actor', 'event:event-actor', 'event:event-actor'].join('\n') + '\n');
   const e1 = await eventRound();
-  const naq = pk => pk && pk.questions.find(q => (q.options || []).some(o => o.apply && o.apply.op === 'addActor'));
+  const naq = pk => pk && pk.type === 'changeList' && pk.questions.find(q => q.row?.kind === 'newActor' && q.row?.to?.name === '黃小姐');
   ok('事件路徑：Zero 建議的新對象（黃小姐）出確認題', !!naq(e1.pk), e1.pk && e1.pk.questions.map(q => q.ask));
-  if (e1.pk) await answer(e1.pk, q => naq(e1.pk) === q ? N.ui.newActorNo : q.value);
+  if (naq(e1.pk)) await answerSheet(e1.pk, e1.day, { [naq(e1.pk).id]: { value: 'skip', choice: 'skip' } });
   const e2 = await eventRound();
   ok('事件路徑：答「不加入」一次後同名仍會再問（可能改變主意）', state().peopleSync.declined[P.norm('黃小姐')] === 1 && !!naq(e2.pk), { declined: state().peopleSync.declined, qs: e2.pk && e2.pk.questions.map(q => q.ask) });
-  if (e2.pk) await answer(e2.pk, q => naq(e2.pk) === q ? N.ui.newActorNo : q.value);
+  if (naq(e2.pk)) await answerSheet(e2.pk, e2.day, { [naq(e2.pk).id]: { value: 'skip', choice: 'skip' } });
   const e3 = await eventRound();
   ok('事件路徑：答「不加入」兩次後，同名不再出題（外殼丟棄）', state().peopleSync.declined[P.norm('黃小姐')] === 2 && e3.inp && !naq(e3.pk), { declined: state().peopleSync.declined, qs: e3.pk && e3.pk.questions.map(q => q.ask), status: e3.inp && e3.inp.status });
   fs.rmSync(path.join(DATA, 'fake-mode.txt'), { force: true });

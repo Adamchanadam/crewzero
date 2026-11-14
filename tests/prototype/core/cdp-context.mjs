@@ -96,6 +96,8 @@ try {
   ok('TX4 沒有 compare 的輸入不顯示對照步驟', !!noCompare, noCompare);
 
   await chrome.go(BASE + '/#/ask/ask-context', 1440);
+  await waitFor(() => chrome.ev(`!!document.querySelector('#go-main') && !!document.querySelector('#q-task-pair .opt')`));
+  ok('TX5 即時生效題須先作答才可完成', await chrome.ev(`document.querySelector('#go-main').disabled && !document.querySelector('#do-confirm') && document.querySelector('#r49-why')?.textContent===window.SOS_NAMES.t('r49Many',{n:2})`));
   const paired = await waitFor(() => chrome.ev(`(()=>{const p=document.querySelector('#pair-task-pair');return p?{text:p.innerText,noPair:!!document.querySelector('#pair-task-no-pair'),before:p.previousElementSibling&&p.previousElementSibling.className,after:p.nextElementSibling&&p.nextElementSibling.className}:null;})()`));
   ok('TX5 三選項題在說明後、選項前顯示日程並排框，日期以月日格式顯示', !!paired && paired.text.includes('日程原有一項') && paired.text.includes('工房丙提供首三個月供貨報價') && paired.text.includes('11 月 18 日 · 來自 11 月 3 日會議紀錄') && paired.text.includes('今次會議紀錄') && paired.text.includes('陳經理：提供首三個月供貨報價') && paired.text.includes('11 月 25 日前') && !paired.noPair && paired.before === 'why' && /opt/.test(paired.after), paired);
   await chrome.shot(path.join(OUT, 'pair-1440.png'), '#q-task-pair');

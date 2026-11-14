@@ -1,0 +1,813 @@
+{
+  "eventQuestions": [
+    {
+      "kind": "customer",
+      "label": "無相似對象",
+      "question": {
+        "id": "event-q",
+        "priority": 2,
+        "about": "李小姐",
+        "ask": "這件事提到甲公司李小姐（策劃）：加入名單？",
+        "judge": "Zero 建議類別：客戶。加入後可在名單更正類別或名稱。名單只記名稱、角色和你寫過的接觸，不記聯絡方式。",
+        "kind": "choice",
+        "effect": "now",
+        "options": [
+          {
+            "text": "加入名單（客戶）",
+            "apply": {
+              "op": "addActor",
+              "mode": "add",
+              "item": {
+                "name": "李小姐",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "customer",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            },
+            "rec": true
+          },
+          {
+            "text": "不加入",
+            "apply": {
+              "op": "keep"
+            }
+          }
+        ],
+        "value": "加入名單（客戶）",
+        "why": "建議"
+      }
+    },
+    {
+      "kind": "customer",
+      "label": "相似名稱建議別名",
+      "question": {
+        "id": "event-q",
+        "priority": 2,
+        "about": "李經理助理",
+        "ask": "這件事提到甲公司李經理助理（策劃）：加入名單？",
+        "judge": "Zero 建議類別：客戶。加入後可在名單更正類別或名稱。名單只記名稱、角色和你寫過的接觸，不記聯絡方式。",
+        "kind": "choice",
+        "effect": "now",
+        "options": [
+          {
+            "text": "是「李經理」本人，記為別名",
+            "apply": {
+              "op": "addActor",
+              "mode": "alias",
+              "aliasOf": "a1",
+              "item": {
+                "name": "李經理助理",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "customer",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            },
+            "rec": true
+          },
+          {
+            "text": "另一個對象，加入名單（客戶）",
+            "apply": {
+              "op": "addActor",
+              "mode": "add",
+              "item": {
+                "name": "李經理助理",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "customer",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            }
+          },
+          {
+            "text": "不加入",
+            "apply": {
+              "op": "keep"
+            }
+          }
+        ],
+        "value": "是「李經理」本人，記為別名",
+        "why": "建議"
+      }
+    },
+    {
+      "kind": "customer",
+      "label": "相似對象建議加入",
+      "question": {
+        "id": "event-q",
+        "priority": 2,
+        "about": "陳小姐",
+        "ask": "這件事提到甲公司陳小姐（策劃）：加入名單？",
+        "judge": "Zero 建議類別：客戶。加入後可在名單更正類別或名稱。名單只記名稱、角色和你寫過的接觸，不記聯絡方式。",
+        "kind": "choice",
+        "effect": "now",
+        "options": [
+          {
+            "text": "是「李經理」本人，記為別名",
+            "apply": {
+              "op": "addActor",
+              "mode": "alias",
+              "aliasOf": "a1",
+              "item": {
+                "name": "陳小姐",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "customer",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            }
+          },
+          {
+            "text": "另一個對象，加入名單（客戶）",
+            "apply": {
+              "op": "addActor",
+              "mode": "add",
+              "item": {
+                "name": "陳小姐",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "customer",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            },
+            "rec": true
+          },
+          {
+            "text": "不加入",
+            "apply": {
+              "op": "keep"
+            }
+          }
+        ],
+        "value": "另一個對象，加入名單（客戶）",
+        "why": "建議"
+      }
+    },
+    {
+      "kind": "partner",
+      "label": "無相似對象",
+      "question": {
+        "id": "event-q",
+        "priority": 2,
+        "about": "李小姐",
+        "ask": "這件事提到甲公司李小姐（策劃）：加入名單？",
+        "judge": "Zero 建議類別：供應或合作方。加入後可在名單更正類別或名稱。名單只記名稱、角色和你寫過的接觸，不記聯絡方式。",
+        "kind": "choice",
+        "effect": "now",
+        "options": [
+          {
+            "text": "加入名單（供應或合作方）",
+            "apply": {
+              "op": "addActor",
+              "mode": "add",
+              "item": {
+                "name": "李小姐",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "partner",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            },
+            "rec": true
+          },
+          {
+            "text": "不加入",
+            "apply": {
+              "op": "keep"
+            }
+          }
+        ],
+        "value": "加入名單（供應或合作方）",
+        "why": "建議"
+      }
+    },
+    {
+      "kind": "partner",
+      "label": "相似名稱建議別名",
+      "question": {
+        "id": "event-q",
+        "priority": 2,
+        "about": "李經理助理",
+        "ask": "這件事提到甲公司李經理助理（策劃）：加入名單？",
+        "judge": "Zero 建議類別：供應或合作方。加入後可在名單更正類別或名稱。名單只記名稱、角色和你寫過的接觸，不記聯絡方式。",
+        "kind": "choice",
+        "effect": "now",
+        "options": [
+          {
+            "text": "是「李經理」本人，記為別名",
+            "apply": {
+              "op": "addActor",
+              "mode": "alias",
+              "aliasOf": "a1",
+              "item": {
+                "name": "李經理助理",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "partner",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            },
+            "rec": true
+          },
+          {
+            "text": "另一個對象，加入名單（供應或合作方）",
+            "apply": {
+              "op": "addActor",
+              "mode": "add",
+              "item": {
+                "name": "李經理助理",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "partner",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            }
+          },
+          {
+            "text": "不加入",
+            "apply": {
+              "op": "keep"
+            }
+          }
+        ],
+        "value": "是「李經理」本人，記為別名",
+        "why": "建議"
+      }
+    },
+    {
+      "kind": "partner",
+      "label": "相似對象建議加入",
+      "question": {
+        "id": "event-q",
+        "priority": 2,
+        "about": "陳小姐",
+        "ask": "這件事提到甲公司陳小姐（策劃）：加入名單？",
+        "judge": "Zero 建議類別：供應或合作方。加入後可在名單更正類別或名稱。名單只記名稱、角色和你寫過的接觸，不記聯絡方式。",
+        "kind": "choice",
+        "effect": "now",
+        "options": [
+          {
+            "text": "是「李經理」本人，記為別名",
+            "apply": {
+              "op": "addActor",
+              "mode": "alias",
+              "aliasOf": "a1",
+              "item": {
+                "name": "陳小姐",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "partner",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            }
+          },
+          {
+            "text": "另一個對象，加入名單（供應或合作方）",
+            "apply": {
+              "op": "addActor",
+              "mode": "add",
+              "item": {
+                "name": "陳小姐",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "partner",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            },
+            "rec": true
+          },
+          {
+            "text": "不加入",
+            "apply": {
+              "op": "keep"
+            }
+          }
+        ],
+        "value": "另一個對象，加入名單（供應或合作方）",
+        "why": "建議"
+      }
+    },
+    {
+      "kind": "investor",
+      "label": "無相似對象",
+      "question": {
+        "id": "event-q",
+        "priority": 2,
+        "about": "李小姐",
+        "ask": "這件事提到甲公司李小姐（策劃）：加入名單？",
+        "judge": "Zero 建議類別：投資者或資助方。加入後可在名單更正類別或名稱。名單只記名稱、角色和你寫過的接觸，不記聯絡方式。",
+        "kind": "choice",
+        "effect": "now",
+        "options": [
+          {
+            "text": "加入名單（投資者或資助方）",
+            "apply": {
+              "op": "addActor",
+              "mode": "add",
+              "item": {
+                "name": "李小姐",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "investor",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            },
+            "rec": true
+          },
+          {
+            "text": "不加入",
+            "apply": {
+              "op": "keep"
+            }
+          }
+        ],
+        "value": "加入名單（投資者或資助方）",
+        "why": "建議"
+      }
+    },
+    {
+      "kind": "investor",
+      "label": "相似名稱建議別名",
+      "question": {
+        "id": "event-q",
+        "priority": 2,
+        "about": "李經理助理",
+        "ask": "這件事提到甲公司李經理助理（策劃）：加入名單？",
+        "judge": "Zero 建議類別：投資者或資助方。加入後可在名單更正類別或名稱。名單只記名稱、角色和你寫過的接觸，不記聯絡方式。",
+        "kind": "choice",
+        "effect": "now",
+        "options": [
+          {
+            "text": "是「李經理」本人，記為別名",
+            "apply": {
+              "op": "addActor",
+              "mode": "alias",
+              "aliasOf": "a1",
+              "item": {
+                "name": "李經理助理",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "investor",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            },
+            "rec": true
+          },
+          {
+            "text": "另一個對象，加入名單（投資者或資助方）",
+            "apply": {
+              "op": "addActor",
+              "mode": "add",
+              "item": {
+                "name": "李經理助理",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "investor",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            }
+          },
+          {
+            "text": "不加入",
+            "apply": {
+              "op": "keep"
+            }
+          }
+        ],
+        "value": "是「李經理」本人，記為別名",
+        "why": "建議"
+      }
+    },
+    {
+      "kind": "investor",
+      "label": "相似對象建議加入",
+      "question": {
+        "id": "event-q",
+        "priority": 2,
+        "about": "陳小姐",
+        "ask": "這件事提到甲公司陳小姐（策劃）：加入名單？",
+        "judge": "Zero 建議類別：投資者或資助方。加入後可在名單更正類別或名稱。名單只記名稱、角色和你寫過的接觸，不記聯絡方式。",
+        "kind": "choice",
+        "effect": "now",
+        "options": [
+          {
+            "text": "是「李經理」本人，記為別名",
+            "apply": {
+              "op": "addActor",
+              "mode": "alias",
+              "aliasOf": "a1",
+              "item": {
+                "name": "陳小姐",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "investor",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            }
+          },
+          {
+            "text": "另一個對象，加入名單（投資者或資助方）",
+            "apply": {
+              "op": "addActor",
+              "mode": "add",
+              "item": {
+                "name": "陳小姐",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "investor",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            },
+            "rec": true
+          },
+          {
+            "text": "不加入",
+            "apply": {
+              "op": "keep"
+            }
+          }
+        ],
+        "value": "另一個對象，加入名單（投資者或資助方）",
+        "why": "建議"
+      }
+    },
+    {
+      "kind": "advisor",
+      "label": "無相似對象",
+      "question": {
+        "id": "event-q",
+        "priority": 2,
+        "about": "李小姐",
+        "ask": "這件事提到甲公司李小姐（策劃）：加入名單？",
+        "judge": "Zero 建議類別：顧問或協助者。加入後可在名單更正類別或名稱。名單只記名稱、角色和你寫過的接觸，不記聯絡方式。",
+        "kind": "choice",
+        "effect": "now",
+        "options": [
+          {
+            "text": "加入名單（顧問或協助者）",
+            "apply": {
+              "op": "addActor",
+              "mode": "add",
+              "item": {
+                "name": "李小姐",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "advisor",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            },
+            "rec": true
+          },
+          {
+            "text": "不加入",
+            "apply": {
+              "op": "keep"
+            }
+          }
+        ],
+        "value": "加入名單（顧問或協助者）",
+        "why": "建議"
+      }
+    },
+    {
+      "kind": "advisor",
+      "label": "相似名稱建議別名",
+      "question": {
+        "id": "event-q",
+        "priority": 2,
+        "about": "李經理助理",
+        "ask": "這件事提到甲公司李經理助理（策劃）：加入名單？",
+        "judge": "Zero 建議類別：顧問或協助者。加入後可在名單更正類別或名稱。名單只記名稱、角色和你寫過的接觸，不記聯絡方式。",
+        "kind": "choice",
+        "effect": "now",
+        "options": [
+          {
+            "text": "是「李經理」本人，記為別名",
+            "apply": {
+              "op": "addActor",
+              "mode": "alias",
+              "aliasOf": "a1",
+              "item": {
+                "name": "李經理助理",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "advisor",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            },
+            "rec": true
+          },
+          {
+            "text": "另一個對象，加入名單（顧問或協助者）",
+            "apply": {
+              "op": "addActor",
+              "mode": "add",
+              "item": {
+                "name": "李經理助理",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "advisor",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            }
+          },
+          {
+            "text": "不加入",
+            "apply": {
+              "op": "keep"
+            }
+          }
+        ],
+        "value": "是「李經理」本人，記為別名",
+        "why": "建議"
+      }
+    },
+    {
+      "kind": "advisor",
+      "label": "相似對象建議加入",
+      "question": {
+        "id": "event-q",
+        "priority": 2,
+        "about": "陳小姐",
+        "ask": "這件事提到甲公司陳小姐（策劃）：加入名單？",
+        "judge": "Zero 建議類別：顧問或協助者。加入後可在名單更正類別或名稱。名單只記名稱、角色和你寫過的接觸，不記聯絡方式。",
+        "kind": "choice",
+        "effect": "now",
+        "options": [
+          {
+            "text": "是「李經理」本人，記為別名",
+            "apply": {
+              "op": "addActor",
+              "mode": "alias",
+              "aliasOf": "a1",
+              "item": {
+                "name": "陳小姐",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "advisor",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            }
+          },
+          {
+            "text": "另一個對象，加入名單（顧問或協助者）",
+            "apply": {
+              "op": "addActor",
+              "mode": "add",
+              "item": {
+                "name": "陳小姐",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "advisor",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            },
+            "rec": true
+          },
+          {
+            "text": "不加入",
+            "apply": {
+              "op": "keep"
+            }
+          }
+        ],
+        "value": "另一個對象，加入名單（顧問或協助者）",
+        "why": "建議"
+      }
+    },
+    {
+      "kind": "team",
+      "label": "無相似對象",
+      "question": {
+        "id": "event-q",
+        "priority": 2,
+        "about": "李小姐",
+        "ask": "這件事提到甲公司李小姐（策劃）：加入名單？",
+        "judge": "Zero 建議類別：團隊成員。加入後可在名單更正類別或名稱。名單只記名稱、角色和你寫過的接觸，不記聯絡方式。",
+        "kind": "choice",
+        "effect": "now",
+        "options": [
+          {
+            "text": "加入名單（團隊成員）",
+            "apply": {
+              "op": "addActor",
+              "mode": "add",
+              "item": {
+                "name": "李小姐",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "team",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            },
+            "rec": true
+          },
+          {
+            "text": "不加入",
+            "apply": {
+              "op": "keep"
+            }
+          }
+        ],
+        "value": "加入名單（團隊成員）",
+        "why": "建議"
+      }
+    },
+    {
+      "kind": "team",
+      "label": "相似名稱建議別名",
+      "question": {
+        "id": "event-q",
+        "priority": 2,
+        "about": "李經理助理",
+        "ask": "這件事提到甲公司李經理助理（策劃）：加入名單？",
+        "judge": "Zero 建議類別：團隊成員。加入後可在名單更正類別或名稱。名單只記名稱、角色和你寫過的接觸，不記聯絡方式。",
+        "kind": "choice",
+        "effect": "now",
+        "options": [
+          {
+            "text": "是「李經理」本人，記為別名",
+            "apply": {
+              "op": "addActor",
+              "mode": "alias",
+              "aliasOf": "a1",
+              "item": {
+                "name": "李經理助理",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "team",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            },
+            "rec": true
+          },
+          {
+            "text": "另一個對象，加入名單（團隊成員）",
+            "apply": {
+              "op": "addActor",
+              "mode": "add",
+              "item": {
+                "name": "李經理助理",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "team",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            }
+          },
+          {
+            "text": "不加入",
+            "apply": {
+              "op": "keep"
+            }
+          }
+        ],
+        "value": "是「李經理」本人，記為別名",
+        "why": "建議"
+      }
+    },
+    {
+      "kind": "team",
+      "label": "相似對象建議加入",
+      "question": {
+        "id": "event-q",
+        "priority": 2,
+        "about": "陳小姐",
+        "ask": "這件事提到甲公司陳小姐（策劃）：加入名單？",
+        "judge": "Zero 建議類別：團隊成員。加入後可在名單更正類別或名稱。名單只記名稱、角色和你寫過的接觸，不記聯絡方式。",
+        "kind": "choice",
+        "effect": "now",
+        "options": [
+          {
+            "text": "是「李經理」本人，記為別名",
+            "apply": {
+              "op": "addActor",
+              "mode": "alias",
+              "aliasOf": "a1",
+              "item": {
+                "name": "陳小姐",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "team",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            }
+          },
+          {
+            "text": "另一個對象，加入名單（團隊成員）",
+            "apply": {
+              "op": "addActor",
+              "mode": "add",
+              "item": {
+                "name": "陳小姐",
+                "org": "甲公司",
+                "role": "策劃",
+                "actorKind": "team",
+                "teamType": "fulltime",
+                "fromDoc": true
+              }
+            },
+            "rec": true
+          },
+          {
+            "text": "不加入",
+            "apply": {
+              "op": "keep"
+            }
+          }
+        ],
+        "value": "另一個對象，加入名單（團隊成員）",
+        "why": "建議"
+      }
+    }
+  ],
+  "peopleSyncQuestions": [
+    {
+      "id": "q1",
+      "priority": 1,
+      "about": "陳大文",
+      "ask": "公司概覽提到陳大文（營運主管）：加入名單？",
+      "judge": "Zero 建議類別：團隊成員。加入後可在名單更正類別或名稱。名單只記名稱、角色和你寫過的接觸，不記聯絡方式。",
+      "kind": "choice",
+      "effect": "now",
+      "options": [
+        {
+          "text": "加入名單（團隊成員）",
+          "apply": {
+            "op": "addActor",
+            "mode": "add",
+            "item": {
+              "name": "陳大文",
+              "role": "營運主管",
+              "actorKind": "team",
+              "teamType": "fulltime"
+            }
+          },
+          "rec": true
+        },
+        {
+          "text": "不加入",
+          "apply": {
+            "op": "keep"
+          }
+        }
+      ],
+      "value": "加入名單（團隊成員）",
+      "why": ""
+    },
+    {
+      "id": "q2",
+      "priority": 2,
+      "about": "李經理",
+      "ask": "李經理目前記為顧問或協助者，改為團隊成員？",
+      "judge": "改類別不會影響關係進度和已有的紀錄；之後仍可在名單更正。",
+      "kind": "choice",
+      "effect": "now",
+      "options": [
+        {
+          "text": "改為團隊成員",
+          "rec": true,
+          "apply": {
+            "op": "fixKind",
+            "id": "a1",
+            "kind": "team",
+            "role": "技術顧問"
+          }
+        },
+        {
+          "text": "維持顧問或協助者",
+          "apply": {
+            "op": "keep"
+          }
+        }
+      ],
+      "value": "改為團隊成員",
+      "why": ""
+    }
+  ]
+}

@@ -100,7 +100,7 @@ try {
   const ckSb = path.join(DATA, 'sandbox', r1.id + '-checkup'), ckTask = fs.readFileSync(path.join(ckSb, 'task.md'), 'utf8'), ckL = readJ(path.join(ckSb, 'ledger.json'), {});
   const stMs = (state().milestones || []).filter(m => m.pathStatus !== 'retired').sort((a, b) => (a.order || 0) - (b.order || 0));
   ok('體檢工作說明：唔可以同已確認嘅計劃矛盾（矛盾寫入「你可能未想到」等創辦人確認）；帳本摘要有次序、是否已確認、進度、本季目標、下一個對外動作',
-    ckTask.includes('唔可以同已確認嘅計劃矛盾') && ckTask.includes('到第幾站時可以做') && ckTask.includes('要創辦人確認以邊個為準')
+    ckTask.includes('唔可以同已確認嘅計劃矛盾') && ckTask.includes('到第幾個里程碑時可以做') && ckTask.includes('要創辦人確認以邊個為準')
     && Array.isArray(ckL.milestones) && ckL.milestones.length === stMs.length && ckL.milestones.every((m, i) => m.order === i + 1 && m.id === stMs[i].id && m.confirmed === (stMs[i].pathStatus === 'confirmed') && m.state === (stMs[i].state || 'not_started'))
     && 'quarterGoal' in ckL && typeof ckL.quarterGoal === 'string' && 'nextExternalAction' in ckL, { rule: ckTask.includes('唔可以同已確認嘅計劃矛盾'), ms: ckL.milestones, goal: ckL.quarterGoal });
   const offers1 = await offerOf('debate'), D1 = offers1[0];
@@ -198,7 +198,8 @@ try {
   interviewToday(); mode('opportunities:opp-code');
   await rhythm();
   const O2 = (await offerOf('opportunity'))[0], op2 = brainOf('opportunities');
-  ok('(c) AI 寫嘅假設編號：放上 CrewZero 之前換成假設內容', O2 && !/\bH1\b/.test(O2.questions[0].why) && O2.questions[0].why.includes('假設「' + asmOf('H1').text + '」'), O2 && O2.questions[0].why);
+  const codeAssumption = ((state().company || {}).assumptions || []).find(a => a.pageRef === 'as-need');
+  ok('(c) AI 寫嘅假設編號：放上 CrewZero 之前換成假設內容', O2 && codeAssumption && !O2.questions[0].why.includes(codeAssumption.id) && O2.questions[0].why.includes('假設「' + codeAssumption.text + '」'), O2 && O2.questions[0].why);
   ok('(c) 下一次掃描：上一包答咗，就放新一包', O2 && O2.id !== O1.id, O2 && O2.id);
   // 上一包未答又再掃描：唔放新一包；舊包嘅機會照答得（內容喺問題包入面，唔靠新結果檔）
   await idle();
@@ -221,7 +222,7 @@ try {
   await idle();
   await openChrome();
   await go('/dashboard/brain/pipeline');
-  ok('客戶推進頁：每個對象下一步標「AI 建議 · 未確認」', (await ev(`[...document.querySelectorAll('#pipeline .pr')].filter(r=>r.innerText.includes(${JSON.stringify(N.dash.aiUnconfirmed)})).length`)) === 5, await text('#pipeline'));
+  ok('客戶推進頁：每個對象下一步標「待你驗收」', (await ev(`[...document.querySelectorAll('#pipeline .pr')].filter(r=>r.innerText.includes(${JSON.stringify(N.dash.nextPendingReview)})).length`)) === 5, await text('#pipeline'));
   await shot('c2-pipeline.png');
   await go('/dashboard/brain');
   const waits = await ev(`[...document.querySelectorAll('#wait-strip li')].map(l=>({item:l.dataset.item,t:l.innerText}))`);

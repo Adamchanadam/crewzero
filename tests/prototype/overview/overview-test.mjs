@@ -18,7 +18,7 @@ async function start(name, port, seed) {
   if (srv) { srv.kill(); await sleep(500); }
   DATA = path.join(OUT, name, 'data'); BASE = `http://127.0.0.1:${port}`;
   fs.mkdirSync(DATA, { recursive: true }); if (seed) seed(DATA);
-  srv = spawn(process.execPath, [path.join(PROTO, 'server.mjs'), '--port', String(port)], { cwd: PROTO, env: { ...process.env, SOS_DATA: DATA, SOS_ADAPTER: ADAPTER }, stdio: 'ignore' });
+  srv = spawn(process.execPath, [path.join(PROTO, 'server.mjs'), '--port', String(port)], { cwd: PROTO, env: { ...process.env, SOS_DATA: DATA, SOS_ADAPTER: ADAPTER, SOS_SHEETS: '1' }, stdio: 'ignore' });
   await usePass(BASE);
   for (let i = 0; i < 60; i++) { try { if ((await get('/api/status')).ok) break; } catch { } await sleep(300); }
   await post('/api/setup', { action: 'certify', host: 'test' });
@@ -47,6 +47,20 @@ function answer(P, pick) {
   const machine = { format: 'startup-os.ask-reply/0.1', pack: P.id, confirmedAt: lib.localIso(), batch: P.questions.map(q => q.id), answers };
   const head = ['kind: ask-answer', 'ref: ' + P.id, 'option: confirm', 'rev: 1', 'hash: ' + (lib.packHash ? lib.packHash(P) : lib.fnv(JSON.stringify(P))), 'batch: false', 'shownAt: ' + lib.localIso()];
   return post('/api/submit', { kind: 'ask-answer', ref: P.id, text: head.join('\n') + '\n\n# 答案\n\n```json\n' + JSON.stringify(machine) + '\n```\n' });
+}
+// 確認單按事件日期及實際顯示版本作答。
+async function answerSheet(pack, basisDate) {
+  const view = await fetch(BASE + '/api/ask?id=' + encodeURIComponent(pack.id));
+  if (view.status !== 200) throw new Error('讀取確認單失敗：' + view.status);
+  const shown = await view.json();
+  const answers = pack.questions.map(q => ({ id: q.id, value: q.value, ...(q.kind !== 'money' ? { choice: 'accept' } : {}) }));
+  const machine = { format: 'startup-os.ask-reply/0.1', pack: pack.id, confirmedAt: lib.localIso(), batch: answers.map(a => a.id), answers, sheet: { basisDate, basisAssumed: false } };
+  const head = ['kind: ask-answer', 'ref: ' + pack.id, 'option: confirm', 'rev: 1', 'hash: ' + shown.hash, 'batch: false', 'shownAt: ' + lib.localIso()];
+  const before = await seen();
+  const sent = await post('/api/submit', { kind: 'ask-answer', ref: pack.id, text: head.join('\n') + '\n\n```json\n' + JSON.stringify(machine) + '\n```\n' });
+  if (sent.code !== 200) throw new Error('送出確認單失敗：' + sent.code);
+  const run = await newRun(before, r => r.kind === 'ask' && r.ref === pack.id);
+  if (!run || run.state !== 'done') throw new Error('確認單處理失敗：' + JSON.stringify(run?.error));
 }
 const packs = () => fs.readdirSync(path.join(DATA, 'asks')).map(f => JSON.parse(fs.readFileSync(path.join(DATA, 'asks', f), 'utf8')));
 const answered = id => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'ledger', 'answers', id + '.json'), 'utf8')).answers; } catch { return {}; } };
@@ -85,7 +99,7 @@ try {
   await answer(dp, q => q === dp.questions[0] ? '測試：農場主本人決定，見一次面即可簽' : q === dp.questions[1] ? '測試：要先有一頁簡介同付款條款' : q.value);
   r = await newRun(b, x => x.kind === 'ask' && x.ref === dp.id);
   s = st(); const m1b = s.milestones.find(m => m.id === dp.depth.milestoneId);
-  ok('一：深化答案記入你原話、該站轉為已深化、事件流有「站點已深化」', m1b.depth === 'ok' && m1b.depthAnswers.some(a => a.founderText) && s.events.some(e => /站點已深化/.test(e.title)), { depth: m1b.depth, answers: m1b.depthAnswers, summary: r && r.result && r.result.summary });
+  ok('一：深化答案記入你原話、該站轉為已深化、事件流有「站點已深化」', m1b.depth === 'ok' && m1b.depthAnswers.some(a => a.founderText) && s.events.some(e => /里程碑已深化/.test(e.title)), { depth: m1b.depth, answers: m1b.depthAnswers, summary: r && r.result && r.result.summary });
   const dp2 = packs().find(x => x.depth && x.id !== dp.id && !Object.keys(answered(x.id)).length);
   if (dp2) {
     b = await seen(); await answer(dp2, () => N.ui.unknownLater); await newRun(b, x => x.kind === 'ask' && x.ref === dp2.id);
@@ -154,23 +168,21 @@ try {
   const m1c = s.milestones.find(m => m.id === 'm1');
   ok('四：遷移保留三格權限（自己做／做完再通知／必須先問）', (p.detail.rules || []).some(x => x.boxes && (x.boxes.askFirst || []).length), p.detail.rules);
   ok('四：已確認嘅舊公司概覽遷移後都有一次深化問題', packs().some(x => x.depth) && s.depthPackFor === s.ledgerFrom, s.depthPackFor);
-  ok('四：文件記錄的實際行動完成第 1 站，證明是交資料封存文件', m1c.state === 'done' && m1c.doneEvidence.length === 1 && fs.existsSync(path.join(DATA, m1c.doneEvidence[0])) && s.events.some(e => /站點已完成（目前進展）/.test(e.title)), m1c);
+  ok('四：文件記錄的實際行動完成第 1 站，證明是交資料封存文件', m1c.state === 'done' && m1c.doneEvidence.length === 1 && fs.existsSync(path.join(DATA, m1c.doneEvidence[0])) && s.events.some(e => /里程碑已完成（目前進展）/.test(e.title)), m1c);
   ok('四：遷移後未答齊的欄位和四格轉為首批工作', s.tasks.some(t => t.id === 'md-G2') && s.tasks.some(t => t.id === 'md-m2'), s.tasks.filter(t => t.firstBatch).map(t => t.id));
   const input = s.inputs.find(i => i.id === 'in-' + ev.j.id), EP = packs().find(x => x.id === input.packId);
-  const qn = EP && EP.questions.find(q => q.options[0].apply.op === 'setNextExternalAction');
-  ok('四：真實事件確認包有「下一個對外動作改為甚麼？」（維持選項寫出現值）', qn && qn.ask === N.ui.nextActionAsk && qn.options[1] && /^維持「/.test(qn.options[1].text), EP && EP.questions.map(q => q.ask + '｜' + q.options.map(o => o.text).join('／')));
-  b = await seen();
-  await answer(EP);
-  await newRun(b, x => x.kind === 'ask' && x.ref === EP.id);
+  const qn = EP && EP.type === 'changeList' && EP.questions.find(q => q.row?.kind === 'nextAction');
+  ok('四：真實事件確認單有下一個對外動作行', !!qn, EP && EP.questions.map(q => q.row?.kind));
+  await answerSheet(EP, '2026-10-29');
   s = st();
-  ok('四：確認後下一個對外動作改為新一句，事件流有記錄', s.company.nextExternalAction.text === qn.options[0].apply.text && s.events.some(e => /下一個對外動作改為/.test(e.title)), s.company.nextExternalAction);
+  ok('四：確認後下一個對外動作改為新一句，事件流有記錄', s.company.nextExternalAction.text === qn.row.to && s.events.some(e => /下一個對外動作改為/.test(e.title)), s.company.nextExternalAction);
   let d3 = await get('/api/dashboard');
-  ok('四：監察台下一個對外動作同小旗跟新一句', d3.nextAction.text === qn.options[0].apply.text && d3.nextAction.milestoneId === (qn.options[0].apply.milestoneId || ''), d3.nextAction);
+  ok('四：監察台下一個對外動作同小旗跟新一句', d3.nextAction.text === qn.row.to && d3.nextAction.milestoneId === (qn.row.parent || ''), d3.nextAction);
   b = await seen();
   await proofread([]);
   await newRun(b, x => x.kind === 'proofread', 60000);
   d3 = await get('/api/dashboard');
-  ok('四：之後再次成頁確認（下一個對外動作冇改）唔會蓋走真實事件定嘅新一句', d3.nextAction.text === qn.options[0].apply.text, d3.nextAction);
+  ok('四：之後再次成頁確認（下一個對外動作冇改）唔會蓋走真實事件定嘅新一句', d3.nextAction.text === qn.row.to, d3.nextAction);
   ok('四：監察台第 1 站已完成，唔再標待深化', d3.milestones.find(m => m.id === 'm1').state === 'done');
 } catch (e) { ok('測試程式出錯', false, String(e && e.stack || e)); }
 finally {

@@ -4,20 +4,27 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import path from 'node:path';
 const root = new URL('../../../prototypes/proofread/', import.meta.url);
 const source = fs.readFileSync(new URL('run.mjs', root), 'utf8');
 const NAMES = createRequire(import.meta.url)(new URL('names.js', root).pathname.replace(/^\/(\w:)/, '$1'));
+const { makeId } = await import(pathToFileURL(path.join(fileURLToPath(root), 'store-lib.mjs')).href);
+const { appendEvent, applyChange, itemList, activeDealActors } = await import(pathToFileURL(path.join(fileURLToPath(root), 'item-ops.mjs')).href);
 const ops = await import(new URL('ledger-ops.mjs', root).href);
 const people = await import(new URL('people-ops.mjs', root).href);
 const part = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
 let state, sim = false;
-const context = vm.createContext({ factMergeOn: () => false, NAMES, randomUUID, isSim: () => sim, stamp: () => '20261105-000000', localIso: () => '2026-11-05T00:00:00+00:00', clip: (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s,
+const context = vm.createContext({ makeId, appendEvent, applyChange, itemList, activeDealActors, log: () => {}, factMergeOn: () => false, NAMES, randomUUID, isSim: () => sim, stamp: () => '20261105-000000', localIso: () => '2026-11-05T00:00:00+00:00', clip: (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s,
   loadState: () => state, saveState: () => {}, finish: () => {}, ensureActive: () => {}, replySubmittedAt: () => '', founderUpdatedAfter: () => false,
   dayText: x => x, todayIso: () => '2026-11-05', writeInterviewRecord: () => {}, step: () => {}, U: { interviewTitle: '訪問', ...NAMES.ui }, mergeInPlace: ops.mergeInPlace, applyNewActor: people.applyNewActor, applyActorOp: people.applyActorOp, resolveActorId: people.resolveActorId, pnorm: people.norm, nameKeys: people.nameKeys, addDays: (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }, addEffect: ops.addEffect, applyFollowUp: ops.applyFollowUp, followUpTaskId: ops.followUpTaskId, ADVANCED: false,
   readJSON: (_f, fallback) => fallback, DIR: { company: '' }, path: { join: (...parts) => parts.join('/') }, deriveActors: () => [], loadPage: () => null,
   // 0.44.0 handleEventConfirm 寫入前按日期再判斷（keepDatedWrite）及名單重新比對：用 ledger-ops／people-ops 的真函數（與 run.mjs 匯入一致）
-  recordBasis: ops.recordBasis, compareByDate: ops.compareByDate, newestEventDate: ops.newestEventDate, matchActorName: people.matchActorName, nextActorId: people.nextActorId });
+  listPacks: () => [], recordBasis: ops.recordBasis, compareByDate: ops.compareByDate, newestEventDate: ops.newestEventDate, matchActorName: people.matchActorName, nextActorId: people.nextActorId });
+vm.runInContext(part('function pushEvent(', 'function addEvent('), context);
 vm.runInContext(part('const EV_RANK =', 'async function handleEvent('), context);
+// 0.45.0：事件確認的效果字句改由 handleSheetConfirm 前的共用常數產生，一併抽出真定義。
+vm.runInContext(part('const eventGradeChange =', 'function handleSheetConfirm('), context);
 vm.runInContext(part('function handleEventConfirm(', '/* ---------- 深化站點'), context);
 vm.runInContext(part('function handleInterviewAnswer(', 'function writeInterviewRecord('), context);
 const fresh = () => ({ company: { assumptions: [{ id: 'a', text: '假設甲', grade: 'guess' }, { id: 'b', text: '假設乙', grade: 'guess' }] }, milestones: [{ id: 'm1', short: '第一站', state: 'active', pathStatus: 'confirmed', order: 1 }, { id: 'm2', short: '第二站', state: 'pending', pathStatus: 'confirmed', order: 2 }, { id: 'm3', short: '第三站', state: 'pending', pathStatus: 'confirmed', order: 3 }], inputs: [] });
@@ -45,7 +52,8 @@ state = fresh(); sim = true; confirm([grade('a', 'said')]); assert.equal(state.c
 state = fresh(); e = confirm([grade('a', 'said'), done('m1')]); assert.equal(state.celebrations.entries.length, 1); assert.equal(e.level, 'top'); assert.equal(e.also[0], '第一站'); assert.equal(state.celebrations.kinds['first-milestone'], true);
 state = fresh(); e = confirm([grade('a', 'stuck')]); assert.equal(e.kind, 'first-stuck'); assert.equal(e.nextGradeName, ''); assert.equal(Object.keys(state.celebrations.kinds).length, 3);
 state = fresh(); state.interviews = { lastFor: '2026-11-05' };
-const q = { id: 'q', bind: 'assume', options: [{ text: 'yes', apply: grade('a', 'said') }] };
+// 工作票 56：實際出題第一個選項是「維持」（放題當時級別），作答時以它判斷放題後有沒有被改過。
+const q = { id: 'q', bind: 'assume', options: [{ text: 'keep', apply: grade('a', 'guess') }, { text: 'yes', apply: grade('a', 'said') }] };
 context.handleInterviewAnswer({}, { id: 'weekly', rhythm: { on: '2026-11-05' }, questions: [q] }, { answers: { q: { value: 'yes' } } }, new Set(['q']));
 assert.equal(state.celebrations.entries[0].kind, 'first-external');
 state = fresh(); state.celebrations = { entries: [], kinds: { 'first-external': true, 'first-paid': true, 'first-stuck': true, 'first-milestone': true } };

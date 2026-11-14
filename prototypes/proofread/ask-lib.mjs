@@ -5,6 +5,8 @@ import { createRequire } from 'node:module';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { factMergeOn } from './features.mjs';
+import { sheetDateGate } from './sheet-date.mjs';
+import { ROLE_MAX } from './people-ops.mjs';
 
 export const pad = n => String(n).padStart(2, '0');
 // 模擬實例（設計稿第 8 節）：SOS_SIM=1 而且有獨立資料夾（SOS_DATA）先生效；時間 = 真時間 + founder/desk/sim-clock.json 嘅偏移。
@@ -43,6 +45,18 @@ export function readListStrict(f) {
   }
   return null;
 }
+// 只取筆記末尾的系統資料區塊，保留創辦人原文中的區塊。
+export function splitTrailingJson(text, { kind } = {}) {
+  const match = /```json[ \t]*\r?\n((?:(?!```)[\s\S])*)```\s*$/.exec(text);
+  if (match) {
+    try {
+      const data = JSON.parse(match[1]);
+      if (data && typeof data === 'object' && !Array.isArray(data) && (kind === undefined || data.kind === kind)) return { body: text.slice(0, match.index).trimEnd(), data };
+    } catch {}
+  }
+  return { body: text, data: null };
+}
+
 // Founder 回覆由入口及外殼共用同一套解析規則：標頭不可重複，且只能有一個 JSON 區塊。
 // 否則入口與下游可能各自取到不同內容，令保護檢查失效。
 export function parseFounderReply(text) {
@@ -65,14 +79,48 @@ export function parseFounderReply(text) {
     ok: duplicateFields.length === 0 && blocks.length === 1 && !!machine && typeof machine === 'object' && !Array.isArray(machine)
   };
 }
-export function validateAskReply(parsed, pack) {
+export function validateAskReply(parsed, pack, answerStore = {}) {
   if (!parsed?.ok || !pack || parsed.head.kind !== 'ask-answer' || parsed.machine.format !== 'startup-os.ask-reply/0.1' || parsed.head.ref !== pack.id || parsed.machine.pack !== pack.id || !Array.isArray(parsed.machine.answers) || !Array.isArray(pack.questions)) return { ok: false, reason: 'identity-or-format' };
   const ids = new Set(pack.questions.map(q => String(q.id))), seen = new Set();
   if (ids.size !== pack.questions.length) return { ok: false, reason: 'unknown-or-duplicate-question' };
+  const sheetPack = pack.type === 'changeList';
+  if (sheetPack && Object.hasOwn(parsed.machine, 'sheet')) {
+    const s = parsed.machine.sheet;
+    if (!s || typeof s !== 'object' || Array.isArray(s) || Object.keys(s).some(k => !['formType', 'actorIds', 'basisDate', 'basisAssumed', 'parent'].includes(k)) ||
+      ('formType' in s && (typeof s.formType !== 'string' || s.formType.length > 40)) ||
+      ('actorIds' in s && (!Array.isArray(s.actorIds) || s.actorIds.length > 20 || s.actorIds.some(x => typeof x !== 'string'))) ||
+      ('basisDate' in s && s.basisDate !== '' && !createRequire(import.meta.url)('./schema.js').isDay(s.basisDate)) ||
+      ('basisAssumed' in s && typeof s.basisAssumed !== 'boolean') ||
+      ('parent' in s && (typeof s.parent !== 'string' || s.parent.length > 80))) return { ok: false, reason: 'invalid-sheet' };
+  }
   for (const a of parsed.machine.answers) {
     if (!a || !['string', 'number'].includes(typeof a.id) || !ids.has(String(a.id)) || seen.has(String(a.id))) return { ok: false, reason: 'unknown-or-duplicate-question' };
     const q = pack.questions.find(item => String(item.id) === String(a.id));
-    if (q && q.kind === 'money') {
+    if (q.overdueFollowUp) {
+      if (typeof a.value === 'string' && !a.value.trim() && !['result', 'date', 'note'].some(key => Object.hasOwn(a, key))) { seen.add(String(a.id)); continue; }
+      const op = (q.options || []).find(o => o.text === a.value)?.apply?.op;
+      const invalid = () => ({ ok: false, reason: 'invalid-overdue-followup' });
+      if (!['followUpDone', 'followUpMove', 'followUpDrop'].includes(op)) return invalid();
+      if (op === 'followUpDone' && (!['agreed', 'pending', 'declined'].includes(a.result) || ('note' in a && (typeof a.note !== 'string' || [...a.note].length > 200)) || 'date' in a)) return invalid();
+      if (op === 'followUpMove' && (!createRequire(import.meta.url)('./schema.js').isDay(a.date) || a.date < localIso().slice(0, 10) || 'result' in a || 'note' in a)) return invalid();
+      if (op === 'followUpDrop' && ('result' in a || 'date' in a || 'note' in a)) return invalid();
+    }
+    if (!sheetPack && typeof a.role === 'string' && a.role.trim().length > ROLE_MAX) return { ok: false, reason: 'role-too-long' };
+    if (['adhoc', 'order'].includes(pack.request?.type) && q.row?.op === 'misc' &&
+      (!['accept', 'skip'].includes(a.value) || ('choice' in a && a.choice !== a.value) ||
+       ('resent' in a && (a.resent !== true || a.choice !== 'skip')))) return { ok: false, reason: 'invalid-sheet-answer' };
+    if (sheetPack) {
+      if (Object.keys(a).some(k => !['id', 'value', 'choice', 'to', 'target', 'resent'].includes(k)) || !Object.hasOwn(a, 'value') ||
+        ('choice' in a && !['accept', 'skip', 'edit', 'retarget'].includes(a.choice)) ||
+        ('target' in a && (typeof a.target !== 'string' || !/^[\w-]{1,80}$/.test(a.target))) ||
+        ('resent' in a && (a.resent !== true || q.row?.op !== 'misc' || a.choice !== 'skip'))) return { ok: false, reason: 'invalid-sheet-answer' };
+      if ('to' in a) {
+        let value; try { value = JSON.stringify(a.to); } catch { return { ok: false, reason: 'invalid-sheet-answer' }; }
+        if (value === undefined || Buffer.byteLength(value, 'utf8') > 4096) return { ok: false, reason: 'invalid-sheet-answer' };
+      }
+      if (q.kind === 'money' && (![NAMES.ui.mnyConfirm, NAMES.ui.mnyReject].includes(a.value) || ('choice' in a && !((a.choice === 'accept' && a.value === NAMES.ui.mnyConfirm) || (a.choice === 'skip' && a.value === NAMES.ui.mnyReject))))) return { ok: false, reason: 'invalid-money-answer' };
+      if (q.kind !== 'money' && (!['accept', 'skip', 'edit', 'retarget'].includes(a.value) || ('choice' in a && a.choice !== a.value))) return { ok: false, reason: 'invalid-sheet-answer' };
+    } else if (q && q.kind === 'money') {
       const allowed = [NAMES.ui.mnyConfirm, NAMES.ui.mnyConfirmEdit, NAMES.ui.mnyReject];
       if (!allowed.includes(a.value)) return { ok: false, reason: 'invalid-money-answer' };
       const hasEdit = Object.hasOwn(a, 'edit');
@@ -85,6 +133,7 @@ export function validateAskReply(parsed, pack) {
     }
     seen.add(String(a.id));
   }
+  if (sheetPack && sheetDateGate(pack, Object.hasOwn(parsed.machine, 'sheet') ? parsed.machine.sheet : answerStore?.sheet)) return { ok: false, reason: 'sheet-date-needed' };
   return { ok: true };
 }
 // Windows：另一個程序啱啱讀緊同一個檔時，改名覆蓋會暫時被拒（EPERM／EBUSY），等一陣再試
@@ -111,7 +160,7 @@ export function proofreadHash(page) {
 // 收件匣檔案分類（唯一定義處）：附件存檔名是「<編號>-note-<類型>-file-NN-<原名>」「<編號>-intake-NN-<原名>」「<編號>-prefill-NN-<原名>」，原名可以是任何字（例如以 -note-event.md、-intake.md 結尾），
 // 所以「看結尾認筆記」不可靠：先排除附件（舊檔同樣適用，不用改檔名），餘下才按筆記命名規則認。
 // 0.42.0：minutes-speakers（建議講者）、minutes-draft（整理會議紀錄草稿）由伺服器寫入收件匣，外殼 run.mjs handleNote 處理
-const NOTE_TYPES_RE = 'order|adhoc|help|feedback|brain-decide|practice-prep|debrief|debate-start|debate-action|event|doc|ideate|minutes-speakers|minutes-draft|ext-draft';
+const NOTE_TYPES_RE = 'order|adhoc|help|feedback|brain-decide|practice-prep|debrief|debate-start|debate-action|event|doc|ideate|minutes-speakers|minutes-draft|ext-draft|inputfix';
 export const isInboxAttachment = f => /-note-(?:order|adhoc|event|doc)-file-\d+-/.test(String(f)) || /-(?:intake|prefill)-\d+-/.test(String(f));
 export const isInboxNote = f => !isInboxAttachment(f) && (new RegExp('-note-(?:' + NOTE_TYPES_RE + ')\\.md$').test(String(f)) || /-feedback-[a-z]+\.md$/.test(String(f)));
 export const isInboxNoteOf = (f, type) => !isInboxAttachment(f) && String(f).endsWith('-note-' + type + '.md');
@@ -153,11 +202,11 @@ export function confirmedSnapshot(c, page) {
     const ck = c.kinds && typeof c.kinds === 'object' ? c.kinds : {}, kinds = {};
     for (const m of ms) kinds[m.id] = (ck[m.id] ?? m.kind) === 'task' ? 'task' : 'real';
     const order = Array.isArray(c.order) ? c.order.map(String) : ms.map(m => String(m.id));
-    return { pageId: c.pageId, revision: page.page.revision || 0, digest: digestOf(values, order, kinds), values, order, kinds, autoIds: (Array.isArray(c.autoEdits) ? c.autoEdits : []).map(e => e && e.id).filter(id => typeof id === 'string' && id in values), confirmedAt: c.confirmedAt || '', replyFile: c.replyFile || '' };
+    return { pageId: c.pageId, revision: page.page.revision || 0, digest: digestOf(values, order, kinds), values, order, kinds, autoIds: (Array.isArray(c.autoEdits) ? c.autoEdits : []).map(e => e && e.id).filter(id => typeof id === 'string' && id in values), confirmedAt: c.confirmedAt || '', replyFile: c.replyFile || '', ...(c.merge !== undefined ? { merge: c.merge } : {}) };
   }
   const values = {}; for (const id of Object.keys(c.values)) values[id] = String(c.values[id] ?? '');
   const kinds = c.kinds && typeof c.kinds === 'object' ? c.kinds : {};
-  return { pageId: c.pageId, revision: null, digest: digestOf(values, Array.isArray(c.order) ? c.order : [], kinds), values, order: Array.isArray(c.order) ? c.order.map(String) : [], kinds, autoIds: [], confirmedAt: c.confirmedAt || '', replyFile: c.replyFile || '' };
+  return { pageId: c.pageId, revision: null, digest: digestOf(values, Array.isArray(c.order) ? c.order : [], kinds), values, order: Array.isArray(c.order) ? c.order.map(String) : [], kinds, autoIds: [], confirmedAt: c.confirmedAt || '', replyFile: c.replyFile || '', ...(c.merge !== undefined ? { merge: c.merge } : {}) };
 }
 export function confirmedDigest(c, page) {
   const s = confirmedSnapshot(c, page);
@@ -410,7 +459,10 @@ export function listPacks(dirs) {
     const a = loadAnswers(dirs, p.id).answers;
     const merge = factMergeOn(), visible = q => !a[q.id] && (!merge || !q.closed);
     const answered = p.questions.filter(q => a[q.id]).length;
-    const closed = merge ? p.questions.filter(q => q && q.closed) : [];
+    const closed = merge ? p.questions.filter(q => q && q.closed && !q.revisedBy).map(q => ({ ...q,
+      closedBy: q.closed.by?.from === 'founder' ? 'founder' : 'zero',
+      closeReason: q.closed.by?.from === 'founder' ? (q.closed.reasonKey === 'founderDone' ? 'handled' : q.closed.reasonKey === 'founderStale' ? 'stale' : q.closed.reasonKey || q.closed.status) : q.closed.reasonKey || q.closed.status
+    })) : [];
     return { id: p.id, title: p.title, askedBy: p.askedBy, askedAt: p.askedAt, total: p.questions.length, answered, open: p.questions.filter(visible).length, urgent: p.questions.some(q => visible(q) && (q.effect === 'now' || q.conflict)), fromRun: p.fromRun || null, helpForPackId: p.help && p.help.packId || '', isHelp: !!p.help, ...(merge && closed.length ? { closed } : {}) };
   }).filter(Boolean).sort((x, y) => String(y.askedAt).localeCompare(String(x.askedAt)));
 }

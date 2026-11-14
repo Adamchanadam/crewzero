@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import vm from 'node:vm';
+import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { writeAdapters } from '../lib/adapters.mjs';
@@ -11,6 +12,7 @@ import { usePass, seedCompany } from '../lib/testkit.mjs';
 const seedConfirmed = (DATA, PROTO) => { seedCompany(DATA, PROTO); const page = JSON.parse(fs.readFileSync(path.join(DATA, 'company', 'page.json'), 'utf8')); fs.mkdirSync(path.join(DATA, 'ledger'), { recursive: true }); fs.writeFileSync(path.join(DATA, 'ledger', 'confirmed.json'), JSON.stringify({ company: page.company.name, pageId: page.page.id, confirmedAt: '2026-10-20T10:00:00+08:00', replyFile: '', order: [], orderChanged: false, edits: [], stillMissing: [], note: '', values: {} })); };
 
 const [PROTO, OUT, PORT] = process.argv.slice(2);
+const N = createRequire(import.meta.url)(path.join(PROTO, 'names.js'));
 const results = [], servers = [], originalEnv = { ...process.env };
 const ok = (name, pass, info) => results.push({ name, pass: !!pass, ...(pass ? {} : { info }) });
 const copy = v => structuredClone(v);
@@ -154,7 +156,7 @@ try {
   const dirs = A.dataDirs(PROTO), view = () => D.dashboardState(dirs, { cert: { host: 'test', label: '測試模型' } }).ai;
   control({ failModels: ['preferred'] }); await H.execute(taskHost, sb('seen-fallback'));
   const fallbackView = view();
-  ok('後備提示持續顯示', fallbackView.modelWarnings.includes('原定的 AI 模型暫時無法使用，已改用 後備模型。工作照常進行；如持續出現，請更新 CrewZero。') && JSON.stringify(fallbackView.modelWarnings) === JSON.stringify(view().modelWarnings), fallbackView);
+  ok('後備提示持續顯示', fallbackView.modelWarnings.includes(N.t('aiModelFallback', { model: '後備模型' })) && JSON.stringify(fallbackView.modelWarnings) === JSON.stringify(view().modelWarnings), fallbackView);
   control({}); await H.execute(taskHost, sb('seen-recover'));
   ok('首選恢復：後備提示消失', read(seenFile).everyday.fallback === false && view().modelWarnings.length === 0);
   ok('系統模型資料有書面名稱及深度思考', view().models === 'AI 模型：平日工作 首選模型；藍方及紅方 首選模型；裁判 後備模型（深度思考）', view());

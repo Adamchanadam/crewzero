@@ -6,6 +6,22 @@
 (function (g) {
   var N = g.SOS_NAMES, D = N.dash, U = N.ui;
   var CSS = `
+
+.give-root{min-width:0;margin:4px 0}.give-bar,.give-receipt{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.give-date{margin-top:12px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:rgba(255,255,255,.015)}.give-date label{display:block;font-size:var(--fs-sub);font-weight:600;margin:0 0 8px}.give-date-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.give-date-note{font-size:var(--fs-label);color:var(--muted);margin:8px 0 0}.give-date-note b{color:var(--wait);font-weight:600}@media(max-width:600px){.give-date-controls input[type=date]{flex:1 1 100%;height:44px}.give-date-controls .chip{flex:1 1 40%;text-align:center}}
+.give-bar b{color:var(--amber)}.give-input{flex:1 1 240px;min-width:0}.give-open,.give-form{padding:14px 16px;border:1px solid var(--amber);border-radius:14px;background:var(--panel);min-width:0}.give-form[hidden],.give-bar[hidden],.give-receipt[hidden]{display:none}
+.give-heading,.give-row,.give-foot,.give-hints{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.give-heading{justify-content:space-between}.give-heading h2{margin:0;font-size:var(--fs-title)}.give-form textarea{width:100%;min-height:120px;resize:vertical}.give-form input,.give-form textarea{max-width:100%;font:inherit}.give-row{margin:10px 0}.give-row input{flex:1 1 220px;min-width:0}.give-foot{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.give-foot .after-line,.give-receipt-text{flex:1 1 280px}.give-receipt{border-left:3px solid var(--mint)}
+.give-receipt b{color:var(--mint)}.give-link-fields[hidden]{display:none}
+.give-root .give-bar{border-color:rgba(232,141,79,.38);background:linear-gradient(180deg,rgba(232,141,79,.07),rgba(14,15,19,.9))}
+.give-root .give-input,.give-root #quick-text,.give-root #quick-date{box-sizing:border-box;font:var(--fs-body)/1.65 var(--ui);color:var(--text);background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:9px;padding:8px 12px}
+.give-root .give-input{height:34px}.give-root #quick-text{min-height:120px;padding:10px 12px}.give-root #quick-date{height:34px;padding:0 10px;max-width:220px}
+.give-root .give-input::placeholder,.give-root #quick-text::placeholder{color:#7d8595;opacity:1}.give-root .give-input:focus,.give-root #quick-text:focus,.give-root #quick-date:focus{outline:2px solid var(--mint);outline-offset:1px}
+.give-root .give-form{border-color:rgba(232,141,79,.55);background:linear-gradient(180deg,rgba(232,141,79,.09),rgba(14,15,19,.95))}.give-root #tell-intro,.give-root .give-foot .after-line,.give-root #tell-discuss{font-size:var(--fs-sub);color:var(--muted)}.give-root #tell-intro{margin:4px 0 10px}.give-root #tell-discuss b{color:var(--text);font-weight:600}.give-root #tell-discuss code{font-family:var(--mono);color:var(--mint)}
+.give-root .give-row>span:first-child{font-size:var(--fs-sub);font-weight:600;color:var(--muted)}.give-root .give-date{border-color:rgba(232,141,79,.55)}.give-root .give-date label span{color:var(--muted);font-weight:400}.give-root #tell-file-list{display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:8px;margin:0}.give-root #tell-file-list:empty{display:none}.give-root #tell-file-list li{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px}.give-root #tell-file-list .att-note{display:inline;margin:0}
+@media(max-width:600px){.give-root .give-input{flex:1 1 100%;width:100%;height:44px}.give-root .give-bar>.btn{flex:1 1 0;min-width:0;min-height:44px}.give-root .give-date-controls #quick-date{flex:1 1 100%;width:100%;max-width:100%;height:44px}}
+.min-speakers{margin-top:14px;padding:14px 16px;border:1px solid rgba(242,160,102,.45);border-radius:12px;background:rgba(242,160,102,.06);min-width:0}.min-speakers h3{margin:0 0 6px;font-size:var(--fs-title)}
+.min-speaker{display:grid;grid-template-columns:120px minmax(0,1fr) minmax(220px,300px);gap:12px;align-items:start;padding:12px 0;border-top:1px solid var(--line)}.min-speaker:first-of-type{border-top:0}.min-label{font-weight:600}.min-label,.min-samples,.min-pick{min-width:0;overflow-wrap:anywhere}.min-samples{font-size:var(--fs-sub);color:var(--muted);line-height:1.6}.min-pick select,.min-pick input{box-sizing:border-box;width:100%;max-width:100%;min-width:0;min-height:36px}.min-pick input{margin-top:8px}.min-progress{margin:8px 0;color:var(--muted);font-size:var(--fs-sub)}
+@media(max-width:600px){.give-form{padding:12px}.give-input{flex-basis:100%}.give-foot .btn{flex:1 1 40%}.min-speaker{grid-template-columns:minmax(0,1fr)}}
 .note{--note-color:var(--blue);border-left:3px solid var(--note-color);padding:9px 12px;margin:8px 0;background:rgba(255,255,255,.035);display:flex;gap:8px;align-items:flex-start;min-width:0;overflow-wrap:anywhere}
 .note.warn{--note-color:var(--wait)}.note.tip{--note-color:var(--blue)}.note.error{--note-color:var(--red)}.note.done{--note-color:var(--mint)}
 .note-mark{color:var(--note-color);flex:none;width:16px;height:16px;line-height:16px}.note-mark svg{display:block;width:16px;height:16px}.note b{color:var(--note-color)}
@@ -29,6 +45,7 @@ button{font-family:inherit;font-size:inherit}
 a{color:inherit}
 h1{font-size:var(--fs-h1);font-weight:650;margin:2px 0;letter-spacing:-.01em;line-height:1.25}
 .eyebrow{display:block;font-size:var(--fs-sub);letter-spacing:.14em;text-transform:uppercase;color:var(--amber);font-weight:650;line-height:1.4}
+.crumb-seg{white-space:nowrap}
 /* 背景層：極光、透視地面、網格、光掃、景深、顆粒（氣氛層：冷色、慢、無方向） */
 .bg{position:fixed;inset:0;z-index:-2;pointer-events:none;overflow:hidden;background:radial-gradient(1200px 700px at 50% -14%,rgba(232,141,79,.075),transparent 62%),radial-gradient(900px 640px at 50% 38%,#0c0e14 0%,#060608 72%)}
 .bg .aurora{position:absolute;width:60vw;height:60vw;border-radius:50%;filter:blur(90px);opacity:.35;mix-blend-mode:screen}
@@ -275,6 +292,7 @@ body.paused .bg *{animation:none!important}
   .btn.big{height:48px}
   .hero{padding:16px 14px}
   .hero-act .btn.primary{display:none}
+  .hero-act #adopt-remaining,.hero-act #follow-all{display:inline-flex;min-height:44px}
   .opt{min-height:44px;align-items:center}
   .opt .dot{margin-top:0}
   .chip{padding:10px 14px}
@@ -325,7 +343,7 @@ body.paused .bg *{animation:none!important}
     // 行內內容之間換行；前後任一項是區塊元素（清單、段落等）時不加，免得多出空行（已批「可能重複入帳」原型）
     var isBlock = function (x) { return !!(x && x.nodeType === 1 && /^(UL|OL|DIV|P|TABLE|DL)$/.test(x.tagName)); };
     var items = Array.isArray(content) ? content : [content];
-    items.forEach(function (c, i) { if (i && !isBlock(items[i - 1]) && !isBlock(c)) body.append(document.createElement('br')); if (c != null) body.append(c); });
+    items.forEach(function (c, i) { if (i && !isBlock(items[i - 1]) && !isBlock(c)) body.append(document.createElement('br')); if (c != null && c !== false) body.append(c); });
     return el('div', a, mark, body);
   }
   function clip(x, n) { x = String(x || ''); return x.length > n ? x.slice(0, n - 1) + '…' : x; }
@@ -376,12 +394,13 @@ body.paused .bg *{animation:none!important}
 
   /* ---------- 頁頭：標誌、公司名、一句話、三個業務指標 ---------- */
   function qText(q) { return q && q.total ? q.done + '／' + q.total : '—'; }
+  function pendingMetric(mt) { return ST.pendingCount != null ? ST.pendingCount : mt && mt.pending || 0; }
   function inSmall(mt) { return D.unprocessed + (mt.nextInterview ? ' · ' + D.mNextInterview + ' 週' + WD[new Date(mt.nextInterview.slice(0, 10) + 'T00:00:00').getDay()] : '') + (mt.repliesWaiting ? ' · ' + D.repliesWaiting.replace('{k}', mt.repliesWaiting) : ''); }
   function metricsNav(mt) {
     mt = mt || {}; var q = mt.quarter || {};
     return el('nav', { cls: 'metrics', 'aria-label': D.metricsL },
       el('a', { cls: 'metric', href: HREF.path, 'data-metric': 'quarter' }, el('label', null, D.mQuarter), el('strong', null, odo('done', qText(q))), el('small', { 'data-m': 'quarterText' }, q.text ? clip(q.text, 26) : D.noQuarter), el('span', { cls: 'plus', 'aria-hidden': 'true' }, '+1')),
-      el('a', { cls: 'metric', href: HREF.pending, 'data-metric': 'pending' }, el('label', null, D.mPending), el('strong', null, odo('pending', String(mt.pending || 0))), el('small', { 'data-m': 'pendingText' }, mt.pending ? U.pending : D.noPendingShort)),
+      el('a', { cls: 'metric', href: HREF.pending, 'data-metric': 'pending' }, el('label', null, D.mPending), el('strong', null, odo('pending', String(pendingMetric(mt)))), el('small', { 'data-m': 'pendingText' }, pendingMetric(mt) ? U.pending : D.noPendingShort)),
       el('a', { cls: 'metric', href: HREF.inputs, 'data-metric': 'inputs' }, el('label', null, D.mInputs), el('strong', null, odo('inbox', String(mt.inbox || 0))), el('small', { 'data-m': 'inputsText' }, inSmall(mt))));
   }
   function tabLink(t, cur, counts) {
@@ -744,7 +763,292 @@ body.paused .bg *{animation:none!important}
     else poll(true);
   }
 
+  // B17 收貨後改為不帶 type
+  var GIVE_DEFAULT_TYPE = 'event';
+  var GIVE_STATE = {}, GIVE_NODE = null, GIVE_COMPOSING = false, GIVE_FOCUS = null;
+  var GIVE_DRAFT_KEY = 'crewzero-give-draft', GIVE_SENT_KEY = 'crewzero-give-sent';
+  try { var savedDraft = JSON.parse(sessionStorage.getItem(GIVE_DRAFT_KEY) || 'null'); if (savedDraft) { GIVE_STATE.quickText = savedDraft.text || ''; GIVE_STATE.quickDate = savedDraft.date || ''; GIVE_STATE.quickUnsure = !!savedDraft.unsure; GIVE_STATE.quickKind = savedDraft.kind || ''; GIVE_STATE.giveActorIds = Array.isArray(savedDraft.aboutActorIds) ? savedDraft.aboutActorIds : []; GIVE_STATE.giveActorName = savedDraft.actorName || ''; GIVE_STATE.giveLastPreset = savedDraft.lastPreset || ''; } } catch (e) { }
+  try { GIVE_STATE.sent = JSON.parse(sessionStorage.getItem(GIVE_SENT_KEY) || 'null'); } catch (e) { }
+  function saveGiveDraft() { try { sessionStorage.setItem(GIVE_DRAFT_KEY, JSON.stringify({ text: GIVE_STATE.quickText || '', date: GIVE_STATE.quickDate || '', unsure: !!GIVE_STATE.quickUnsure, kind: GIVE_STATE.quickKind || '', aboutActorIds: GIVE_STATE.giveActorIds || [], actorName: GIVE_STATE.giveActorName || '', lastPreset: GIVE_STATE.giveLastPreset || '' })); } catch (e) { } }
+  function clearGiveDraft() { try { sessionStorage.removeItem(GIVE_DRAFT_KEY); } catch (e) { } }
+  function restoreGiveFocus() { var f = GIVE_FOCUS; GIVE_FOCUS = null; if (!f || !f.node.isConnected) return; f.node.focus({ preventScroll: true }); if (f.start != null) try { f.node.setSelectionRange(f.start, f.end, f.direction); } catch (e) { } }
+  function mountGiveSlot(container) { var slot = container.querySelector('[data-give-slot]'); if (slot && GIVE_NODE) { var a = document.activeElement; if (GIVE_NODE.contains(a)) GIVE_FOCUS = { node: a, start: a.selectionStart, end: a.selectionEnd, direction: a.selectionDirection }; slot.replaceWith(GIVE_NODE); } }
+
+  var TELL = { adhoc: ['', '', 'quickAdhoc'], order: ['', '', 'quickOrder'] };
+  var GOOGLE_LINK = /^https:\/\/(?:docs|drive)\.google\.com\/[^\s]+$/i;
+  function discussCmd(st) {
+    var c = st && st.cert;
+    function pick(s) { s = String(s || '').toLowerCase(); return /claude/.test(s) ? U.discussClaude : /codex/.test(s) ? U.discussCodex : /agy|antigravity/.test(s) ? U.discussAgy : ''; }
+    return (c && (pick(c.label) || pick(c.host))) || U.discussAll;
+  }
+  function giveBox(st, c) {
+    var h = el, T = N.t, V = GIVE_STATE;
+    function pad(n) { return String(n).padStart(2, '0'); }
+    function isoDay(x) { return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()); }
+    function localIso(x) { var off = -x.getTimezoneOffset(), sign = off >= 0 ? '+' : '-', a = Math.abs(off); return isoDay(x) + 'T' + pad(x.getHours()) + ':' + pad(x.getMinutes()) + ':' + pad(x.getSeconds()) + sign + pad(Math.floor(a / 60)) + ':' + pad(a % 60); }
+    function get(url) { return fetch(url, { cache: 'no-store' }).catch(function () { throw netError(); }).then(function (r) { if (!r.ok) return r.json().catch(function () { return null; }).then(function (body) { var e = new Error(String(r.status)); e.status = r.status; if (body && typeof body.error === 'string') e.code = body.error; throw e; }); return r.json(); }); }
+    function post(url, body) { return send(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (j) { if (!j.ok) throw apiError({ status: 200 }, j); return j; }); }
+    if (!c.actors) { var initialCompany = c; get('/api/asks').then(function (x) { if (c === initialCompany && x.company && x.company.actors) { c.actors = x.company.actors; if (V.minutesTell && !GIVE_COMPOSING) drawMinutes(); } }).catch(function () {}); }
+    function drawDiscuss(line) { var cmd = discussCmd(st), value = T('tellDiscuss', { cmd: cmd }), end = value.indexOf('？'), at = value.indexOf(cmd, end + 1); if (end < 0 || at < 0) { line.textContent = value; return; } line.replaceChildren(h('b', null, value.slice(0, end + 1)), document.createTextNode(value.slice(end + 1, at)), h('code', null, cmd), document.createTextNode(value.slice(at + cmd.length))); }
+    if (!st.cert || !st.today) get('/api/status').then(function (x) { st.cert = st.cert || x.cert; st.today = st.today || x.today; var line = document.getElementById('tell-discuss'); if (line) drawDiscuss(line); if (typeof updateDate === 'function' && dateToday) updateDate(); }).catch(function () {});
+    if (!c.confirmed) return h('section', { class: 'give-bar', id: 'quick-input', 'data-gate': 'overview' }, h('b', null, U.giveTitle), h('span', { id: 'tell-gate' }, U.needOverviewAll));
+    var kind = V.quickKind || '', files = V.tellFiles = V.tellFiles || [], links = V.tellLinks = V.tellLinks || [];
+    var intents = h('div', { class: 'give-hints', id: 'tell-intents', role: 'group', 'aria-label': U.giveKind }), form = h('div', { class: 'give-form', id: 'tell-form', hidden: true }), buttons = {};
+    var text = h('textarea', { id: 'quick-text', rows: '4', maxlength: '4000', placeholder: U.givePlaceholder, 'aria-label': U.giveContent }), date = h('input', { class: 'in', type: 'date', id: 'quick-date', value: V.quickDate || '', 'aria-label': U.eventDate });
+    var label = h('label', { for: 'quick-text', id: 'tell-label' });
+    var dateNote = h('p', { class: 'give-date-note', id: 'quick-date-note', 'aria-live': 'polite' });
+    function today() { return st.today || isoDay(new Date()); }
+    var dateToday = h('button', { type: 'button', class: 'chip', id: 'quick-date-today', onclick: function () { date.value = date.value === today() && !V.quickUnsure ? '' : today(); V.quickDate = date.value; V.quickUnsure = false; updateDate(); saveGiveDraft(); } }, U.dateToday);
+    var dateUnsure = h('button', { type: 'button', class: 'chip', id: 'quick-date-unsure', onclick: function () { date.value = ''; V.quickDate = ''; V.quickUnsure = !V.quickUnsure; updateDate(); saveGiveDraft(); } }, U.dateUnsure);
+    var dateOptional = U.giveDate.lastIndexOf('（');
+    var dateRow = h('div', { class: 'give-date', id: 'quick-event-fields' }, h('label', { for: 'quick-date' }, dateOptional < 0 ? U.giveDate : U.giveDate.slice(0, dateOptional), dateOptional < 0 ? null : h('span', null, U.giveDate.slice(dateOptional))), h('div', { class: 'give-date-controls' }, date, dateToday, dateUnsure), dateNote);
+    function updateDate() {
+      dateToday.classList.toggle('on', !!date.value && date.value === today());
+      dateUnsure.classList.toggle('on', !!V.quickUnsure);
+      dateToday.setAttribute('aria-pressed', dateToday.classList.contains('on') ? 'true' : 'false');
+      dateUnsure.setAttribute('aria-pressed', V.quickUnsure ? 'true' : 'false');
+      if (V.quickUnsure) dateNote.replaceChildren(h('b', null, U.dateAssumedLabel), document.createTextNode(U.giveDateAssumed));
+      else dateNote.textContent = date.value ? T('giveDatePicked', { m: +date.value.slice(5, 7), d: +date.value.slice(8, 10) }) : U.giveDateEmpty;
+    }
+    updateDate();
+    var picker = h('input', { type: 'file', id: 'quick-files', multiple: true, 'aria-label': U.tellFiles }), fileList = h('ul', { class: 'attach-list', id: 'tell-file-list' });
+    var linkIn = h('input', { class: 'in', type: 'url', id: 'quick-link', placeholder: U.tellLinkPlaceholder, 'aria-label': U.tellLinkLabel, maxlength: '300' }), linkList = h('ul', { class: 'attach-list', id: 'tell-link-list' });
+    var note = h('p', { class: 'small muted', id: 'quick-note', 'aria-live': 'polite' }), after = h('p', { class: 'after-line', id: 'tell-after' });
+    var minutesSlot = h('div', { id: 'minutes-speakers' });
+    var minutesActorNote = h('p', { class: 'small muted', id: 'quick-minutes-actor', 'aria-live': 'polite' });
+    var queueNote = h('p', { class: 'small muted', id: 'quick-pending-note', 'aria-live': 'polite' });
+    var actorError = h('div', { id: 'quick-actor-error', 'aria-live': 'polite' });
+    text.value = V.quickText || ''; linkIn.value = V.tellLinkDraft || '';
+    function dirty() {
+      V.hubDirty = !!text.value.trim() || files.length > 0 || links.length > 0 || !!linkIn.value.trim();
+      if (!V.hubDirty && ((V.giveActorIds || []).length || V.giveActorName || V.giveLastPreset)) { V.giveActorIds = []; V.giveActorName = ''; V.giveLastPreset = ''; saveGiveDraft(); }
+    }
+    function updateMinutesActorNote() { minutesActorNote.textContent = (kind || GIVE_DEFAULT_TYPE) === 'event' && V.minutesTell && V.minutesTell.id && (V.giveActorIds || []).length ? T('t3MinutesUnlinked', { actor: V.giveActorName }) : ''; }
+    linkIn.addEventListener('input', function () { V.tellLinkDraft = linkIn.value; dirty(); updateMinutesActorNote(); });
+    text.addEventListener('input', function () { V.quickText = text.value; dirty(); updateMinutesActorNote(); saveGiveDraft(); });
+    date.addEventListener('input', function () { V.quickDate = date.value; V.quickUnsure = false; updateDate(); saveGiveDraft(); });
+    function minutesLabels(list) {
+      return (Array.isArray(list) ? list : []).map(function (x) { return typeof x === 'string' ? { label: x, samples: [] } : { label: String(x && x.label || ''), samples: Array.isArray(x && x.samples) ? x.samples : [] }; }).filter(function (x) { return !!x.label; });
+    }
+    function minutesActors() { return ((c && c.actors) || []).filter(function (x) { return x && x.id && x.name; }); }
+    function minuteMapComplete(m) {
+      var labels = minutesLabels((m.record && m.record.labels) || m.labels);
+      return labels.length > 0 && labels.every(function (x) { var v = (m.map || {})[x.label]; return v && v.kind && String(v.name || '').trim() && (v.kind !== 'actor' || v.actorId); });
+    }
+    function minuteReadFiles(picked) {
+      return Promise.all(picked.map(function (file) { return new Promise(function (ok, no) { var reader = new FileReader(); reader.onload = function () { ok({ name: file.name, data: String(reader.result).replace(/^data:[^,]*,/, '') }); }; reader.onerror = no; reader.readAsDataURL(file); }); }));
+    }
+    function minuteStopPoll() { clearTimeout(V.giveMinutesTimer); V.giveMinutesTimer = null; }
+    function minuteApplySuggestions(m) {
+      var items = m.record && m.record.suggest && m.record.suggest.items || {}, actors = minutesActors();
+      minutesLabels((m.record && m.record.labels) || m.labels).forEach(function (x) {
+        if (m.map[x.label]) return;
+        var s = items[x.label]; if (!s || !s.kind || s.kind === 'unknown') return;
+        if (s.kind === 'founder') m.map[x.label] = { kind: 'founder', name: '我' };
+        else if (s.kind === 'actor' && s.actorId && actors.some(function (a) { return a.id === s.actorId; })) m.map[x.label] = { kind: 'actor', actorId: s.actorId, name: s.name || (actors.filter(function (a) { return a.id === s.actorId; })[0] || {}).name || '' };
+        else if (s.kind === 'other' && s.name) m.map[x.label] = { kind: 'other', name: s.name };
+      });
+    }
+    function drawMinutes() {
+      minuteStopPoll(); minutesSlot.replaceChildren();
+      var m = V.minutesTell; updateMinutesActorNote();
+      if (!m || (kind || GIVE_DEFAULT_TYPE) !== 'event') return;
+      var labels = minutesLabels((m.record && m.record.labels) || m.labels);
+      if (!labels.length) { minutesSlot.append(h('div', { class: 'track', 'aria-live': 'polite' }, h('p', { class: 'min-progress' }, N.t('minSuggesting')))); if (m.id && (m.pending || (m.record && m.record.suggest && m.record.suggest.state === 'running'))) V.giveMinutesTimer = setTimeout(function () { minutePoll(m.id); }, 1800); return; }
+      minuteApplySuggestions(m);
+      var suggest = m.record && m.record.suggest || {}, box = h('section', { class: 'min-speakers', 'aria-live': 'polite' }, h('h3', null, N.t('minSpeakerTitle')));
+      if (suggest.state === 'running' || m.pending) box.append(h('div', { class: 'track' }, h('p', { class: 'min-progress' }, N.t('minSuggesting'))));
+      else if (suggest.state === 'failed') box.append(h('p', { class: 'min-progress' }, N.t('minSuggestFailed')));
+      else if (suggest.state === 'done') box.append(h('p', { class: 'min-progress' }, N.t('minSuggested')));
+      labels.forEach(function (item) {
+        var current = m.map[item.label] || {}, select = h('select', { 'aria-label': item.label + N.t('minChooseSpeaker') }), selected = current.kind === 'founder' ? 'founder' : current.kind === 'actor' ? 'actor:' + current.actorId : current.kind === 'other' ? 'other' : '';
+        select.append(h('option', { value: '' }, N.t('minChooseSpeaker')), h('option', { value: 'founder' }, N.t('minFounder')));
+        minutesActors().forEach(function (actor) { select.append(h('option', { value: 'actor:' + actor.id }, actor.name)); });
+        select.append(h('option', { value: 'other' }, N.t('minOther'))); select.value = selected;
+        var pick = h('div', { class: 'min-pick' }, select);
+        function update() {
+          var value = select.value;
+          if (value === 'founder') m.map[item.label] = { kind: 'founder', name: '我' };
+          else if (value.indexOf('actor:') === 0) { var actor = minutesActors().filter(function (a) { return a.id === value.slice(6); })[0]; m.map[item.label] = actor ? { kind: 'actor', actorId: actor.id, name: actor.name } : {}; }
+          else if (value === 'other') m.map[item.label] = { kind: 'other', name: String((m.map[item.label] || {}).name || '') };
+          else delete m.map[item.label];
+          drawMinutes();
+        }
+        select.addEventListener('change', update);
+        if (current.kind === 'other') { var other = h('input', { class: 'in', maxlength: '100', placeholder: N.t('minOtherName'), 'aria-label': item.label + N.t('minOtherName') }); other.value = current.name || ''; other.addEventListener('input', function () { m.map[item.label] = { kind: 'other', name: other.value }; syncMinuteSend(); }); pick.append(other); }
+        box.append(h('div', { class: 'min-speaker' }, h('div', { class: 'min-label' }, item.label), h('div', { class: 'min-samples' }, h('span', { class: 'sr' }, N.t('minSpeakerOriginal')), (item.samples || []).map(function (line) { return h('div', null, '「' + line + '」'); })), pick));
+      });
+      minutesSlot.append(box); syncMinuteSend();
+      if (suggest.state === 'running' || m.pending) V.giveMinutesTimer = setTimeout(function () { minutePoll(m.id); }, 1800);
+    }
+    function syncMinuteSend() {
+      if (typeof submit === 'undefined' || !submit) return;
+      var m = V.minutesTell, active = (kind || GIVE_DEFAULT_TYPE) === 'event' && m && m.id;
+      submit.disabled = !!V.minutesChecking || !!(active && !minuteMapComplete(m));
+      if (active && !minuteMapComplete(m)) note.textContent = N.t('minConfirmFirst');
+      else if (note.textContent === N.t('minConfirmFirst')) note.textContent = '';
+      submit.textContent = active ? N.t('minMakeDraft') : U.giveSubmit;
+    }
+    function minutePoll(id) {
+      var m = V.minutesTell; if (!m || m.id !== id || !document.documentElement.contains(minutesSlot)) return;
+      get('/api/minutes?id=' + encodeURIComponent(id)).then(function (record) { if (!V.minutesTell || V.minutesTell.id !== id) return; V.minutesTell.record = record; V.minutesTell.pending = false; drawMinutes(); }, function (e) { if (!V.minutesTell || V.minutesTell.id !== id) return; if (e.code === 'demo') { V.minutesTell = null; note.textContent = N.ui.minDemo; minutesSlot.replaceChildren(); updateMinutesActorNote(); return; } V.giveMinutesTimer = setTimeout(function () { minutePoll(id); }, 3000); });
+    }
+    function minutePreflight() {
+      minuteStopPoll(); V.minutesTell = null; V.minutesChecking = false; minutesSlot.replaceChildren(); updateMinutesActorNote();
+      var token = V.minutesPreflight = (V.minutesPreflight || 0) + 1;
+      if ((kind || GIVE_DEFAULT_TYPE) !== 'event' || !files.length) { syncMinuteSend(); return; }
+      V.minutesChecking = true; syncMinuteSend();
+      minutesSlot.append(h('div', { class: 'track', 'aria-live': 'polite' }, h('p', { class: 'min-progress' }, N.t('minSuggesting'))));
+      minuteReadFiles(files.slice()).then(function (attachments) { return post('/api/minutes', { action: 'preflight', files: attachments }); }).then(function (result) {
+        if (token !== V.minutesPreflight) return; V.minutesChecking = false; if (!result.transcript) { minutesSlot.replaceChildren(); syncMinuteSend(); return; }
+        V.minutesTell = { id: result.id, labels: minutesLabels(result.labels), map: {}, pending: true, record: null }; drawMinutes(); minutePoll(result.id);
+      }).catch(function (e) { if (token !== V.minutesPreflight) return; V.minutesChecking = false; minutesSlot.replaceChildren(); note.textContent = e.code === 'demo' ? N.ui.minDemo : why(e); syncMinuteSend(); });
+    }
+    function drawFiles() {
+      fileList.replaceChildren();
+      files.forEach(function (f, k) { fileList.append(h('li', null, h('span', { class: 'attach' }, f.name), ' ', h('button', { type: 'button', class: 'btn link', onclick: function () { files.splice(k, 1); drawFiles(); dirty(); minutePreflight(); } }, U.tellRemove), h('span', { class: 'att-note' }, N.fileJudge(f.name)))); });
+    }
+    function drawLinks() {
+      linkList.replaceChildren();
+      links.forEach(function (u, k) { linkList.append(h('li', null, h('span', { class: 'attach g' }, clip(u, 60)), ' ', h('button', { type: 'button', class: 'btn link', onclick: function () { links.splice(k, 1); drawLinks(); dirty(); } }, U.tellRemove))); });
+    }
+    picker.addEventListener('change', function () { Array.prototype.forEach.call(picker.files || [], function (f) { if (!files.some(function (x) { return x.name === f.name && x.size === f.size; })) files.push(f); }); picker.value = ''; drawFiles(); dirty(); minutePreflight(); });
+    function addLink() {
+      var u = linkIn.value.trim(); if (!u) return true;
+      if (!GOOGLE_LINK.test(u)) { note.textContent = U.tellLinkBad; linkIn.focus(); return false; }
+      if (links.indexOf(u) < 0) links.push(u); linkIn.value = ''; V.tellLinkDraft = ''; note.textContent = ''; drawLinks(); dirty(); return true;
+    }
+    linkIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addLink(); } });
+    function choose(next) {
+      kind = next; V.quickKind = next;
+      Object.keys(buttons).forEach(function (k) { buttons[k].className = 'chip' + (k === kind ? ' on' : ''); buttons[k].setAttribute('aria-pressed', k === kind ? 'true' : 'false'); });
+      after.textContent = kind === 'adhoc' ? U.giveAfterAdhoc : kind === 'order' ? U.giveAfterOrder : U.giveAfter; saveGiveDraft();
+      if ((kind || GIVE_DEFAULT_TYPE) !== 'event' && V.minutesChecking) { V.minutesPreflight = (V.minutesPreflight || 0) + 1; V.minutesChecking = false; }
+      if ((kind || GIVE_DEFAULT_TYPE) === 'event' && files.length && !V.minutesTell) minutePreflight(); else drawMinutes();
+      syncMinuteSend();
+    }
+    ['adhoc', 'order'].forEach(function (k) {
+      buttons[k] = h('button', { type: 'button', class: 'chip', id: 'quick-' + k, 'aria-pressed': 'false', onclick: function () { choose(kind === k ? '' : k); } }, U[TELL[k][2]]);
+      intents.append(buttons[k]);
+    });
+    function givePayload(sentKind, value, body, attachments, linkLines, actorIds) {
+      var payload = { kind: 'note', text: body, files: attachments };
+      if (sentKind) payload.type = sentKind;
+      if (date.value) payload.date = date.value;
+      if (actorIds.length) payload.aboutActorIds = actorIds;
+      return payload;
+    }
+    var submit = h('button', { type: 'button', class: 'btn primary big', id: 'quick-send', onclick: function () {
+      if (linkIn.value.trim() && !addLink()) return;
+      var value = text.value.trim();
+      if (!value && !files.length && !links.length) { toast(U.tellNeedEventText); text.focus(); return; }
+      if (kind && kind !== 'event' && !value) { toast(U.tellNeedEventText); text.focus(); return; }
+      var minutes = (kind || GIVE_DEFAULT_TYPE) === 'event' && V.minutesTell;
+      if (minutes && minutes.id) {
+        if (!minuteMapComplete(minutes)) { note.textContent = N.t('minConfirmFirst'); return; }
+        V.giveSending = true; submit.disabled = true; note.textContent = U.sending;
+        post('/api/minutes', { action: 'speakers', id: minutes.id, map: minutes.map }).then(function () {
+          var draft = { action: 'draft', id: minutes.id, title: value }; if (date.value) draft.meetingDate = date.value;
+          return post('/api/minutes', draft);
+        }).then(function () { resetGive(); V.giveSending = false; applyPendingGive(); location.href = '/#/minutes/' + minutes.id; }, function (e) { V.giveSending = false; submit.disabled = false; syncMinuteSend(); note.textContent = why(e); showPendingFailure(); });
+        return;
+      }
+      V.giveSending = true; submit.disabled = true; note.textContent = U.sending; actorError.replaceChildren(); queueNote.textContent = '';
+      var timeoutTimer = setTimeout(function () { note.textContent = U.tellTimeout; }, 30000); V.giveTimeoutTimer = timeoutTimer;
+      var chosenKind = kind, sentKind = kind || GIVE_DEFAULT_TYPE, picked = files.slice(), actorIds = (V.giveActorIds || []).slice(), body = value, linkLines = links.map(function (u) { return T('tellLinkLine', { u: u }); });
+      if (linkLines.length) body = (body ? body + '\n\n' : '') + linkLines.join('\n');
+      Promise.all(picked.map(function (file) { return new Promise(function (ok, no) { var reader = new FileReader(); reader.onload = function () { ok({ name: file.name, data: String(reader.result).replace(/^data:[^,]*,/, '') }); }; reader.onerror = no; reader.readAsDataURL(file); }); })).then(function (attachments) {
+        return post('/api/intake', givePayload(chosenKind, value, body, attachments, linkLines, actorIds));
+      }).then(function (result) {
+        clearTimeout(timeoutTimer); if (V.giveTimeoutTimer === timeoutTimer) V.giveTimeoutTimer = null;
+        var receivedAt = new Date(), preview = value || (picked[0] && picked[0].name) || links[0] || '';
+        preview = Array.from(preview.replace(/\s+/g, ' ').trim()).slice(0, 14).join('') + (Array.from(preview.replace(/\s+/g, ' ').trim()).length > 14 ? '……' : '');
+        V.sent = { id: 'in-' + result.id, type: sentKind, text: value, files: picked.map(function (f) { return f.name; }), links: links.slice(), at: localIso(receivedAt) };
+        try { sessionStorage.setItem(GIVE_SENT_KEY, JSON.stringify(V.sent)); } catch (e) { }
+        resetGive(); V.giveSending = false;
+        // 短時間內重複交出同一件事：伺服器回同一件（duplicate），畫面如實說明沒有重複記錄（覆核第 8 項）
+        var receivedTime = (receivedAt.getMonth() + 1) + ' 月 ' + receivedAt.getDate() + ' 日 ' + pad(receivedAt.getHours()) + ':' + pad(receivedAt.getMinutes());
+        receipt.replaceChildren(h('span', { class: 'give-receipt-text' }, result && result.duplicate === true ? U.tellDupSame : h('b', null, T('giveReceivedTime', { t: receivedTime })), result && result.duplicate === true ? '' : (preview ? T('giveReading', { s: preview }) : U.giveReadingEmpty)), h('a', { class: 'btn small', id: 'quick-track', href: '/#/feedback/' + 'in-' + result.id }, U.giveTrack), h('button', { type: 'button', class: 'btn small', onclick: function () { receipt.hidden = true; bar.hidden = false; open(); } }, U.giveAgain));
+        note.textContent = ''; form.hidden = true; bar.hidden = false; receipt.hidden = false;
+        if (V.refreshGiveHome) V.refreshGiveHome();
+        applyPendingGive();
+      }).catch(function (e) {
+        clearTimeout(timeoutTimer); if (V.giveTimeoutTimer === timeoutTimer) V.giveTimeoutTimer = null; V.giveSending = false; submit.disabled = false; note.textContent = why(e); showPendingFailure();
+        if (e.status === 400 && actorIds.length) actorError.replaceChildren(h('span', null, U.t3ActorRejected), ' ', h('button', { type: 'button', class: 'btn link', id: 'quick-remove-actor-retry', onclick: function () { V.giveActorIds = []; V.giveActorName = ''; V.giveLastPreset = ''; saveGiveDraft(); updateMinutesActorNote(); actorError.replaceChildren(); submit.click(); } }, U.t3RemoveActorRetry));
+      });
+    } }, U.giveSubmit);
+    function resetGive() {
+      clearTimeout(V.giveTimeoutTimer); V.giveTimeoutTimer = null;
+      V.minutesPreflight = (V.minutesPreflight || 0) + 1; V.minutesChecking = false; V.minutesTell = null; minuteStopPoll(); minutesSlot.replaceChildren();
+      text.value = ''; V.quickText = ''; V.giveLastPreset = ''; V.giveActorIds = []; V.giveActorName = ''; date.value = ''; V.quickDate = ''; V.quickUnsure = false; updateDate(); note.textContent = ''; linkIn.value = ''; V.tellLinkDraft = ''; linkFields.hidden = true;
+      files.length = 0; links.length = 0; drawFiles(); drawLinks(); choose(''); submit.disabled = false; submit.textContent = U.giveSubmit; dirty(); clearGiveDraft(); queueNote.textContent = ''; actorError.replaceChildren(); updateMinutesActorNote(); form.hidden = true; bar.hidden = false; receipt.hidden = true;
+    }
+    var cancel = h('button', { type: 'button', class: 'btn', id: 'quick-cancel', onclick: function () { resetGive(); applyPendingGive(); } }, U.tellCancel);
+    var fileButton = h('button', { type: 'button', class: 'btn small', onclick: function () { picker.click(); } }, U.giveFile);
+    var linkFields = h('div', { class: 'give-link-fields', hidden: !V.tellLinkDraft }, h('label', { for: 'quick-link' }, U.tellLinkLabel), h('div', { class: 'give-row' }, linkIn, h('button', { type: 'button', class: 'btn', id: 'quick-link-add', onclick: addLink }, U.tellLinkAdd)), h('p', { class: 'small muted', id: 'tell-link-hint' }, U.tellLinkHint));
+    var linkButton = h('button', { type: 'button', class: 'btn small', id: 'give-link-open', onclick: function () { linkFields.hidden = false; linkIn.focus(); } }, U.giveGoogleLink);
+    picker.hidden = true;
+    form.append(h('div', { class: 'give-heading' }, h('h2', null, U.giveTitle), h('button', { type: 'button', class: 'btn small', onclick: function () { form.hidden = true; bar.hidden = false; } }, U.giveClose)),
+      h('p', { id: 'tell-intro' }, U.giveLead), text,
+      h('div', { class: 'give-row' }, h('span', null, U.giveFiles), fileList, fileButton, picker, linkButton, h('span', { class: 'small muted' }, U.giveFileHint)), minutesSlot, minutesActorNote, linkFields, linkList,
+      dateRow, h('div', { class: 'give-row' }, h('span', null, U.giveKind), intents, h('span', { class: 'small muted' }, U.giveKindHint)),
+      h('div', { class: 'give-foot' }, after, cancel, submit), note, queueNote, actorError, h('p', { class: 'small muted', id: 'tell-discuss' }));
+    drawDiscuss(form.querySelector('#tell-discuss'));
+    choose(kind); drawFiles(); drawLinks(); drawMinutes();
+    function open() { bar.hidden = true; receipt.hidden = true; form.hidden = false; text.focus(); }
+    var barInput = h('input', { id: 'give-open', class: 'give-input', type: 'text', placeholder: U.givePlaceholder, 'aria-label': U.giveContent, onfocus: open });
+    var bar = h('div', { class: 'give-bar' }, h('b', null, U.giveTitle), barInput,
+      h('button', { type: 'button', class: 'btn small', onclick: function () { open(); picker.click(); } }, U.giveFile),
+      h('button', { type: 'button', class: 'btn small primary', onclick: open }, U.giveSend));
+    var receipt = h('div', { class: 'give-receipt', hidden: true, 'aria-live': 'polite' });
+    var root = h('section', { id: 'quick-input', class: 'give-root' }, bar, form, receipt);
+    root.addEventListener('compositionstart', function () { GIVE_COMPOSING = true; });
+    root.addEventListener('compositionend', function () { GIVE_COMPOSING = false; });
+    root.giveUpdate = function (nextStatus, nextCompany) { st = nextStatus && nextStatus.today ? nextStatus : Object.assign({}, nextStatus || {}, { today: st.today, cert: (nextStatus && nextStatus.cert) || st.cert }); var changed = JSON.stringify(c.actors || []) !== JSON.stringify((nextCompany && nextCompany.actors) || []); c = nextCompany || {}; updateDate(); if (changed && V.minutesTell && !GIVE_COMPOSING) drawMinutes(); if (!c.actors) { var requested = c; get('/api/asks').then(function (x) { if (c !== requested || !x.company || !x.company.actors) return; c.actors = x.company.actors; if (V.minutesTell && !GIVE_COMPOSING) drawMinutes(); }).catch(function () {}); } };
+    function applyPendingGive() { var pending = V.givePending; V.givePending = null; if (pending) root.giveOpen(pending.next, pending.preset); }
+    function showPendingFailure() { if (V.givePending) { open(); queueNote.textContent = U.t3QueuedAfterFailure; } }
+    root.giveOpen = function (next, preset) {
+      dirty(); updateMinutesActorNote();
+      if (preset && preset.append && V.giveSending) { V.givePending = { next: next, preset: preset }; open(); note.textContent = U.t3SendingWait; root.scrollIntoView({ block: 'start' }); return true; }
+      if (preset && preset.append && preset.aboutActorIds) {
+        var hasActor = V.giveActorIds && V.giveActorIds.length;
+        if (hasActor && V.giveActorIds[0] === preset.aboutActorIds[0]) { open(); root.scrollIntoView({ block: 'start' }); text.setSelectionRange(text.value.length, text.value.length); return true; }
+        var hasExtra = (text.value.trim() && (!V.giveLastPreset || text.value.trim() !== V.giveLastPreset)) || files.length || links.length || linkIn.value.trim();
+        if (hasExtra) { open(); note.textContent = hasActor ? T('t3DraftConflict', { previous: V.giveActorName, next: preset.actorName }) : T('t3GeneralConflict', { next: preset.actorName }); root.scrollIntoView({ block: 'start' }); text.setSelectionRange(text.value.length, text.value.length); return true; }
+      }
+      if (!preset && (text.value.trim() || files.length || links.length || linkIn.value.trim())) {
+        choose(next === 'event' ? '' : next || ''); open(); root.scrollIntoView({ block: 'start' }); return true;
+      }
+      if (preset && !preset.append) {
+        var presetText = preset.text || '', currentText = text.value.trim();
+        var hasUnsent = (currentText && currentText !== presetText && currentText !== V.giveLastPreset) || files.length || links.length || linkIn.value.trim();
+        if (hasUnsent) {
+          if (!presetText || text.value === presetText || currentText === presetText) choose(next === 'event' ? '' : next || '');
+          else { open(); note.textContent = T('r33DoneKept', { t: presetText }); root.scrollIntoView({ block: 'start' }); return true; }
+          open(); root.scrollIntoView({ block: 'start' }); return true;
+        }
+      }
+      V.minutesPreflight = (V.minutesPreflight || 0) + 1; V.minutesChecking = false; V.minutesTell = null; minuteStopPoll(); minutesSlot.replaceChildren();
+      if (preset && preset.append) {
+        var incoming = preset.text || '', lines = text.value.split('\n'), last = lines[lines.length - 1].trim();
+        if (last !== incoming) { if (V.giveLastPreset && last === V.giveLastPreset) lines[lines.length - 1] = incoming; else if (text.value) lines.push(incoming); else lines = [incoming]; text.value = lines.join('\n'); }
+        V.giveLastPreset = incoming; if (preset.aboutActorIds) { V.giveActorIds = preset.aboutActorIds.slice(); V.giveActorName = preset.actorName || ''; } note.textContent = ''; V.quickText = text.value; dirty(); saveGiveDraft(); if ((kind || GIVE_DEFAULT_TYPE) === 'event' && files.length) minutePreflight(); else syncMinuteSend();
+      } else {
+        V.giveLastPreset = ''; V.giveActorIds = []; V.giveActorName = ''; files.length = 0; links.length = 0; drawFiles(); drawLinks(); V.minutesTell = null; minuteStopPoll(); minutesSlot.replaceChildren();
+        if (preset) { text.value = preset.text || ''; V.quickText = text.value; date.value = preset.date || ''; V.quickDate = date.value; V.quickUnsure = false; updateDate(); dirty(); saveGiveDraft(); }
+        choose(next === 'event' ? '' : next || '');
+      }
+      open(); if (preset && preset.hint || V.quickHint) note.textContent = (preset && preset.hint) || V.quickHint; V.quickHint = ''; root.scrollIntoView({ block: 'start' });
+      if (preset && preset.append) text.setSelectionRange(text.value.length, text.value.length);
+      return true;
+    };
+    root.giveResume = function () { if (!V.minutesTell) return; var nextKind = V.quickKind === 'event' ? '' : V.quickKind || ''; if (root.giveMinutesId !== V.minutesTell.id || kind !== nextKind) { root.giveMinutesId = V.minutesTell.id; choose(nextKind); form.hidden = false; bar.hidden = true; receipt.hidden = true; } else if ((kind || GIVE_DEFAULT_TYPE) === 'event' && !V.giveMinutesTimer && (V.minutesTell.pending || (V.minutesTell.record && V.minutesTell.record.suggest && V.minutesTell.record.suggest.state === 'running'))) { drawMinutes(); } };
+    if (V.quickText || V.quickDate || V.quickUnsure || V.quickKind || V.minutesTell) { bar.hidden = true; form.hidden = false; root.giveMinutesId = V.minutesTell && V.minutesTell.id; }
+    return root;
+  }
+
   // o: { tab | page, sub, company, metrics, pending, work, brainWaiting, sim, sample, since(節點) }
+  var pendingStatusGeneration = 0;
   function shell(o) {
     o = o || {};
     if (o.work !== undefined) ST.work = o.work;
@@ -752,8 +1056,18 @@ body.paused .bg *{animation:none!important}
     var d = ST.data || {}, c = o.company || d.company || {}, mt = o.metrics || d.metrics;
     var first = firstDay(c, o.sample || d.sample, o.sim || d.sim);
     ST.company = c;
+    if (GIVE_NODE && GIVE_NODE.giveUpdate) GIVE_NODE.giveUpdate(o.giveStatus || {}, c);
+    if (!GIVE_COMPOSING && GIVE_NODE && GIVE_NODE.contains(document.activeElement)) { var active = document.activeElement; GIVE_FOCUS = { node: active, start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection }; queueMicrotask(restoreGiveFocus); }
     if (o.pending != null) ST.pending = o.pending;
-    var counts = { pending: o.pending != null ? o.pending : (mt ? mt.pending : 0), brain: o.brainWaiting != null ? o.brainWaiting : brainWaiting(d) };
+    var statusGeneration = ++pendingStatusGeneration;
+    if (o.giveStatus) ST.pendingCount = o.giveStatus.pendingCount != null ? o.giveStatus.pendingCount : null;
+    else if (/^https?:$/.test(location.protocol)) fetch('/api/status', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (st) {
+      if (statusGeneration !== pendingStatusGeneration || !st) return;
+      ST.pendingCount = st.pendingCount != null ? st.pendingCount : null;
+      var n = pendingMetric((ST.data || {}).metrics || {});
+      if (ST.pendingCount != null) { setCount('pending', n); setOdo('pending', String(n)); var label = document.querySelector('[data-m="pendingText"]'); if (label) label.textContent = n ? U.pending : D.noPendingShort; updateTitle(); }
+    }).catch(function () {});
+    var counts = { pending: ST.pendingCount != null ? ST.pendingCount : o.pending != null ? o.pending : (mt ? mt.pending : 0), brain: o.brainWaiting != null ? o.brainWaiting : brainWaiting(d) };
     var simText = o.sim && o.sim.clock ? U.simBadge + ' · ' + U.simClock + ' ' + o.sim.clock : U.simBadge;
     var box = el('div', { cls: 'desk-head', id: 'desk-head' },
       el('a', { cls: 'skip', href: '#app' }, D.skipToContent),
@@ -761,7 +1075,7 @@ body.paused .bg *{animation:none!important}
         el('div', { cls: 'ident' },
           markBtn(c),
           el('div', null,
-            el('span', { cls: 'eyebrow' }, D.shell + ' · ' + groupName(cur) + ' · ' + tabName(cur) + (sub ? ' · ' + sub : '')),
+            el('span', { cls: 'eyebrow' }, el('span', { cls: 'crumb-seg' }, D.shell), ' · ', el('span', { cls: 'crumb-seg' }, groupName(cur)), ' · ', el('span', { cls: 'crumb-seg' }, tabName(cur)), sub ? [' · ', el('span', { cls: 'crumb-seg' }, sub)] : null),
             el('h1', null, c.name || D.shell),
             c.oneLiner ? el('p', { cls: 'one' }, c.oneLiner) : null,
             o.basis ? el('div', { cls: 'basis' }, o.basis) : null)),
@@ -771,7 +1085,9 @@ body.paused .bg *{animation:none!important}
       // 模擬實例：每頁都標明唔係生意證據（設計稿第 8 節）
       o.sim ? el('div', { cls: 'banner desk-sim', id: 'sim-badge', role: 'note' }, simText) : null,
       toolbar(cur, counts, first, c),
+      first ? null : (GIVE_COMPOSING && GIVE_NODE ? el('span', { 'data-give-slot': '' }) : (GIVE_NODE && GIVE_NODE.giveConfirmed === !!c.confirmed ? GIVE_NODE : (GIVE_NODE = giveBox(o.giveStatus || {}, c), GIVE_NODE.giveConfirmed = !!c.confirmed, GIVE_NODE))),
       o.since || null);
+    if (!first && !GIVE_COMPOSING && GIVE_NODE && GIVE_NODE.giveResume) { GIVE_NODE.giveResume(); if (GIVE_STATE.giveOpenPending && GIVE_NODE.giveOpen) { var pendingKind = GIVE_STATE.giveOpenKind || GIVE_STATE.quickKind, pendingPreset = GIVE_STATE.giveOpenPreset || { text: GIVE_STATE.quickText, date: GIVE_STATE.quickDate }; GIVE_STATE.giveOpenPending = false; GIVE_STATE.giveOpenKind = null; GIVE_STATE.giveOpenPreset = null; GIVE_NODE.giveOpen(pendingKind, pendingPreset); } }
     // 直接開檔（file://，例如校對頁測試）唔讀伺服器
     if (!mt && /^https?:$/.test(location.protocol)) poll();
     mountFoot();
@@ -793,10 +1109,10 @@ body.paused .bg *{animation:none!important}
     return el('div', { cls: 'tele', 'data-tele': 'ai' }, el('span', { cls: 'hb' }, hbRing(), el('span', { 'data-hb': '1' }, D.readAgo.replace('{n}', '0'))), el('span', null, D.nextRunL + ' ', el('b', { cls: 'cd', 'data-cd': t ? t.nextRunAt : '' }, t ? cd(t.nextRunAt) : '—')), el('span', { 'data-tele-parts': '1' }, t ? teleParts(t) : ''));
   }
   // 舊介面（ask.html／proofread.html）：header({ page, company, pending, work, sim, sample, basis, nav })
-  function header(o) { return shell({ page: o.page, company: o.company, pending: o.pending, work: o.work, sim: o.sim, sample: o.sample, basis: o.basis }); }
+  function header(o) { return shell({ page: o.page, company: o.company, pending: o.pending, work: o.work, sim: o.sim, sample: o.sample, basis: o.basis, giveStatus: o.giveStatus }); }
   function updateTitle() {
     if (!ST.title) return;
-    var pg = PAGE[ST.title.page] || [ST.title.page], mt = (ST.data || {}).metrics || {}, n = Number(mt.pending != null ? mt.pending : ST.pending || 0) || 0;
+    var pg = PAGE[ST.title.page] || [ST.title.page], mt = (ST.data || {}).metrics || {}, n = Number(ST.pendingCount != null ? ST.pendingCount : mt.pending != null ? mt.pending : ST.pending || 0) || 0;
     document.title = (document.hidden && n ? '(' + n + ') ' : '') + (ST.title.extra ? ST.title.extra + ' · ' : '') + (tabName(pg[0]) || pg[0]) + ' · ' + D.shell;
   }
   function title(page, extra) {
@@ -825,10 +1141,17 @@ body.paused .bg *{animation:none!important}
     if (!d) return;
     var beforeData = ST.data, beforeWork = ST.work && ST.work.running;
     ST.data = d; ST.work = d.workStatus || d.work || null; ST.conn = 'live'; ST.readAt = Date.now();
+    var generation = ++pendingStatusGeneration;
+    if (ST.provider && /^https?:$/.test(location.protocol)) fetch('/api/status', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (st) {
+      if (!st || generation !== pendingStatusGeneration) return;
+      ST.pendingCount = st.pendingCount != null ? st.pendingCount : null;
+      var n = st.pendingCount != null ? st.pendingCount : ((ST.data || {}).metrics || {}).pending || 0; setCount('pending', n); setOdo('pending', String(n));
+      var label = document.querySelector('[data-m="pendingText"]'); if (label) label.textContent = n ? U.pending : D.noPendingShort; updateTitle();
+    }).catch(function () {});
     var mt = d.metrics || beforeData && beforeData.metrics || {}, q = mt.quarter || {};
-    setOdo('done', qText(q)); setOdo('pending', String(mt.pending || 0)); setOdo('inbox', String(mt.inbox || 0));
+    setOdo('done', qText(q)); setOdo('pending', String(pendingMetric(mt))); setOdo('inbox', String(mt.inbox || 0));
     var qs = document.querySelector('[data-m="quarterText"]'); if (qs) qs.textContent = q.text ? clip(q.text, 26) : D.noQuarter;
-    var ps = document.querySelector('[data-m="pendingText"]'); if (ps) ps.textContent = mt.pending ? U.pending : D.noPendingShort;
+    var ps = document.querySelector('[data-m="pendingText"]'); if (ps) ps.textContent = pendingMetric(mt) ? U.pending : D.noPendingShort;
     var is = document.querySelector('[data-m="inputsText"]'); if (is) is.textContent = inSmall(mt);
     setCount('brain', brainWaiting(d));
     syncMark(d.company);
@@ -981,18 +1304,29 @@ body.paused .bg *{animation:none!important}
 
   /* ---------- 交給 Zero 的事：首頁、回饋卡、真實進展頁共用的顯示。狀態一律取自伺服器（dash-lib 的 inputStatus），這裏只負責畫 ---------- */
   function zhDay(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? (+m[2]) + ' 月 ' + (+m[3]) + ' 日' : ''; }
-  var TAG_CLS = { working: '', failed: 'eff', awaiting: 'ai', updated: 'mint', noeffect: '' };
+  var TAG_CLS = { working: '', failed: 'eff', awaiting: 'ai', updated: 'mint', noeffect: '', withdrawn: '' };
   // 來自討論的一件事：標題前綴「來自與 Zero 的討論：」與旁邊的標籤重複，只留標籤
-  function inputTitle(v) { var t = N.fix(v.title || ''); return v.source === 'chat' ? t.replace(/^來自與 Zero 的討論[：:]\s*/, '') : t; }
-  function inputTag(v) { return el('span', { cls: 'tag ' + (TAG_CLS[v.status.code] || ''), 'data-state': v.status.code }, U[v.status.tag]); }
+  function inputTitle(v) {
+    var raw = String(v.title || v.file || v.filename || v.name || '');
+    if (/\.md$/i.test(raw)) {
+      var kinds = [v.type, v.kind, v.op, v.via].filter(function (x) { return typeof x === 'string' && x.trim(); }).map(function (x) { return x.trim().toLowerCase(); });
+      var specific = kinds.filter(function (x) { return ['note', 'event', 'doc', 'debrief', 'adhoc', 'order'].indexOf(x) < 0; });
+      var isFix = specific.length ? specific.indexOf('inputfix') >= 0 : /-note-inputfix\.md$/i.test(raw);
+      return isFix ? U.b10InputFixPending : U.b10NotePending;
+    }
+    var t = N.fix(raw); return v.source === 'chat' ? t.replace(/^來自與 Zero 的討論[：:]\s*/, '') : t;
+  }
+  function inputTag(v) { return el('span', { cls: 'tag ' + (TAG_CLS[(v.moneyNotRecorded || (v.status && v.status.moneyNotRecorded)) ? 'noeffect' : v.status.code] || ''), 'data-state': v.status.code }, U[v.status.tag]); }
   // 一行摘要：按狀態寫；附件數放前面
   function inputLine(v) {
     var s = v.status, line;
     if (s.code === 'awaiting') line = s.open < s.total ? N.t('inLineAwaiting', { n: s.total, m: s.open }) : N.t('inLineAwaitingAll', { n: s.total });
     else if (s.code === 'working') line = s.applying ? U.inLineApplying : s.packGone ? U.inLinePackGone : s.aiWaiting ? U.inLineAiWait : U.inLineWorking;
     else if (s.code === 'failed') line = U.inLineFailed;
-    else if (s.code === 'noeffect') line = v.moneyNotRecorded ? U.mnyNotRecorded : N.fix(v.reason) || U.eventNoChange;
-    else line = v.effects.map(function (e) { return e.targetKind === 'followUp' && e.dueAt ? N.t('fbFollowUp', { d: zhDay(e.dueAt), t: N.fix(e.text) }) : e.before && e.after ? N.fix(e.text) + '：' + e.before + ' → ' + e.after : N.fix(e.text); }).filter(Boolean).join('；') || U.fbRecorded;
+    else if (s.code === 'withdrawn') line = U.r37LineWithdrawn;
+    else if ((s.code === 'updated' || s.code === 'noeffect') && (v.moneyNotRecorded || (v.status && v.status.moneyNotRecorded))) line = U.mnyNotRecorded;
+    else if (s.code === 'noeffect') line = N.fix(v.reason) || U.eventNoChange;
+    else line = v.effects.filter(function (e) { return s.code !== 'updated' || !e.reverted; }).map(function (e) { return e.targetKind === 'followUp' && e.dueAt ? N.t('fbFollowUp', { d: zhDay(e.dueAt), t: N.fix(e.text) }) : e.before && e.after ? N.fix(e.text) + '：' + e.before + ' → ' + e.after : N.fix(e.text); }).filter(Boolean).join('；') || (s.code === 'updated' ? U.inStUpdated : U.fbRecorded);
     return (v.files.length ? N.t('inFilesN', { n: v.files.length }) + ' · ' : '') + clip(line, 120);
   }
   var LINK_ERR = { 'not-shared': 'linkErr_notShared', 'not-found': 'linkErr_notFound', 'too-big': 'linkErr_tooBig', timeout: 'linkErr_timeout', 'blocked-redirect': 'linkErr_blocked', network: 'linkErr_network' };
@@ -1027,11 +1361,44 @@ body.paused .bg *{animation:none!important}
     return box;
   }
 
+  // F02、F04 共用：原因與說明依資料顯示，只有連結按類型選擇。
+  function renderAffected(list, f02, opts) {
+    if (!Array.isArray(list) || !list.length) return null;
+    var paths = { milestone: '/dashboard/path', task: '/dashboard/path', todo: '/dashboard/path', assumption: '/dashboard/brain', actor: '/dashboard/brain/pipeline', nextAction: '/#next-action', money: '/dashboard/money' };
+    return el('section', { id: 'amend-affected', style: opts && opts.withdrawal ? 'margin-top:12px;padding:12px 14px;border:1px solid rgba(239,179,127,.5);border-left:3px solid var(--wait);border-radius:12px' : '' }, el(opts && opts.withdrawal ? 'h3' : 'p', null, opts && opts.typeBlocked ? U.r15TypeBlockedList : f02 ? U.f02Affected : U.amAffected), el('ul', null, list.map(function (item) {
+      var x = item && typeof item === 'object' && !Array.isArray(item) ? item : {};
+      var title = N.fix(typeof x.title === 'string' && x.title.trim() ? x.title : typeof x.name === 'string' && x.name.trim() ? x.name : U.amUnnamed);
+      if (opts && opts.withdrawal && x.kind === 'nextAction' && title === '\u4e0b\u4e00\u500b\u52d5\u4f5c') title = U.u02NextAction;
+      var reason = x.why === 'manual' ? U.affectedManual : x.why === 'older' ? U.affectedOlder : x.why === 'changed' ? (f02 ? U.f02AffectedChanged : U.amChanged) : x.why === 'missing' ? U.amItemMissing : '';
+      var detail = typeof x.detailKey === 'string' && typeof N.ui[x.detailKey] === 'string' ? N.t(x.detailKey, x.detailVars && typeof x.detailVars === 'object' ? x.detailVars : {}) : typeof x.detail === 'string' ? x.detail : '';
+      if (typeof x.detailKey === 'string' && typeof N.ui[x.detailKey] === 'string' && /[{}]/.test(detail)) detail = typeof x.detail === 'string' && !/[{}]/.test(x.detail) ? x.detail : '';
+      var known = typeof x.kind === 'string' && Object.prototype.hasOwnProperty.call(paths, x.kind);
+      if (opts && opts.typeBlocked) return el('li', null, known ? el('a', { href: paths[x.kind] }, title) : title);
+      if (opts && opts.withdrawal && x.why === 'changed') reason = U.r15WithdrawChanged;
+      else if (opts && opts.withdrawal && !reason && !detail) reason = U.affectedManual;
+      if (typeof x.detailKey === 'string' && typeof N.ui[x.detailKey] === 'string') reason = '';
+      if (x.restoreOp && typeof x.restoreOp === 'object' && !Array.isArray(x.restoreOp)) {
+        var row = el('li', { 'data-f03-affected': '' }, el('b', null, title), reason ? el('p', null, reason) : null, detail ? el('p', null, N.fix(detail)) : null);
+        function value(v) { return v == null || v === '' ? U.f03Empty : N.fix(typeof v === 'object' ? JSON.stringify(v) : String(v)); }
+        [[U.f03Before, x.before], [U.f03Wrote, x.wrote], [U.f03Now, x.now]].forEach(function (pair, i) { row.append(el('div', null, opts && opts.withdrawal && i === 1 ? el('s', null, pair[0] + '：' + value(pair[1])) : [el('b', null, pair[0] + '：'), opts && opts.withdrawal && i === 2 ? el('span', { style: 'color:var(--mint)' }, value(pair[1])) : value(pair[1])])); });
+        var message = el('p', { role: 'status' });
+        var keep = el('button', { type: 'button', cls: 'btn', style: 'min-height:44px', onclick: function () { row.remove(); } }, U.f03Keep);
+        var restore = el('button', { type: 'button', cls: 'btn', style: 'min-height:44px', onclick: function () {
+          keep.disabled = restore.disabled = true;
+          send('/api/founder-op', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(x.restoreOp) }).then(function () { row.remove(); }, function (e) { keep.disabled = restore.disabled = false; message.textContent = why(e); });
+        } }, U.f03Restore);
+        row.append(el('div', { cls: 'foot' }, keep, restore), message); return row;
+      }
+      return el('li', null, known ? el('a', { href: paths[x.kind] }, title) : title, reason ? '：' + reason : '', detail ? ' ' + N.fix(detail) : '');
+    })));
+  }
+
   g.SOS_DESK = {
     nextStep: nextStep, nextBlock: nextBlock, inputTag: inputTag, inputTitle: inputTitle, inputLine: inputLine, attachList: attachList, zhDay: zhDay,
+    giveState: GIVE_STATE, giveComposing: function () { return GIVE_COMPOSING; }, mountGiveSlot: mountGiveSlot, restoreGiveFocus: restoreGiveFocus, openGive: function (kind, preset) { return !!(GIVE_NODE && GIVE_NODE.isConnected && GIVE_NODE.giveOpen && GIVE_NODE.giveOpen(kind, preset)); },
     shell: shell, header: header, note: note, devices: devices, title: title, feedbackDialog: feedbackDialog, feedbackPrompt: feedbackPrompt, nav: function (page, pending) { return toolbar((PAGE[page] || [page])[0], { pending: pending || 0 }); },
     logFilters: logFilters, aiTele: aiTele, update: update, setConn: setConn, livePulse: livePulse, provide: provide, odo: odo, setOdo: setOdo, toast: toast, watchHelp: watchHelp,
-    send: send, why: why, netError: netError, apiError: apiError,
+    renderAffected: renderAffected, send: send, why: why, netError: netError, apiError: apiError,
     paused: function () { return !!ST.paused; }, fx: function () { return !!ST.fx; }, reduced: !!REDUCED,
     onPause: function (f) { ST.cbs.pause.push(f); }, onFx: function (f) { ST.cbs.fx.push(f); }, onRefresh: function (f) { ST.cbs.refresh.push(f); },
     readNow: function () { ST.readAt = Date.now(); }, tabs: GROUPS, href: HREF, tabName: tabName

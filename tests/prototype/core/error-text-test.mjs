@@ -118,6 +118,7 @@ try {
   await cdp.go(BASE + '/#/', 1440, 2500);
   const form = await cdp.ev(`!!document.getElementById('quick-adhoc')&&!!document.getElementById('quick-text')`);
   ok('首頁有「告訴 Zero 一件事」盒（公司概覽已備）', form, await cdp.ev('document.body.innerText.slice(0,300)'));
+  await cdp.click('#give-open');
   await cdp.click('#quick-adhoc');
   await cdp.type('#quick-text', '測試要求：整理下星期的會面');
   const t1 = await noteAfter(`if(s.indexOf('/api/intake')>=0)return Promise.resolve(new Response(JSON.stringify({error:'invalid',message:'尚未有公司概覽：請先按「前往告訴 Zero」提交公司背景資料。'}),{status:400,headers:{'Content-Type':'application/json'}}))`);

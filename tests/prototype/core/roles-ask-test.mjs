@@ -74,22 +74,29 @@ try {
   const texts1 = await texts('.dq .rolecard dd');
   ok('R1 卡內內容照 roleCard 顯示（站、支援、必須先問、啟用任務、使命）', texts1[0].includes('三個農場簽供應協議；先以兩個農場供貨試做兩週') && texts1[1].includes('李家欣（共同創辦人・採購）') && texts1[2].includes('聯絡任何農場；答應任何收購價或供應條件') && texts1[3].includes('農場丙簽約前資料包') && (await texts('.rc-mission'))[0].includes('資料備齊'), texts1.slice(0, 4));
   ok('R1 頭像載入（assets/crew-role-<類別>.webp）', await c.ev(`[...document.querySelectorAll('.dq .rc-av')].map(i=>i.getAttribute('src')+':'+(i.naturalWidth>0)).join('|')`) === '/assets/crew-role-procurement.webp:true|/assets/crew-role-outreach.webp:true|/assets/crew-role-compliance.webp:true', await c.ev(`[...document.querySelectorAll('.dq .rc-av')].map(i=>i.getAttribute('src')+':'+i.naturalWidth).join('|')`));
-  ok('R1 頂部有「照 Zero 建議，全部確認」鍵（鍵 role_confirmAll）', (await texts('#follow-all'))[0] === U.role_confirmAll && U.role_confirmAll === '照 Zero 建議，全部確認', await texts('#follow-all'));
+  ok('R1 即時生效題不可自動採用', await c.ev(`!document.querySelector('#adopt-remaining')`), await texts('#adopt-remaining'));
   ok('R1 首屏最多 3 項要決定的題', await c.ev(`[...document.querySelectorAll('.dq')].filter(q=>q.getBoundingClientRect().top<innerHeight).length`) <= 3, null);
   ok('R1 畫面沒有內部編號、短日期、內部用語', (await hygiene()).length === 0, await hygiene());
   ok('R1 沒有「自訂答案…」鍵（改名選項已負責）', !(await c.ev(`[...document.querySelectorAll('.dq .btn')].some(b=>b.innerText.trim()===${JSON.stringify(U.custom)})`)), null);
   await shot('R1-confirm-roles', 1440);
-
-  // 全部照建議
-  await capture();
   await c.click('#follow-all');
+  ok('R1 照 Zero 建議全部確認立即開啟預覽', !!(await waitFor(() => c.ev(`!!document.querySelector('#do-confirm')`))));
+  await c.ev(`Object.keys(localStorage).filter(k=>k.startsWith('crewzero-ask-draft:ask-roles-r1:')).forEach(k=>localStorage.removeItem(k))`);
+  await open('ask-roles-r1');
+
+  // 即時生效題須逐題確認
+  await capture();
+  for (const id of ['r1', 'r2', 'r3']) await c.click(`#q-${id} .opt:nth-of-type(1)`);
+  await c.click('#go-main');
   const preview = await waitFor(() => c.ev(`!!document.querySelector('#do-confirm')`));
-  ok('R1 全部確認：直接開預覽，不用逐題作答', !!preview, null);
+  ok('R1 逐題確認後開啟預覽', !!preview, null);
   await c.click('#do-confirm');
   const m1 = await waitFor(machine);
   ok('R1 全部確認：三題答案都是建議答案「由 Zero 承擔」，送出內容未被改過', m1 && m1.answers.length === 3 && m1.answers.every(a => a.value === U.role_optAccept && a.changed === false), m1);
 
   // 改名：打開文字框、輸入、作為答案值送出
+  // 上面攔截了提交而沒有建立伺服器任務；下一個獨立案例要清除該次模擬提交草稿。
+  await c.ev(`Object.keys(localStorage).filter(k=>k.startsWith('crewzero-ask-draft:ask-roles-r1:')).forEach(k=>localStorage.removeItem(k))`);
   await open('ask-roles-r1');
   await capture();
   await c.click('#q-r1 .opt:nth-of-type(2)');
@@ -99,7 +106,9 @@ try {
   await c.type('#q-r1 textarea', '農場供應專員');
   await c.click('#q-r1 .foot .btn.primary');
   ok('R1 填寫後「改名」選項保持選中，顯示自訂答案', await c.ev(`document.querySelector('#q-r1 .opt.cur')?.innerText.includes(${JSON.stringify(U.role_optRename)}) && document.querySelector('#q-r1 .custom')?.innerText.includes('農場供應專員')`), await texts('#q-r1 .custom'));
-  await c.click('#follow-all');
+  await c.click('#q-r2 .opt:nth-of-type(1)');
+  await c.click('#q-r3 .opt:nth-of-type(1)');
+  await c.click('#go-main');
   await waitFor(() => c.ev(`!!document.querySelector('#do-confirm')`));
   await c.click('#do-confirm');
   const m2 = await waitFor(machine);
@@ -107,21 +116,25 @@ try {
   ok('R1 改名：打字內容成為該題答案值；其餘兩題照建議；全部確認不覆蓋已改的題', a2 && a2.r1.value === '農場供應專員' && a2.r1.changed === true && a2.r2.value === U.role_optAccept && a2.r3.value === U.role_optAccept, m2);
 
   // 只選「改名」不填
+  await c.ev(`Object.keys(localStorage).filter(k=>k.startsWith('crewzero-ask-draft:ask-roles-r1:')).forEach(k=>localStorage.removeItem(k))`);
   await open('ask-roles-r1');
   await capture();
   await c.click('#q-r2 .opt:nth-of-type(2)');
-  await c.click('#follow-all'); await waitFor(() => c.ev(`!!document.querySelector('#do-confirm')`)); await c.click('#do-confirm');
+  await c.click('#q-r1 .opt:nth-of-type(1)');
+  await c.click('#q-r3 .opt:nth-of-type(1)');
+  await c.click('#go-main'); await waitFor(() => c.ev(`!!document.querySelector('#do-confirm')`)); await c.click('#do-confirm');
   const m3 = await waitFor(machine);
   ok('R1 只選「改名」沒有填：答案值是「改名」二字（外殼當空處理）', m3 && m3.answers.find(a => a.id === 'r2').value === U.role_optRename, m3 && m3.answers.map(a => a.value));
 
   // 不要這個崗位 → 答案值
+  await c.ev(`Object.keys(localStorage).filter(k=>k.startsWith('crewzero-ask-draft:ask-roles-r1:')).forEach(k=>localStorage.removeItem(k))`);
   await open('ask-roles-r1');
   await c.click('#q-r3 .opt:nth-of-type(3)');
   ok('R1 選「不要這個崗位」：選項切換、其餘題仍預選', await c.ev(`document.querySelector('#q-r3 .opt.cur').innerText.includes(${JSON.stringify(U.role_optDecline)}) && document.querySelector('#q-r1 .opt.cur').innerText.includes(${JSON.stringify(U.role_optAccept)})`), null);
 
   /* ===== R1 手機 ===== */
   await open('ask-roles-r1', 390);
-  const mob = await c.ev(`(()=>{const hs=[...document.querySelectorAll('.dq .opt,.dq .btn,#follow-all,#go-main,.cbar .btn')].filter(e=>e.offsetParent).map(e=>({t:e.innerText.trim().slice(0,12),h:Math.round(e.getBoundingClientRect().height)}));return {small:hs.filter(x=>x.h<44),n:hs.length,over:document.documentElement.scrollWidth>innerWidth+1}})()`);
+  const mob = await c.ev(`(()=>{const hs=[...document.querySelectorAll('.dq .opt,.dq .btn,#adopt-remaining,#go-main,.cbar .btn')].filter(e=>e.offsetParent).map(e=>({t:e.innerText.trim().slice(0,12),h:Math.round(e.getBoundingClientRect().height)}));return {small:hs.filter(x=>x.h<44),n:hs.length,over:document.documentElement.scrollWidth>innerWidth+1}})()`);
   ok('R1 手機：所有按鈕及選項高度 ≥ 44 像素，沒有橫向捲動', mob.n > 8 && mob.small.length === 0 && !mob.over, mob);
   ok('R1 手機：首屏最多 3 項要決定的題', await c.ev(`[...document.querySelectorAll('.dq')].filter(q=>q.getBoundingClientRect().top<innerHeight).length`) <= 3, null);
   ok('R1 手機：欄位改為直排（dt、dd 不並排）', await c.ev(`getComputedStyle(document.querySelector('dl.rc')).gridTemplateColumns.split(' ').length===1`), await c.ev(`getComputedStyle(document.querySelector('dl.rc')).gridTemplateColumns`));
@@ -139,16 +152,18 @@ try {
   await shot('R3-activation-accept', 1440);
   await capture();
   await c.click('.dq .opt:nth-of-type(1)');
-  ok('R3 揀「接受」後可確認', await c.ev(`!!document.querySelector('.dq.done')`), null);
+  ok('R3 選擇接受後顯示已答摘要', await c.ev(`!!document.querySelector('.u03-summary')`), null);
   await c.click('#go-main'); await waitFor(() => c.ev(`!!document.querySelector('#do-confirm')`)); await c.click('#do-confirm');
   const m4 = await waitFor(machine);
   ok('R3 送出答案「接受」', m4 && m4.answers.find(a => a.id === 'accept').value === '接受', m4 && m4.answers);
   await open('ask-roles-r3');
+  await c.ev(`document.querySelector('.u03-summary button')?.click()`);
   await c.click('.dq .opt:nth-of-type(2)'); await c.click('#go-main'); await waitFor(() => c.ev(`!!document.querySelector('#do-confirm')`));
   ok('R3 退回時預覽說明是交 Zero 處理（整包 acceptance 仍決定送出字句）', (await texts('#mt'))[0] === U.submit && (await texts('#do-confirm'))[0].includes(U.submit), await texts('#mt'));
   await open('ask-roles-r3b');
   ok('R3 沒有草稿全文時顯示讀不到的提示，不顯示空白或編號', (await texts('.deliver'))[0].includes(U.acceptanceMissing), (await texts('.deliver'))[0]);
   await open('ask-roles-r3', 390);
+  await c.ev(`document.querySelector('.u03-summary button')?.click()`);
   const mob3 = await c.ev(`(()=>{const hs=[...document.querySelectorAll('.dq .opt,.dq .btn,#go-main,.cbar .btn')].filter(e=>e.offsetParent).map(e=>Math.round(e.getBoundingClientRect().height));return {n:hs.length,small:hs.filter(h=>h<44),over:document.documentElement.scrollWidth>innerWidth+1}})()`);
   ok('R3 手機：按鈕及選項 ≥ 44 像素，沒有橫向捲動', mob3.n >= 4 && mob3.small.length === 0 && !mob3.over, mob3);
   await shot('R3-activation-accept', 390);
@@ -205,60 +220,32 @@ try {
     ok('首頁資料：多件日（今日 5 件、衝刺、停止原因）及單件日（回饋卡）的 deliveries 形狀如預期', DV_A.today.multi && DV_A.today.count === 5 && DV_A.today.items.length === 4 && DV_A.today.pausedRoles.length === 1 && DV_A.recent.length === 2 && !DV_B.today.multi && DV_B.recent.length === 2, { a: DV_A.today.count, b: DV_B.recent.length });
 
     await c.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__DV=${JSON.stringify(DV_A)}; (function(){const rf=window.fetch; window.fetch=function(u,o){ if(String(u).indexOf('/api/dashboard')>=0){ return rf.apply(this,arguments).then(r=>r.json()).then(j=>{ j.deliveries=window.__DV; return new Response(JSON.stringify(j),{status:200,headers:{'Content-Type':'application/json'}}); }); } return rf.apply(this,arguments); };})();` });
-    const home = async w => { await c.go(BASE + '/#/', w, 900); await c.send('Page.reload'); await sleep(1500); await waitFor(() => c.ev(`!!document.querySelector('#next-list')`), 15000); await waitFor(() => c.ev(`!!document.querySelector('#deliveries')`), 8000); };
-    const dvPos = () => c.ev(`(()=>{const d=document.querySelector('#deliveries'),n=document.querySelector('#next-list'),vh=innerHeight;if(!d||!n)return null;const dr=d.getBoundingClientRect(),nr=n.getBoundingClientRect();return {dvTop:Math.round(dr.top),dvBottom:Math.round(dr.bottom),nextTop:Math.round(nr.top),nextBottom:Math.round(nr.bottom),vh,rowsInView:[...document.querySelectorAll('#next-list [data-todo]')].filter(e=>e.offsetParent&&e.getBoundingClientRect().top<vh).length,askInView:[...document.querySelectorAll('#next-list a[href^="#/ask/"],#deliveries a[href^="#/ask/"]')].filter(e=>e.offsetParent&&e.getBoundingClientRect().top<vh&&e.getBoundingClientRect().bottom>0).length,askList:[...document.querySelectorAll('a[href^="#/ask/"]')].filter(e=>e.offsetParent&&e.getBoundingClientRect().top<vh&&e.getBoundingClientRect().bottom>0).map(e=>e.getAttribute('href')+'@'+Math.round(e.getBoundingClientRect().top)),over:document.documentElement.scrollWidth>innerWidth+1}})()`);
-    const hygieneDv = async () => (await c.ev(`document.querySelector('#deliveries').innerText`)).split('\n').flatMap(l => N.styleIssues(l)).filter(h => ['jargon', 'code', 'date', 'section'].includes(h.kind));
+    for (const width of [1440, 390]) {
+      await c.go(BASE + '/#/', width, 1500);
+      await waitFor(() => c.ev(`!!document.querySelector('#next-list')`), 15000);
+      ok('待決事項 ' + width + '：不顯示近期交付，並說明移到公司現況', await c.ev(`!document.querySelector('#deliveries') && document.querySelector('#next-list').innerText.includes(window.SOS_NAMES.ui.u04Moved)`));
+      await c.go(BASE + '/dashboard', width, 2000);
+      const found = await waitFor(() => c.ev(`!!document.querySelector('#dv-today') && !!document.querySelector('#dv-recent')`), 15000);
+      const info = await c.ev(`(()=>({meta:document.querySelector('#dv-meta')?.innerText||'',items:document.querySelectorAll('#dv-items .dv').length,cards:document.querySelectorAll('#dv-recent .dv-card').length,over:document.documentElement.scrollWidth>innerWidth+1}))()`);
+      ok('公司現況 ' + width + '：今日產出、近期交付及摘要保留，沒有橫向捲動', found && info.items === 4 && info.cards === 2 && info.meta.includes(T('dv_doneN', { n: 5, m: 10 })) && !info.over, info);
+      const content = await c.ev(`(()=>({items:[...document.querySelectorAll('#dv-items .dv')].map(e=>e.innerText),cards:[...document.querySelectorAll('#dv-recent .dv-card')].map(e=>e.innerText),links:[...document.querySelectorAll('#dv-recent .dv-card a')].map(e=>e.getAttribute('href')),paused:document.querySelector('#dv-paused')?.innerText||'',decisions:document.querySelectorAll('#dv-decide .dv').length}))()`);
+      ok('公司現況 ' + width + '：列出產出、校對及暫停原因', content.items.some(x => x.includes('乙餐廳黃小姐的試單邀請訊息草稿') && x.includes('餐廳拓展經理')) && content.items.some(x => x.includes('農場乙一年供應協議條款草案')) && content.paused.includes('牌照及保險主任') && content.decisions <= 3, content);
+      ok('公司現況 ' + width + '：近期交付保留校對詳情及作答入口', content.cards.some(x => x.includes('農場丙簽約前資料包') && x.includes('數字與名單核對無誤')) && content.cards.some(x => x.includes('第三段') && x.includes('每週供應量沒有來源')) && content.links.includes('/#/ask/ask-y1') && content.links.includes('/#/ask/ask-w1'), content);
+      const dvText = (await texts('#dv-today'))[0] || '';
+      ok('公司現況 ' + width + '：摘要列出到期日、用量與停止原因，並顯示餘題數', info.meta.includes(T('pace_sprintUntil', { d: (+dayStr(5).slice(5, 7)) + ' 月 ' + (+dayStr(5).slice(8)) + ' 日' })) && info.meta.includes(DV_A.today.usageLine) && info.meta.includes(T('dv_stopLabel', { r: DV_A.today.stopText })) && dvText.includes(T('dv_decideMore', { n: DV_A.today.decisions.length - 3 })), { meta: info.meta, dvText });
+      await waitFor(() => c.ev(`Array.from(document.querySelectorAll('#dv-recent img')).every(i=>i.complete)`), 5000);
+      ok('公司現況 ' + width + '：交付頭像載入', await c.ev(`(()=>{const a=[...document.querySelectorAll('#dv-recent img')];return a.length>0&&a.every(i=>i.naturalWidth>0)})()`));
+      ok('公司現況 ' + width + '：交付字句檢查', (await hygiene()).length === 0, await hygiene());
+      if (width === 390) ok('公司現況 390：交付按鈕至少 44 像素', await c.ev(`(()=>{const a=[...document.querySelectorAll('#dv-today .btn,#dv-recent .btn')].filter(x=>x.offsetParent);return a.length>0&&a.every(x=>x.getBoundingClientRect().height>=44)})()`));
+      await shot('company-deliveries', width);
 
-    // 1440：多件日
-    await home(1440);
-    const p0 = await dvPos();
-    ok('首頁 1440：待決列已有 3 題時，今日交付預設收成一行摘要，首屏作答入口最多 3 個', p0 && (await c.ev(`document.querySelector('#dv-toggle').getAttribute('aria-expanded')`)) === 'false' && p0.askInView <= 3 && p0.rowsInView <= 3, p0);
-    await c.click('#dv-toggle'); await waitFor(() => c.ev(`document.querySelectorAll('#deliveries .dv').length>0`));
-    const tx = (await texts('#deliveries'))[0] || '';
-    ok('首頁 1440：展開後標題「今日 Zero 交付」', tx.toUpperCase().includes(U.pace_deliveriesTitle.toUpperCase()), tx.slice(0, 80));
-    const sm = (await texts('#dv-summary'))[0] || '';
-    ok('首頁 1440：一行摘要有衝刺到期日、今日做了 N 件（上限）、用量、停止原因', sm.includes(T('pace_sprintUntil', { d: (+dayStr(5).slice(5, 7)) + ' 月 ' + (+dayStr(5).slice(8)) + ' 日' })) && sm.includes(T('dv_doneN', { n: 5, m: 10 })) && sm.includes(DV_A.today.usageLine) && sm.includes(T('dv_stopLabel', { r: DV_A.today.stopText })), sm);
-    const outs = await c.ev(`[...document.querySelectorAll('#deliveries .dv-sub')].map(s=>({h:s.querySelector('.eyebrow').innerText,rows:[...s.querySelectorAll('.dv')].map(r=>r.innerText.replace(/\\s+/g,' ').trim())}))`);
-    const outSec = outs.find(s => s.h.startsWith(U.dv_outputsTitle)), decSec = outs.find(s => s.h.startsWith(U.dv_decideTitle));
-    ok('首頁 1440：今日產出 4 件，等你驗收的排前；顯示崗位、站、校對字句', outSec && outSec.rows.length === 4 && outSec.rows[0].includes('乙餐廳黃小姐的試單邀請訊息草稿') && outSec.rows[0].includes('餐廳拓展經理 · ' + MS.m2) && outSec.rows[0].includes(U.dv_tagProofread + ' · ' + U.dv_waitAccept) && outSec.rows[1].includes(T('dv_notesLong', { n: 1 }) + ' · ' + U.dv_waitAccept) && outSec.rows[2].includes(U.dv_standing) && outSec.rows[3].includes(U.dv_internal + ' · ' + U.dv_tagChecked), outSec);
-    await waitFor(() => c.ev(`[...document.querySelectorAll('#deliveries .dv .rc-av')].every(i=>i.complete)`), 5000);
-    const avs = await c.ev(`[...document.querySelectorAll('#deliveries .dv .rc-av')].map(i=>i.getAttribute('src')+':'+i.naturalWidth)`);
-    ok('首頁 1440：產出頭像載入', avs.length === 4 && avs.every(s => !s.endsWith(':0')), avs);
-    ok('首頁 1440：要你決定最多列 3 項，其餘寫「還有 N 題」，不重複首頁待決列已有的題', decSec && decSec.rows.length === 3 && !decSec.rows.some(r => r.includes('這份訊息草稿可以採用') || r.includes('這份條款草案可以採用？ ')) && tx.includes(T('dv_decideMore', { n: 3 })), { decSec, more: tx.includes(T('dv_decideMore', { n: 3 })) });
-    ok('首頁 1440：自動暫停的崗位（沒有做的：…）', tx.includes(T('dv_pausedRoles', { t: '牌照及保險主任', w: '牌照批出' })), tx.slice(-300));
-    const cardsTx = await texts('#deliveries .dv-card');
-    ok('首頁 1440：R4 回饋卡兩張：〈崗位〉交付 · 統籌已校對：標題；校對一句；有要留意的卡列出處與建議', cardsTx.length === 2 && cardsTx[0].includes('農場採購專員交付 · 統籌已校對：農場丙簽約前資料包') && cardsTx[0].includes(U.role_qaResult + '：數字與名單核對無誤') && cardsTx[1].includes('農場採購專員交付 · 統籌校對後仍有 1 處要留意：農場乙一年供應協議條款草案') && cardsTx[1].includes('第三段：每週供應量沒有來源') && cardsTx[1].includes(T('dv_issueFix', { f: '向李家欣核對' })), cardsTx);
-    ok('首頁 1440：回饋卡有作答入口（#/ask/<包>），並寫明幾時交付及所屬站', await c.ev(`[...document.querySelectorAll('#deliveries .dv-card')].map(d=>d.querySelector('a.btn')?.getAttribute('href')).join('|')`) === '#/ask/ask-y1|#/ask/ask-w1' && cardsTx[0].includes('交付') && cardsTx[0].includes(T('dv_forStation', { s: MS.m1 })), cardsTx[0]);
-    ok('首頁 1440：沒有內部編號、短日期、內部用語', (await hygieneDv()).length === 0, await hygieneDv());
-    const p1 = await dvPos();
-    ok('首頁 1440：今日交付排在待決列之後（不推走題目），沒有橫向捲動', p1 && p1.dvTop >= p1.nextBottom - 2 && !p1.over, p1);
-    await shot('home-deliveries', 1440);
+    }
+    await c.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__DV=${JSON.stringify(DV_B)};` });
+    await c.go(BASE + '/dashboard', 1440, 1500);
+    await waitFor(() => c.ev(`!!document.querySelector('#dv-recent')`), 10000);
+    ok('公司現況單件日：只有近期交付卡', await c.ev(`!document.querySelector('#dv-today')&&document.querySelectorAll('#dv-recent .dv-card').length===2`));
+    await shot('company-single-delivery', 1440);
 
-    // 390：預設收成一行摘要，不推走待決題
-    await home(390);
-    const p2 = await dvPos();
-    ok('首頁 390：今日交付預設收成一行摘要加展開鍵，待決列完整在上面', p2 && (await c.ev(`document.querySelector('#dv-toggle').getAttribute('aria-expanded')`)) === 'false' && (await c.ev(`document.querySelectorAll('#deliveries .dv, #deliveries .dv-card').length`)) === 0 && p2.dvTop >= p2.nextBottom - 2 && !p2.over, p2);
-    ok('首頁 390：收起時的區塊不高於 200 像素，首屏要決定的作答入口最多 3 個', p2 && p2.dvBottom - p2.dvTop <= 200 && p2.askInView <= 3 && p2.rowsInView <= 3, p2);
-    ok('首頁 390：展開鍵高度 ≥ 44 像素，一行摘要有內容', await c.ev(`document.querySelector('#dv-toggle').getBoundingClientRect().height>=44`) && (await texts('#dv-summary'))[0].includes(T('dv_doneN', { n: 5, m: 10 })), await texts('#dv-summary'));
-    await shot('home-deliveries-collapsed', 390);
-    await c.click('#dv-toggle');
-    await waitFor(() => c.ev(`document.querySelectorAll('#deliveries .dv').length>0`));
-    const mob = await c.ev(`(()=>{const hs=[...document.querySelectorAll('#deliveries .btn, #deliveries a.btn')].filter(e=>e.offsetParent).map(e=>({t:e.innerText.trim().slice(0,10),h:Math.round(e.getBoundingClientRect().height)}));return {n:hs.length,small:hs.filter(x=>x.h<44),over:document.documentElement.scrollWidth>innerWidth+1}})()`);
-    ok('首頁 390：展開後內容出現，所有按鈕 ≥ 44 像素，沒有橫向捲動', mob.n >= 8 && mob.small.length === 0 && !mob.over && (await c.ev(`document.querySelector('#dv-toggle').getAttribute('aria-expanded')`)) === 'true', mob);
-    ok('首頁 390：展開後沒有內部編號、短日期、內部用語', (await hygieneDv()).length === 0, await hygieneDv());
-    await shot('home-deliveries-expanded', 390);
-
-    // 單件日：只有回饋卡
-    await c.ev(`window.__DV=${JSON.stringify(DV_B)}`);
-    await c.go(BASE + '/#/log', 1440, 600); await c.go(BASE + '/#/', 1440, 1500);
-    await waitFor(() => c.ev(`!!document.querySelector('#deliveries')`), 8000);
-    const bx = (await texts('#deliveries'))[0] || '';
-    ok('首頁單件日：標題「Zero 近期交付」，沒有今日產出一覽，只有回饋卡', bx.toUpperCase().includes(U.dv_recentTitle.toUpperCase()) && !bx.includes(U.pace_deliveriesTitle) && !bx.includes(U.dv_outputsTitle) && (await c.ev(`document.querySelectorAll('#deliveries .dv-card').length`)) === 2, bx.slice(0, 120));
-    await shot('home-feedback-card', 1440);
-    // 沒有任何交付：不顯示
-    await c.ev(`window.__DV=${JSON.stringify({ recent: [], today: { multi: false } })}`);
-    await c.go(BASE + '/#/log', 1440, 600); await c.go(BASE + '/#/', 1440, 1500);
-    ok('首頁沒有交付：整塊不顯示', !(await c.ev(`!!document.querySelector('#deliveries')`)), null);
   }
 
   /* ===== 校對頁：更正連結帶來源編號 ===== */

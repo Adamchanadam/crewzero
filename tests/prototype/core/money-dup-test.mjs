@@ -129,6 +129,32 @@ const manualBank = record({ id: '', date: '2026-11-02', payer: 'FPS 轉賬 GREEN
 ok('18. 先交收據、後手動「記一筆」同一筆銀行支出：對方寫法不同仍提示', hints(manualBank, [ledger(shopReceipt)]).some(row => row.why === 'amount'), hints(manualBank, [ledger(shopReceipt)]));
 ok('19. 反例：收據對月結單金額不同、或相隔 4 日，不提示', hints(record({ ...shopReceipt, amountCents: 486100 }), [ledger(stmtRow)]).length === 0 && hints(record({ ...shopReceipt, date: '2026-11-06' }), [ledger(stmtRow)]).length === 0);
 
+// 20. 已收起的確認單收支不入池；取回及一般未答題仍入池。
+const closedRoot = fs.mkdtempSync(path.join(OUT, 'money-dup-closed-'));
+const closedDir = { ledger: path.join(closedRoot, 'ledger'), asks: path.join(closedRoot, 'asks'), answers: path.join(closedRoot, 'answers') };
+for (const dir of Object.values(closedDir)) fs.mkdirSync(dir, { recursive: true });
+const statuses = [
+  ['boolean', { closed: true }, false],
+  ['withdrawn', { closed: { status: 'withdrawn', reasonKey: 'inputWithdrawn', at: '2026-11-12T00:00:00Z' } }, false],
+  ['superseded', { closed: { status: 'superseded', reasonKey: 'newerSheet', reason: '較新確認單', by: { packId: 'ask-newer', qId: 'q-newer' }, at: '2026-11-12T00:00:00Z' } }, false],
+  ['both', { closed: true, reopened: { at: '2026-11-12T00:00:00Z' } }, true],
+  ['reopened', { reopened: { at: '2026-11-12T00:00:00Z' } }, true],
+  ['open', {}, true]
+];
+for (const [key, status] of statuses) {
+  write(path.join(closedDir.asks, `ask-${key}.json`), { id: `ask-${key}`, type: 'changeList', sheet: { inputId: `in-${key}` }, questions: [{ id: `q-${key}`, kind: 'money', money: record({ id: `record-${key}` }), ...status }] });
+}
+const closedPool = S.dupPool(closedDir).filter(row => row.where === 'waiting');
+const closedIds = closedPool.map(row => row.record.id);
+ok('20. 已收起的確認單收支不入池；取回及一般未答題仍入池', statuses.every(([key, , expected]) => closedIds.includes(`record-${key}`) === expected) && closedIds.length === 3, closedIds);
+const onlyClosedRoot = fs.mkdtempSync(path.join(OUT, 'money-dup-only-closed-'));
+const onlyClosedDir = { ledger: path.join(onlyClosedRoot, 'ledger'), asks: path.join(onlyClosedRoot, 'asks'), answers: path.join(onlyClosedRoot, 'answers') };
+for (const dir of Object.values(onlyClosedDir)) fs.mkdirSync(dir, { recursive: true });
+for (const [key, status] of statuses.filter(([, , expected]) => !expected)) {
+  write(path.join(onlyClosedDir.asks, `ask-${key}.json`), { id: `ask-${key}`, type: 'changeList', sheet: { inputId: `in-${key}` }, questions: [{ id: `q-${key}`, kind: 'money', money: record({ id: `record-${key}` }), ...status }] });
+}
+ok('20. 只有已收起確認單時沒有等你確認的重複提示', !hints(record({ id: 'candidate-closed' }), S.dupPool(onlyClosedDir)).some(row => row.where === 'waiting'));
+
 fs.writeFileSync(path.join(OUT, 'money-dup-results.json'), JSON.stringify(results, null, 2));
 const passed = results.filter(result => result.pass).length;
 for (const result of results) console.log((result.pass ? 'PASS ' : 'FAIL ') + result.name + (result.pass ? '' : '\n      ' + JSON.stringify(result.info)));

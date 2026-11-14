@@ -12,6 +12,10 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
+import { closeQuestion } from './fact-ops.mjs';
+import { amendCapability, checkAmend } from './amend-lib.mjs';
+const SCHEMA = createRequire(import.meta.url)('./schema.js');
 import { receiveAttachments, collectLinks, convertInboundText, rereadLink, rehomeInterruptedUploads } from './inbound-lib.mjs';
 import { ROLES_OPS, ROLES_OP_NAMES, checkRolesOp } from './ledger-ops.mjs';
 import { PACE_KEYS, timeoutOf } from './pace-lib.mjs';
@@ -22,22 +26,24 @@ import { hosts,version, clearCliTrust, certified, certCurrent, cleanEnv, resolve
 import { rhythmOf, nextRunAt, ymd, scheduleEligibility } from './rhythm-lib.mjs';
 import { provenanceOf, provenanceLine, unconfirmed, loadPrefills } from './prefill-lib.mjs';
 import { isInboxNote, isInboxNoteOf, isInboxIntake, isInboxPrefill, confirmedDigest, confirmedSnapshot, NAMES, localIso, clockNow, isSim, writeJSON, readJSON, readListStrict, packHash, dataDirs, listPacks, loadPack, loadAnswers, readLog, rootId, legacyRootId, ownsServerPort as ownsPort, serverOwnership, INTAKE_QUESTIONS, BIZ_TYPES, intakeQuestions, bizTypeLabel, SERVER_VERSION, BASE_PORT as DEFAULT_PORT, parseFounderReply, validateAskReply, fnv } from './ask-lib.mjs';
-import { dashboardState, touchLastSeen, pendingTodo, pendingSnoozed, guideCard, companyLogo, LOGO_EXTS, workStatus, readFounderOpsSnapshot, applyFounderOps, overviewIsCurrent, inputList, inputView, runNowPreview, resolveDataFile, moneyView } from './dash-lib.mjs';
+import { dashboardState, touchLastSeen, pendingTodo, pendingSnoozed, pendingSummary, pendingContext, guideCard, companyLogo, LOGO_EXTS, workStatus, readFounderOpsSnapshot, applyFounderOps, overviewIsCurrent, inputList, inputView, runNowPreview, resolveDataFile, moneyView, autoHandledInputs } from './dash-lib.mjs';
 import { listScenarios, loadScenario, listSessions, loadSession, startSession, say as practiceSay, undo as practiceUndo, finish as practiceFinish, stopAll as practiceStop } from './practice-lib.mjs';
 import { TOPIC_TYPES, SEATS, LEVELS, formatFor, passesFor, listMatches, loadMatch, summaryOf, pendingMatches } from './debate-lib.mjs';
 import { brainSource, counterpartsOf } from './brain-lib.mjs';
 import { folderHash } from './folder-hash.mjs';
 import { cleanTitle, createMinutes, fileNameFor, listOpen, minutesFilePath, minutesShown, overviewLines, patchMinutes, readMinutes, reserveMinutesId, sha256, sourceDir } from './minutes-lib.mjs';
 import { detect, formatMap, gate, marks, samples, unmappedIn } from './transcript-lib.mjs';
-import { CATEGORIES, toCents, validateBalance, validateRecord, newMoneyId, payerKeyOf, mapIdFor, classifyImportRows, duplicateHints, recordsFromBatch } from './money-lib.mjs';
-import { dupPool, moneyPaths, readImportBatch, readMoney } from './money-store.mjs';
+import { CATEGORIES, toCents, validateBalance, validateRecord, newMoneyId, payerKeyOf, mapIdFor, classifyImportRows, duplicateHints, recordsFromBatch, makeRefund, makeEdit, planVoid, planUnvoid, planUndoImport, importSummaryOf, undoImportPreview } from './money-lib.mjs';
+import { dupPool, moneyPaths, readImportBatch, readMoney, listImportBatches } from './money-store.mjs';
 import { B64, cleanFileName, FILE_MAX_BYTES, FILE_MAX_MB, tellDuplicateKey, tellDuplicateWithin, TELL_DUP_WINDOW_MS, TOTAL_FILE_MAX_BYTES } from './limits.mjs';
 import { parseCsv, guessMap, draftsFrom, storeImportOriginal } from './money-import.mjs';
 import { extensionsDir, folderNameFor, validate, applyEdits, newDraftId } from './ext-lib.mjs';
 import { listExtensions, listDrafts, readDraft, createDraft, patchDraft, templateDraft, createExtension, registerExtension, writeExtension, revisionCheck, rowWrite, archiveDone, readExtensionRows, extOverview, markHanded, readRegistry, writeRegistry, extensionPaths } from './ext-store.mjs';
 import { readCanvas } from './canvas-store.mjs';
 import { loadModelCards } from './model-cards-lib.mjs';
-import { factMergeOn } from './features.mjs';
+import { factMergeOn, sheetsOn } from './features.mjs';
+import { sheetView } from './sheet-view.mjs';
+import { newInputId, newOpId } from './store-lib.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 // 模擬／測試資料夾一定要同預設 data/ 係兩個實體位置。path.resolve() 睇唔到 Windows
@@ -253,7 +259,7 @@ function refuse(req, res, url, why) {
 }
 // Founder Desk（首頁等你決定、問題包、決定紀錄）係 ask.html；公司概覽係 proofread.html
 // 頁面同共用檔（名稱、版面、Markdown）：只准呢幾個檔，加共用檔就加入 SHARED
-const SHARED = ['md.js', 'names.js', 'desk.js', 'orbit.js', 'pair.js', 'celebration.js', 'ext-view.js', 'drag.js', 'canvas-lib.js', 'canvas.js'];
+const SHARED = ['md.js', 'names.js', 'desk.js', 'orbit.js', 'pair.js', 'celebration.js', 'ext-view.js', 'drag.js', 'canvas-lib.js', 'canvas.js', 'schema.js'];
 const FILES = { '/': 'ask.html', '/ask.html': 'ask.html', '/proofread.html': 'proofread.html', '/startup-background-template.md': 'startup-background-template.md', '/ext-style.css': 'ext-style.css', ...Object.fromEntries(SHARED.map(f => ['/' + f, f])) };
 // 營運監察台：/dashboard（公司現況）、/dashboard/<分頁> 同 /dashboard/brain/<項目>，同一個頁面檔
 const DASH_TABS = ['path', 'brain', 'inputs', 'team', 'money', 'ext', 'log', 'system'];
@@ -362,10 +368,11 @@ const certInfo = () => { const c = readJSON(path.join(DIR.ledger, 'adapter-cert.
 const certStale = () => !!readJSON(path.join(DIR.ledger, 'adapter-cert.json'), null) && !certCurrent(ROOT, DIR.ledger);
 const WELCOME_FILE = path.join(ROOT, 'welcome.html'), WELCOME_SEEN = path.join(DESK_DIR, 'welcome-seen.json');
 let welcomeSeenInMemory = false, demoOpeningAt = 0;
-function isDemoInstance() {
-  if (SIM || samePhysicalPath(DIR.data, path.join(ROOT, 'demo-data')) === true) return true;
+function isDemoData() {
+  if (samePhysicalPath(DIR.data, path.join(ROOT, 'demo-data')) === true) return true;
   return (readJSON(path.join(DIR.ledger, 'state.json'), null) || {}).demo === true;
 }
+function isDemoInstance() { return SIM || isDemoData(); }
 function welcomeSeen() {
   if (welcomeSeenInMemory) return true;
   try { return fs.existsSync(WELCOME_SEEN); } catch { return false; }
@@ -550,7 +557,7 @@ async function receiveIntake(body, options = {}) {
   const got = takeFiles(body.files);
   if (got.error) return fail(got.error);
   const files = got.files;
-  const id = fileStamp() + '-' + String(Date.now() % 1000).padStart(3, '0');
+  const id = newInputId().ref;
   const records = files.map((f, i) => ({ name: f.name, stored: `${id}-intake-${pad(i + 1)}-${f.name}`, bytes: f.bytes.length }));
   // 由文件預填（規劃書 3.1）：只喺答案同已核對嘅預填逐字一樣先記「你確認的文件原句」；同預填一樣嘅答案永遠唔記成「你寫的」
   const prefillId = /^[\w-]{1,40}$/.test(String(body.prefillId || '')) ? body.prefillId : '';
@@ -606,7 +613,7 @@ async function receivePrefill(body) {
   const bizType = typeof body.bizType === 'string' ? body.bizType : '';
   if (body.bizType != null && body.bizType !== '' && (typeof body.bizType !== 'string' || !BIZ_TYPES[body.bizType])) return fail('請選擇有效的生意類別。');
   const bizOther = typeof body.bizOther === 'string' ? body.bizOther.trim().slice(0, 60) : '';
-  const id = fileStamp() + '-' + String(Date.now() % 1000).padStart(3, '0');
+  const id = newInputId().ref;
   const records = got.files.map((f, i) => ({ name: f.name, stored: `${id}-prefill-${pad(i + 1)}-${f.name}`, bytes: f.bytes.length }));
   const machine = { format: 'startup-os.prefill/0.1', id, files: records, ...(bizType ? { bizType, bizOther: bizType === 'other' ? bizOther : '' } : {}) };
   const created = [];
@@ -677,7 +684,7 @@ function journeyState() {
   return state && state.v === 2 ? state : null;
 }
 function ideateNote(next, action) {
-  const noteId = fileStamp() + '-' + String(Date.now() % 1000).padStart(3, '0');
+  const noteId = newInputId().ref;
   const note = `kind: note\ntype: ideate\naction: ${action}\nat: ${next.updatedAt}\n\n\`\`\`json\n${JSON.stringify({ action, ideateId: next.id })}\n\`\`\`\n`;
   fs.writeFileSync(path.join(DIR.inbox, `${noteId}-note-ideate.md`), note, { flag: 'wx' });
 }
@@ -794,7 +801,7 @@ async function receiveJourney(body) {
     const checked = certified(ROOT, DIR.ledger); if (!checked.host) return { error: 'ai', message: NAMES.ui.err_ai };
     const uploaded = Array.isArray(body.files) ? body.files : null, got = uploaded && takeFiles(uploaded);
     if (!uploaded || got.error) return fail(got && got.error || NAMES.ui.errGeneric);
-    const next = { v: 2, id: fileStamp() + '-' + String(Date.now() % 1000).padStart(3, '0'), state: 'running', step: 'who', reason: '', updatedAt: localIso(), say: text, files: [], who: { said: '', value: '', options: [], pick: 0, own: '' }, model: { said: '', options: [], pick: 0, asked: 1, exclude: [], goal: { suggest: 'open', why: '' } }, goal: 'open', goalBy: 'pick', test: { text: '', watch: '', counts: '', trap: '', edited: false }, canvas: { cells: {}, said: '' }, intakeId: '' };
+    const next = { v: 2, id: newInputId().ref, state: 'running', step: 'who', reason: '', updatedAt: localIso(), say: text, files: [], who: { said: '', value: '', options: [], pick: 0, own: '' }, model: { said: '', options: [], pick: 0, asked: 1, exclude: [], goal: { suggest: 'open', why: '' } }, goal: 'open', goalBy: 'pick', test: { text: '', watch: '', counts: '', trap: '', edited: false }, canvas: { cells: {}, said: '' }, intakeId: '' };
     return await startJourney(next, got.files);
   }
   const state = journeyState();
@@ -922,7 +929,11 @@ const BRAIN_ITEMS = ['checkup', 'wargame', 'scenario', 'opportunities', 'routes'
 const DEBATE_ACTIONS = ['respond', 'adopt', 'reattack2', 'rerun'];
 async function receiveNote(body, opts = {}) {
   const fail = message => ({ error: 'invalid', message });
-  if (!NOTE_TYPES.includes(body.type)) return fail('要求類型不正確。');
+  if (body.type !== undefined && !NOTE_TYPES.includes(body.type)) return fail('要求類型不正確。');
+  if (Object.hasOwn(body, 'aboutActorIds')) {
+    const ids = body.aboutActorIds, actors = readJSON(path.join(DIR.ledger, 'state.json'), {})?.company?.actors;
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > 5 || ids.some(id => typeof id !== 'string') || new Set(ids).size !== ids.length || !Array.isArray(actors) || ids.some(id => !actors.some(actor => actor?.id === id && !actor.mergedInto))) return fail(NAMES.ui.mnyErrInvalid);
+  }
   if (body.type === 'ideate') {
     if (body.text != null && typeof body.text !== 'string') return fail(NAMES.ui.ideateTooLong);
     const text = typeof body.text === 'string' ? body.text.trim() : '';
@@ -933,7 +944,7 @@ async function receiveNote(body, opts = {}) {
     if (prev && ['running', 'asking', 'ready'].includes(prev.state)) return { ok: true, id: prev.id, receivedAt: prev.updatedAt };
     const checked = certified(ROOT, DIR.ledger);
     if (!checked.host) return { error: 'ai', message: NAMES.ui.err_ai };
-    const id = fileStamp() + '-' + String(Date.now() % 1000).padStart(3, '0');
+    const id = newInputId().ref;
     const session = prev && prev.state === 'failed' ? prev : { id, round: 1, say: text, rounds: [], prefillId: '' };
     const file = path.join(DIR.inbox, `${id}-note-ideate.md`);
     fs.writeFileSync(file, `kind: note\ntype: ideate\nat: ${localIso()}\n\n${text}\n`, { flag: 'wx' });
@@ -955,7 +966,7 @@ async function receiveNote(body, opts = {}) {
       if (!/^[\w-]{1,40}$/.test(String(body.matchId || '')) || !DEBATE_ACTIONS.includes(body.action)) return fail('找不到此場辯論或操作。');
       m = { matchId: body.matchId, action: body.action };
     }
-    const id = fileStamp() + '-' + String(Date.now() % 1000).padStart(3, '0');
+    const id = newInputId().ref;
     fs.writeFileSync(path.join(DIR.inbox, `${id}-note-${body.type}.md`), `kind: note\ntype: ${body.type}\nat: ${localIso()}\n\n${m.title || m.action}\n\n\`\`\`json\n${JSON.stringify(m)}\n\`\`\`\n`, { flag: 'wx' });
     return { ok: true, id, receivedAt: localIso() };
   }
@@ -966,8 +977,8 @@ async function receiveNote(body, opts = {}) {
     const say = typeof body.text === 'string' ? body.text.trim() : '';
     if (say.length > 4000) return fail('最多 4000 字。');
     if (body.type === 'practice-prep') { m.who = typeof body.who === 'string' ? body.who.trim().slice(0, 200) : ''; m.counterpartId = /^[\w-]{1,60}$/.test(String(body.counterpartId || '')) ? body.counterpartId : ''; if (m.counterpartId && !counterpartsOf(DIR).some(p => p.id === m.counterpartId)) return fail('請重新選擇對方。'); if (!m.taskId && !say && !m.who && !m.counterpartId) return fail('請說明要練習哪一個會面。'); }
-    else { if (!say) return fail('請記錄對方實際說了甚麼。'); m.commitment = ['yes', 'partly', 'no'].includes(body.commitment) ? body.commitment : 'no'; m.followUp = /^\d{4}-\d{2}-\d{2}$/.test(String(body.followUp || '')) ? body.followUp : ''; }
-    const id = fileStamp() + '-' + String(Date.now() % 1000).padStart(3, '0');
+    else { if (!say) return fail('請記錄對方實際說了甚麼。'); m.channel = 'debrief'; m.commitment = ['yes', 'partly', 'no'].includes(body.commitment) ? body.commitment : 'no'; m.followUp = /^\d{4}-\d{2}-\d{2}$/.test(String(body.followUp || '')) ? body.followUp : ''; }
+    const id = newInputId().ref;
     fs.writeFileSync(path.join(DIR.inbox, `${id}-note-${body.type}.md`), `kind: note\ntype: ${body.type}\nat: ${localIso()}\n\n${say || '（沒有補充）'}\n\n\`\`\`json\n${JSON.stringify(m)}\n\`\`\`\n`, { flag: 'wx' });
     return { ok: true, id, receivedAt: localIso() };
   }
@@ -977,7 +988,7 @@ async function receiveNote(body, opts = {}) {
     const say = typeof body.text === 'string' ? body.text.trim() : '';
     if (say.length > 500) return fail('意見最多 500 字。');
     if (body.type === 'feedback' && body.verdict === 'revise' && !say) return fail('要修改請寫一句改甚麼。');
-    const id = fileStamp() + '-' + String(Date.now() % 1000).padStart(3, '0');
+    const id = newInputId().ref;
     const machine = { cardId: body.cardId, item: body.item, verdict: body.verdict || '', text: say,
       ...(body.type === 'brain-decide' && /^[\w-]{1,40}$/.test(String(body.matchId || '')) ? { matchId: body.matchId } : {}) };
     // 規劃書 4.9：結果卡意見檔名為時間前綴加 feedback-（項目），決定沿用 note-
@@ -997,7 +1008,7 @@ async function receiveNote(body, opts = {}) {
     if (/^[\w-]{1,80}$/.test(String(source.runRef || ''))) context.runRef = String(source.runRef);
     if (typeof source.packTitle === 'string' && source.packTitle.trim().length <= 300) context.packTitle = source.packTitle.trim();
     if (typeof source.ask === 'string' && source.ask.trim().length <= 300) context.ask = source.ask.trim();
-    const id = fileStamp() + '-' + String(Date.now() % 1000).padStart(3, '0');
+    const id = newInputId().ref;
     const file = id + '-note-help.md';
     const content = ['kind: note', 'type: help', 'at: ' + localIso(), '', text, '', '```json', JSON.stringify({ context }), '```', ''].join('\n');
     fs.writeFileSync(path.join(DIR.inbox, file), content, { flag: 'wx' });
@@ -1006,10 +1017,41 @@ async function receiveNote(body, opts = {}) {
   return receiveWork(body, opts);
 }
 // 發生了一件事（含只附文件）、請 Zero 做一件事、想改計劃：三類同一道門檻（公司概覽已確認）、同一套附件處理（Office 轉文字、Google 連結取回、說明檔）。
+// 同一份補充在帳本執行中，或筆記仍在收件匣時，顯示整理中。
+function supplementState(pack, superseded = false) {
+  const inputId = pack.sheet?.inputId;
+  if (!inputId || superseded) return null;
+  const state = readJSON(path.join(DIR.ledger, 'state.json'), {}) || {};
+  const input = (state.inputs || []).find(item => item.id === inputId);
+  const latest = (input?.corrections || []).filter(item => item.how === 'supplement')
+    .reduce((a, b) => !a || Date.parse(b.at) >= Date.parse(a.at) ? b : a, null);
+  const queued = fs.readdirSync(DIR.inbox).filter(isInboxNote).some(file => {
+    try {
+      const raw = fs.readFileSync(path.join(DIR.inbox, file), 'utf8');
+      const match = /```json[ \t]*\r?\n((?:(?!```)[\s\S])*)```\s*$/.exec(raw);
+      return !!match && JSON.parse(match[1]).supplementOf === pack.id;
+    } catch { return false; }
+  });
+  const status = queued ? 'running' : latest?.status;
+  return status === 'running' || status === 'failed' ? { inputId, state: status } : null;
+}
+
   // opts.source 只供 /api/tell（與 Zero 的討論）及延伸功能交接傳入；網頁送出的 body.source 一律不理。
-async function receiveWork(body, opts = {}) {
+async function receiveInput(body, opts = {}) {
   const fail = message => ({ error: 'invalid', message });
-  const type = body.type;
+  const typePending = body.type === undefined;
+  const type = typePending ? 'event' : body.type;
+  let supplementOf = '', supplementFailed = false;
+  if (Object.hasOwn(body, 'supplementOf')) {
+    const id = body.supplementOf, pack = typeof id === 'string' && /^[\w-]{1,80}$/.test(id) ? loadPack(DIR, id) : null;
+    const answers = pack ? loadAnswers(DIR, id).answers || {} : {};
+    if (type !== 'event' || !pack || !(pack.type === 'changeList' || (['adhoc', 'order'].includes(pack.type) && pack.sheet)) || !Array.isArray(pack.questions) || !pack.questions.some(q => q && !q.closed && !answers[q.id])) return fail(NAMES.ui.mnyPackChanged);
+    const superseded = listPacks(DIR).some(entry => loadPack(DIR, entry.id)?.sheet?.revisionOf === id);
+    const state = supplementState(pack, superseded)?.state;
+    if (state === 'running') return { error: 'busy', message: NAMES.ui.suppBusy };
+    supplementFailed = state === 'failed';
+    supplementOf = id;
+  }
   if (!readJSON(path.join(DIR.ledger, 'confirmed.json'), null)) return fail(NAMES.ui.needOverviewAll);
   const rawText = body.text == null ? '' : body.text;
   if (typeof rawText !== 'string') return fail('內容必須是文字。');
@@ -1021,16 +1063,16 @@ async function receiveWork(body, opts = {}) {
   if (!Array.isArray(links) || links.length > 10 || links.some(u => typeof u !== 'string' || u.length > 2048)) return fail('連結格式不正確。');
   const hasLink = collectLinks(text, links).length > 0;
   if (type === 'doc' ? !list.length && !hasLink : type === 'event' ? !text && !list.length && !hasLink : !text) return fail(type === 'doc' ? '請先加入文件。' : type === 'event' ? '請寫下發生了甚麼事，或加入文件。' : '請用一兩句寫下你的要求（最多 4000 字）。');
-    // 事件日期由創辦人在頁面填（唔係提交時間）；系統代交的延伸功能工作以當日作日期，並清楚標示不是逐字原話。
-    if (type === 'event' && !['chat', 'extension'].includes(opts.source) && !body.date) return fail('請選擇事件日期。');
   if (body.date != null && body.date !== '' && (!/^\d{4}-\d{2}-\d{2}$/.test(String(body.date)) || isNaN(new Date(body.date + 'T00:00:00')))) return fail('請選擇事件日期。');
   const date = body.date ? String(body.date) : localIso().slice(0, 10);
   // 對話未有交日期及會議日期待定都只以收件日暫代；延伸功能代交不屬假定。
-  const dateAssumed = type === 'event' && opts.source !== 'extension' && (opts.dateAssumed === true || !body.date);
+  const dateAssumed = type === 'event' ? (opts.dateAssumed === true || !body.date) : ['adhoc', 'order'].includes(type) && !body.date;
   const got = takeFiles(list);
   if (got.error) return fail(got.error);
-  const now = Date.now(), duplicateKey = tellDuplicateKey({ type, text, date, files: got.files });
+  const now = Date.now(), duplicateKey = tellDuplicateKey({ type, text, date, files: got.files }) + (supplementOf ? ':' + supplementOf : '') + (body.aboutActorIds ? ':aboutActorIds:' + JSON.stringify([...body.aboutActorIds].sort()) : '');
   pruneTellDuplicates(now);
+  // 失敗後同句可重試；同鍵仍在收件時，保留紀錄並沿用等候機制。
+  if (supplementFailed && !tellInFlight.has(duplicateKey)) tellDuplicates.delete(duplicateKey);
   const previous = tellDuplicates.get(duplicateKey);
   if (previous && tellDuplicateWithin(tellDuplicates, duplicateKey, now, TELL_DUP_WINDOW_MS)) return { ...previous.result, duplicate: true };
   // 同一份交出仍在處理中（例如附件轉文字未完成）時，後到的一份等它完成：成功就回傳同一件，失敗才照常處理
@@ -1043,16 +1085,18 @@ async function receiveWork(body, opts = {}) {
   const pending = new Promise(resolve => { settle = resolve; });
   tellInFlight.set(duplicateKey, pending);
   try {
-    const result = await receiveWorkOnce({ body, opts, type, text, links, date, dateAssumed, got, duplicateKey, now });
+    const result = await receiveWorkOnce({ opts, type, typePending, text, links, date: body.date ? date : '', dateAssumed, got, duplicateKey, now, supplementOf, aboutActorIds: body.aboutActorIds });
     settle(result);
     return result;
   } catch (e) { settle(null); throw e; }
   finally { if (tellInFlight.get(duplicateKey) === pending) tellInFlight.delete(duplicateKey); }
 }
 
-async function receiveWorkOnce({ opts, type, text, links, date, dateAssumed, got, duplicateKey, now }) {
+const receiveWork = receiveInput;
+
+async function receiveWorkOnce({ opts, type, typePending, text, links, date, dateAssumed, got, duplicateKey, now, supplementOf, aboutActorIds }) {
   const fail = message => ({ error: 'invalid', message });
-  const id = fileStamp() + '-' + String(Date.now() % 1000).padStart(3, '0');
+  const id = newInputId().ref;
   const created = [];
   try {
     const { records, meta } = await receiveAttachments({ id, type, attachments: got.files, text, links, inboxDir: DIR.inbox, fetchImpl: FETCH_IMPL, created, source: opts.source });
@@ -1073,10 +1117,14 @@ async function receiveWorkOnce({ opts, type, text, links, date, dateAssumed, got
     }
     // 只貼連結、沒有寫字也沒有附件，而連結全部讀不到：沒有東西可交給 Zero，清掉說明檔並告訴創辦人怎樣做
     if (!text && !records.length) { for (const p of created) try { fs.unlinkSync(p); } catch { } return fail(NAMES.ui.linkNotShared); }
-    const body2 = type === 'event' || type === 'doc' ? `${text || '（沒有補充）'}\n\n\`\`\`json\n${JSON.stringify({ date, files: records, ...(dateAssumed ? { dateAssumed: true } : {}), ...(opts.minutes ? { minutes: opts.minutes } : {}), ...(opts.source === 'extension' ? { source: 'extension', extensionName: String(opts.extensionName || '') } : {}) })}\n\`\`\`\n` : `${text}\n`;
+    const channel = opts.source === 'chat' ? 'chat' : opts.source === 'extension' ? 'extension' : opts.channel === 'minutes' ? 'minutes' : opts.channel === 'phone' ? 'phone' : 'web';
+    const hashes = records.map(record => ({ name: record.name, hash: record.sha256 || crypto.createHash('sha256').update(fs.readFileSync(path.join(DIR.inbox, record.stored))).digest('hex') }));
+    hashes.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : 0);
+    const contentHash = crypto.createHash('sha256').update(text + hashes.map(item => item.hash).join('')).digest('hex');
+    const body2 = type === 'event' || type === 'doc' ? `${text || '（沒有補充）'}\n\n\`\`\`json\n${JSON.stringify({ date, files: records, ...(supplementOf ? { supplementOf } : {}), ...(aboutActorIds ? { aboutActorIds } : {}), ...(dateAssumed ? { dateAssumed: true } : {}), ...(typePending ? { typePending: true } : {}), channel, contentHash, ...(opts.minutes ? { minutes: opts.minutes } : {}), ...(opts.source === 'extension' ? { source: 'extension', extensionName: String(opts.extensionName || '') } : {}) })}\n\`\`\`\n` : `${text}\n\n\`\`\`json\n${JSON.stringify({ kind: 'noteMeta', date, ...(aboutActorIds ? { aboutActorIds } : {}), ...(dateAssumed ? { dateAssumed: true } : {}), ...(typePending ? { typePending: true } : {}), channel, contentHash })}\n\`\`\`\n`;
     const p = path.join(DIR.inbox, `${id}-note-${type}.md`);
     fs.writeFileSync(p, `kind: note\ntype: ${type}\nat: ${localIso()}\n\n${body2}`, { flag: 'wx' }); created.push(p);
-    const result = { ok: true, id, receivedAt: localIso(), ...(meta.linkErrors.length ? { linkErrors: meta.linkErrors } : {}) };
+    const result = { ok: true, id, receivedAt: localIso(), ...(supplementOf ? { supplementOf } : {}), ...(meta.linkErrors.length ? { linkErrors: meta.linkErrors } : {}) };
     rememberTellDuplicate(duplicateKey, result, now);
     return result;
   } catch (e) { for (const p of created) try { fs.unlinkSync(p); } catch { } throw e; }
@@ -1248,6 +1296,13 @@ async function receiveMinutesOnce(body) {
   if (body.action === 'preflight') return preflightMinutes(body);
   const id = typeof body.id === 'string' ? body.id : '', rec = readMinutes(DIR, id);
   if (!rec) return [404, { error: 'not found' }];
+  if (body.action === 'discard') {
+    if (rec.state !== 'speakers') return [409, { error: 'state' }];
+    fs.rmSync(path.join(DIR.inbox, id + '-note-minutes-speakers.md'), { force: true });
+    fs.rmSync(path.join(DIR.ledger, 'minutes', id + '.json'), { force: true });
+    fs.rmSync(sourceDir(DIR, id), { recursive: true, force: true });
+    return [200, { ok: true }];
+  }
   if (body.action === 'speakers') {
     if (rec.state !== 'speakers') return [409, { error: 'state' }];
     const speakers = checkedMinutesMap(rec, body.map);
@@ -1342,7 +1397,7 @@ async function receiveMinutesOnce(body) {
       files.push({ name: '會議紀錄.md', data: Buffer.from(text, 'utf8').toString('base64') });
       const date = rec.meetingDate || localIso().slice(0, 10);
       const summary = '會議紀錄：' + (rec.title || '會議紀錄') + '\n' + formatMap(minutesNames(rec.speakers)) + (rec.meetingDate ? '' : '\n日期待定');
-      const result = await receiveWork({ type: 'event', text: summary, date, files }, { minutes: { id: rec.id, version, revisionOf: wasDraft ? '' : rec.inputId || '' }, dateAssumed: !rec.meetingDate });
+      const result = await receiveWork({ type: 'event', text: summary, date, files }, { channel: 'minutes', minutes: { id: rec.id, version, revisionOf: wasDraft ? '' : rec.inputId || '' }, dateAssumed: !rec.meetingDate });
       if (!result.ok) { removeMinuteFiles(created); return [400, result]; }
       // 刪草稿前再核對一次：交出期間如有人在本機改過草稿，保留草稿檔，不刪走新內容
       if (wasDraft) { let now = null; try { now = fs.readFileSync(draftFile, 'utf8'); } catch { } if (now === text) fs.unlinkSync(draftFile); }
@@ -1546,7 +1601,7 @@ function statusPayload() {
   const lastOverviewRun = lastOverview && !runs.some(r => r && r.id === lastOverview.id) ? (({ result, ...rest }) => rest)(lastOverview) : null;
   return {
     ok: true, version: SERVER_VERSION, root: ROOT_ID, sim: simInfo(), sample: (readJSON(path.join(DIR.ledger, 'state.json'), null) || {}).demo === true, today: localIso().slice(0, 10), instance: INSTANCE, pid: process.pid, celebrations: (() => { const { entries, seen } = celebrationState(); return entries.filter(e => !seen.has(e.id)).slice(-5).reverse(); })(), ai: (() => { const c = certInfo(); return { name: c ? c.label : 'AI 工具', ready: !!c }; })(), busy: !!child,
-    cert: certInfo(), aiStale: certStale(), certify: (() => { const c = certifyState(); return c ? { state: c.state } : null; })(), pending: pendingFiles(), runs, lastOverviewRun, work, openAsks: todo.filter(t => t.kind === 'ask').length, company: { ...companyStatus(), confirmedSnapshot: confirmedSnapshotNow() }, helpInFlight: helpInFlight(st), intake: (() => { const r = st.runs.find(r => r.kind === 'intake'); const f = fs.readdirSync(DIR.inbox).filter(isInboxIntake).sort().at(-1); if (f && (!r || f.slice(0, -10) > r.ref)) return { id: f.slice(0, -10), state: 'pending', runId: null }; return r ? { id: r.ref, state: r.state, runId: r.id } : null; })()
+    features: { changeList: sheetsOn(), whatNext: true }, cert: certInfo(), aiStale: certStale(), certify: (() => { const c = certifyState(); return c ? { state: c.state } : null; })(), pending: pendingFiles(), runs, lastOverviewRun, work, openAsks: todo.filter(t => t.kind === 'ask').length, pendingCount: pendingSummary(DIR).pendingCount, company: { ...companyStatus(), confirmedSnapshot: confirmedSnapshotNow() }, helpInFlight: helpInFlight(st), intake: (() => { const r = st.runs.find(r => r.kind === 'intake'); const f = fs.readdirSync(DIR.inbox).filter(isInboxIntake).sort().at(-1); if (f && (!r || f.slice(0, -10) > r.ref)) return { id: f.slice(0, -10), state: 'pending', runId: null }; return r ? { id: r.ref, state: r.state, runId: r.id } : null; })()
   };
 }
 // 公司標誌（創辦人喺頁頭自己上載）：只收 PNG、JPG、WebP，1MB 以內，按檔頭認格式（唔信檔名或者頁面講嘅類型；SVG 一律唔收）。
@@ -1615,18 +1670,8 @@ function withFounderOpsLock(fn) {
   try { return fn(); } finally { fs.rmSync(FOUNDER_OPS_LOCK, { force: true }); }
 }
 function reopenFactQuestion(body) {
-  const packId = String(body && body.packId || ''), qId = String(body && body.qId || '');
-  if (!factMergeOn() || !/^[\w-]{1,80}$/.test(packId) || !/^[\w-]{1,80}$/.test(qId)) return { ok: false, error: 'invalid', message: NAMES.ui.errGeneric };
-  const reopened = withFounderOpsLock(() => {
-    const pack = loadPack(DIR, packId), index = pack && (pack.questions || []).findIndex(q => q && String(q.id) === qId);
-    if (!pack || index < 0 || !pack.questions[index].closed) return { ok: false, error: 'stale', message: NAMES.ui.factClosedStale };
-    const questions = pack.questions.slice(), question = questions[index];
-    const { closed, ...open } = question;
-    questions[index] = { ...open, reopened: { at: localIso() } };
-    writeJSON(path.join(DIR.asks, pack.id + '.json'), { ...pack, questions });
-    return { ok: true, message: NAMES.ui.factReopened };
-  });
-  return reopened || { ok: false, error: 'busy', message: NAMES.ui.factReopenBusy };
+  const result = founderOp({ op: 'questionReopen', target: body?.packId, value: { qid: body?.qId } });
+  return result.ok ? { ok: true, message: NAMES.ui.factReopened } : result;
 }
 function appendFounderOp(op) {
   return withFounderOpsLock(() => {
@@ -1673,7 +1718,7 @@ function canvasAction(body) {
   }
   return invalid();
 }
-const opId = () => 'fo-' + Date.now().toString(36) + '-' + crypto.randomBytes(3).toString('hex');
+const opId = () => newOpId();
 const founderOperation = (op, target, value = {}) => ({ id: opId(), at: localIso(), op, target, value });
 const moneyInvalid = () => ({ ok: false, error: 'invalid', message: NAMES.ui.mnyErrInvalid });
 const moneyImportInvalid = () => ({ ok: false, error: 'invalid', message: NAMES.ui.mnyErrImportRecord || NAMES.ui.mnyErrInvalid });
@@ -1734,10 +1779,7 @@ function writePendingMoney(record) {
   catch (error) { return error?.message === 'exists' ? { ok: true, file, created: false } : { ok: false }; }
 }
 function importSummary(rows, mainCurrency) {
-  const picked = (rows || []).filter(row => row.include && ['ok', 'dup'].includes(row.status) && row.draft?.currency === mainCurrency);
-  const inRows = picked.filter(row => row.draft.dir === 'in'), outRows = picked.filter(row => row.draft.dir === 'out');
-  const dates = picked.map(row => row.draft.date).filter(Boolean).sort();
-  return { total: picked.length, inN: inRows.length, inSum: inRows.reduce((sum, row) => sum + row.draft.amountCents, 0), outN: outRows.length, outSum: outRows.reduce((sum, row) => sum + row.draft.amountCents, 0), from: dates[0] || '', to: dates.at(-1) || '', seen: (rows || []).filter(row => row.status === 'seen').length, dup: (rows || []).filter(row => row.status === 'dup').length, incomplete: (rows || []).filter(row => row.status === 'incomplete').length, cancelled: (rows || []).filter(row => row.status === 'cancelled').length };
+  return importSummaryOf({ rows }, mainCurrency);
 }
 function parsedImportRows(parsed, map, kind) {
   const source = draftsFrom(parsed.rows, map, { mainCurrency: readMoney(DIR).mainCurrency || 'HKD', kind });
@@ -1784,11 +1826,45 @@ function receiveMoney(body) {
     if (!appendFounderOps(ops)) { if (pending.created) try { fs.rmSync(pending.file, { force: true }); } catch { } for (const file of files.created) try { fs.rmSync(file, { force: true }); } catch { } return { ok: false, error: 'busy', message: NAMES.ui.founderOpBusy }; }
     schedule(200); return { ok: true, id: record.id, message: NAMES.ui.mnySaved };
   }
-  if (action === 'void') {
-    const record = current.records.find(item => item.id === body.id && item.status !== 'void'), reason = typeof body.reason === 'string' ? body.reason.trim() : '';
-    if (!record || !reason || reason.length > 200) return moneyInvalid();
-    if (!appendFounderOps([founderOperation('moneyVoid', record.id, { reason })])) return { ok: false, error: 'busy', message: NAMES.ui.founderOpBusy };
-    schedule(200); return { ok: true, message: NAMES.ui.mnySaved };
+  if (['refund', 'edit', 'void', 'unvoid'].includes(action)) {
+    let result;
+    try {
+      result = withFounderOpsLock(() => {
+        const latest = readMoney(DIR), records = latest.records, record = records.find(item => item.id === body.id);
+        if (!record) return { ok: false, error: 'invalid', message: NAMES.ui.mnyErrNotFound };
+        const undoneBatches = listImportBatches(DIR).batches.filter(item => item.state === 'undone').map(item => item.id);
+        const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+        if (action === 'void' && (!reason || reason.length > 200)) return moneyInvalid();
+        if (action === 'refund' && (typeof body.date !== 'string' || body.date > localIso().slice(0, 10))) return moneyInvalid();
+        if (action === 'edit' && body.counterpartId && !(readJSON(path.join(DIR.ledger, 'state.json'), {})?.company?.actors || []).some(actor => actor?.id === body.counterpartId)) return moneyInvalid();
+        const meta = { id: newMoneyId(), confirmedAt: localIso(), reason };
+        const plan = action === 'refund' ? makeRefund(record, body, meta, records)
+          : action === 'edit' ? makeEdit(record, body, meta, records)
+          : action === 'void' ? planVoid(record, records, { reason, undoneBatches })
+          : planUnvoid(record, records, { undoneBatches });
+        if (!plan.ok) {
+          const messages = { hasRefunds: NAMES.ui.mnyErrHasRefunds, superseded: NAMES.ui.mnyErrSuperseded, undoneImport: NAMES.ui.mnyErrUndoneImport, overRefund: NAMES.ui.mnyErrOverRefund, incomeVoid: NAMES.ui.mnyErrIncomeVoid, refundNotEditable: NAMES.ui.mnyErrRefundNotEditable, ruleBroken: NAMES.ui.mnyErrRuleBroken, notConfirmed: NAMES.ui.mnyErrNotConfirmed, notVoid: NAMES.ui.mnyErrNotVoid, notFound: NAMES.ui.mnyErrNotFound };
+          return { ok: false, error: 'invalid', message: plan.reason ? (messages[plan.reason] || NAMES.ui.mnyErrInvalid) : (plan.errors?.length ? plan.errors.join('；') : NAMES.ui.mnyErrInvalid), ...(!plan.reason && plan.errors?.length ? { errors: plan.errors } : {}) };
+        }
+        const list = readListStrict(FOUNDER_OPS); if (!list) return null;
+        const pending = plan.record ? writePendingMoney(plan.record) : null;
+        if (pending && (!pending.ok || !pending.created)) return null;
+        try {
+          list.push(...plan.ops.map(op => founderOperation(op.op, op.target, op.value || {})));
+          writeJSON(FOUNDER_OPS, list);
+        } catch (error) {
+          if (pending?.created) try { fs.rmSync(pending.file, { force: true }); } catch { }
+          throw error;
+        }
+        return { ok: true, ...(plan.record ? { id: plan.record.id } : {}), message: NAMES.ui.mnySaved };
+      });
+    } catch (error) {
+      if (retryableFileError(error)) return { ok: false, error: 'busy', message: NAMES.ui.founderOpBusy };
+      throw error;
+    }
+    if (!result) return { ok: false, error: 'busy', message: NAMES.ui.founderOpBusy };
+    if (result.ok) schedule(200);
+    return result;
   }
   if (action === 'evidence') {
     const record = current.records.find(item => item.id === body.id); if (!record) return { ok: false, error: 'invalid', message: NAMES.ui.mnyErrNotFound };
@@ -1854,14 +1930,36 @@ function receiveMoney(body) {
   }
   if (action === 'importCancel' && batch.state === 'parsed') { atomicReplace(batchFile, { ...batch, state: 'cancelled' }); return { ok: true, message: NAMES.ui.mnySaved }; }
   if (action === 'importUndo' && batch.state === 'confirmed') {
+    let result, wroteOperation = false;
     try {
-      if (!appendFounderOps([founderOperation('moneyUndoImport', batch.id)])) return { ok: false, error: 'busy', message: NAMES.ui.founderOpBusy };
-      const next = { ...batch, state: 'undone', undoneAt: localIso() }; atomicReplace(batchFile, next);
+      result = withFounderOpsLock(() => {
+        const latest = readImportBatch(DIR, batch.id).batch;
+        if (!latest || latest.state !== 'confirmed') return { ok: false, error: 'stale', message: NAMES.ui.extStale };
+        const money = readMoney(DIR), records = money.records;
+        if (readFounderOpsSnapshot(DIR).pending.some(op => op.op === 'moneyUndoImport' && op.target === latest.id) || (readJSON(moneyPaths(DIR).money, {}).undoneBatches || []).includes(latest.id)) {
+          wroteOperation = true;
+          atomicReplace(batchFile, { ...latest, state: 'undone', undoneAt: localIso() });
+          return { ok: true, message: NAMES.ui.mnySaved };
+        }
+        const undoneBatches = listImportBatches(DIR).batches.filter(item => item.state === 'undone').map(item => item.id);
+        const plan = planUndoImport(latest.id, records, { undoneBatches });
+        if (!plan.ok) {
+          const messages = { hasRefunds: NAMES.ui.mnyErrHasRefunds, undoneImport: NAMES.ui.mnyErrUndoneImport, ruleBroken: NAMES.ui.mnyErrRuleBroken, notConfirmed: NAMES.ui.mnyErrNotConfirmed, notVoid: NAMES.ui.mnyErrNotVoid, notFound: NAMES.ui.mnyErrNotFound };
+          return { ok: false, error: 'invalid', message: messages[plan.reason] || NAMES.ui.mnyErrInvalid, ...(plan.refundIds ? { refundIds: plan.refundIds } : {}) };
+        }
+        const list = readListStrict(FOUNDER_OPS); if (!list) return null;
+        list.push(...plan.ops.map(op => founderOperation(op.op, op.target, op.value || {})));
+        writeJSON(FOUNDER_OPS, list); wroteOperation = true;
+        atomicReplace(batchFile, { ...latest, state: 'undone', undoneAt: localIso() });
+        return { ok: true, message: NAMES.ui.mnySaved };
+      });
     } catch (error) {
-      if (retryableFileError(error)) return { ok: false, error: 'busy', message: NAMES.ui.founderOpBusy };
+      if (retryableFileError(error)) return { ok: false, error: 'busy', message: wroteOperation ? NAMES.ui.mnyUndoRetry : NAMES.ui.founderOpBusy };
       throw error;
     }
-    schedule(200); return { ok: true, message: NAMES.ui.mnySaved };
+    if (!result) return { ok: false, error: 'busy', message: NAMES.ui.founderOpBusy };
+    if (result.ok) schedule(200);
+    return result;
   }
   if (action === 'importConfirm' && batch.state === 'parsed') {
     let confirmed;
@@ -1995,9 +2093,15 @@ function receiveExt(body) {
     if (!companyStatus().confirmed) return { ok: false, error: 'invalid', message: NAMES.ui.extHandoffNeedsOverview };
     const text = typeof body.text === 'string' ? body.text.trim() : ''; if (!text || text.length > 500) return extInvalid('');
     const item = listExtensions(ROOT, DIR, { crewPort }).find(entry => entry.folder === body.folder); if (!item) return extInvalid('');
+    const table = (item.decl.tables || []).find(entry => entry.id === body.table);
+    const rows = readExtensionRows(ROOT, DIR, body.folder, body.table);
+    const row = rows.ok && rows.rows.find(entry => entry.id === body.id);
+    if (!table || !row) return extInvalid('');
+    const dateField = (table.fields || []).find(field => field.type === 'date' && isDay(row.v[field.id]) && row.v[field.id] <= localIso().slice(0, 10));
+    const date = dateField && row.v[dateField.id];
     const marked = markHanded(ROOT, DIR, body.folder, body.table, body.id, body.rev, { now: localIso() });
     if (!marked.ok) return marked.error === 'stale' ? { ok: false, error: 'stale', message: NAMES.ui.extStale } : extInvalid('');
-    const note = receiveNote({ type: 'event', text: `${NAMES.ui.extHandoff}：${item.name}：${text}`, date: localIso().slice(0, 10) }, { source: 'extension', extensionName: item.name });
+    const note = receiveNote({ type: 'event', text: `${NAMES.ui.extHandoff}：${item.name}：${text}`, ...(isDay(date) && date <= localIso().slice(0, 10) ? { date } : {}) }, { source: 'extension', extensionName: item.name });
     return Promise.resolve(note).then(result => { if (result.ok) { schedule(200); return { ok: true, message: NAMES.ui.extSaved }; } markHanded(ROOT, DIR, body.folder, body.table, body.id, body.rev, { clear: true }); return extInvalid(''); });
   }
   return extInvalid('');
@@ -2005,13 +2109,13 @@ function receiveExt(body) {
 const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o || {}, k);
 function receiptMoney(reply, pack) {
-  if (!pack || reply?.head?.hash !== packHash(pack)) return { ok: false, error: 'stale', message: NAMES.ui.mnyPackChanged || '問題包已經更改，請重新開啟頁面再作答。' };
+  if (!pack || reply?.head?.hash !== packHash(pack)) return { ok: false, error: 'stale', message: NAMES.ui.r6Stale };
   const answers = reply.machine?.answers, questions = new Map((pack.questions || []).map(question => [String(question.id), question]));
   if (!Array.isArray(answers) || new Set(answers.map(answer => String(answer?.id))).size !== answers.length) return moneyInvalid();
   const confirm = NAMES.ui.mnyConfirm, confirmEdit = NAMES.ui.mnyConfirmEdit, reject = NAMES.ui.mnyReject;
   const records = [];
   for (const answer of answers) {
-    const question = questions.get(String(answer?.id)); if (!question || question.kind !== 'money' || ![confirm, confirmEdit, reject].includes(answer.value) || answer.value === reject) continue;
+    const question = questions.get(String(answer?.id)); if (!question || (question.closed && !question.reopened) || question.kind !== 'money' || ![confirm, confirmEdit, reject].includes(answer.value) || answer.value === reject) continue;
     const base = question.money, edit = answer.value === confirmEdit ? answer.edit : {};
     if (!plain(base) || !plain(edit) || Object.keys(edit).some(key => !['amount', 'date', 'category', 'what', 'payer'].includes(key))) return moneyInvalid();
     const payer = own(edit, 'payer') ? edit.payer : base.payer, payerChanged = own(edit, 'payer') && payerKeyOf(payer) !== payerKeyOf(base.payer);
@@ -2021,7 +2125,7 @@ function receiptMoney(reply, pack) {
     record.payerKey = payerKeyOf(record.payer); if (!validateRecord(record).ok) return moneyInvalid(); records.push(record);
   }
   if (new Set(records.map(record => record.id)).size !== records.length) return moneyInvalid();
-  if (records.length && isDemoInstance()) return { ok: false, error: 'demo', message: NAMES.ui.mnyDemo };
+  if (records.length && isDemoData()) return { ok: false, error: 'demo', message: NAMES.ui.mnyDemo };
   if (records.some(record => fs.existsSync(path.join(moneyPaths(DIR).pending, `${record.id}.json`)))) return { ok: false, error: 'answered', message: NAMES.ui.mnyReceiptAnswered || '這題已經答過，以先送出的答案為準。' };
   const created = [], ops = [];
   for (const record of records) { const pending = writePendingMoney(record); if (!pending.ok) { for (const file of created) try { fs.rmSync(file, { force: true }); } catch { } return { ok: false, error: 'busy', message: NAMES.ui.founderOpBusy }; } if (pending.created) { created.push(pending.file); ops.push(founderOperation('moneyAdd', record.id)); } }
@@ -2054,7 +2158,7 @@ function fixSourceUrl(body) {
   if (s.url && !s.urlBefore) s.urlBefore = s.url;
   s.url = u.href; s.fixedOn = localIso().slice(0, 10);
   writeJSON(pageFile, page);
-  const op = { id: 'fo-' + Date.now().toString(36) + '-' + crypto.randomBytes(3).toString('hex'), at: localIso(), op: 'setSourceUrl', target: 'source-' + n, value: { title: String(s.title || '').slice(0, 80) } };
+  const op = { id: newOpId(), at: localIso(), op: 'setSourceUrl', target: 'source-' + n, value: { title: String(s.title || '').slice(0, 80) } };
   appendFounderOp(op);
   schedule(200);
   return { ok: true, n, url: s.url, fixedOn: s.fixedOn, message: NAMES.ui.srcUrlSaved };
@@ -2063,13 +2167,121 @@ function founderOp(body) {
   // 隊列先讀、state.json 最後讀（與外殼合併「改名 → 套用 → 存檔 → 刪批次檔」配合），剛排隊的暫停／恢復不會被漏看
   const { state, pending } = readFounderOpsSnapshot(DIR);
   if (state.demo === true) return { ok: false, error: 'demo', message: NAMES.ui.founderDemoDenied };
-  if (!body || typeof body !== 'object' || !['reschedule', 'cancelNext', 'setNext', 'snooze', 'unsnooze', 'setTarget', 'setTaskDue', 'peopleSync', ...ROLES_OP_NAMES, ...ACTOR_OPS.filter(op => op !== 'actorAdd'), 'termAdd', 'termRename', 'termRemove'].includes(body.op) || typeof body.target !== 'string' || body.target.length > 120) return { ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid };
+  if (body?.op === 'inputFix') {
+    const invalid = () => ({ ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid });
+    const value = body.value;
+    if (typeof body.target !== 'string' || !body.target || body.target.length > 120 || !value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['how', 'eventDate', 'dateAssumed', 'formType'].includes(key)) || !['withdraw', 'date', 'type'].includes(value.how) || (value.how === 'date' && (value.eventDate == null || value.eventDate === '' ? value.dateAssumed !== true : !SCHEMA.isDay(value.eventDate) || value.dateAssumed === true)) || (value.how === 'type' && !SCHEMA.FORM_TYPES.some(row => row.pick && row.formType === value.formType))) return invalid();
+    const result = withFounderOpsLock(() => {
+      const current = readJSON(path.join(DIR.ledger, 'state.json'), null);
+      if (isDemoData()) return { ok: false, error: 'demo', message: NAMES.ui.founderDemoDenied };
+      if (!Array.isArray(current?.inputs) || !current.inputs.some(input => input?.id === body.target && input.status === 'processed')) return invalid();
+      for (const file of fs.readdirSync(DIR.inbox).filter(name => name.endsWith('-note-inputfix.md'))) {
+        const raw = fs.readFileSync(path.join(DIR.inbox, file), 'utf8');
+        const match = /```json\s*([\s\S]*?)\s*```\s*$/.exec(raw);
+        let machine;
+        try { machine = match && JSON.parse(match[1]); } catch { }
+        if (!machine || typeof machine.inputId !== 'string') { say('略過損壞的輸入更正筆記：' + file); continue; }
+        if (machine.inputId === body.target) return { ok: false, error: 'stale', message: NAMES.ui.f03zQueued };
+      }
+      const opId = newOpId(), ref = newInputId().ref;
+      const machine = { opId, inputId: body.target, how: value.how, ...(value.how === 'date' && SCHEMA.isDay(value.eventDate) ? { eventDate: value.eventDate } : {}), ...(value.how === 'date' && value.dateAssumed === true ? { dateAssumed: true } : {}), ...(value.how === 'type' ? { formType: value.formType } : {}) };
+      const note = ['kind: note', 'type: inputfix', 'at: ' + localIso(), '', '更正這次輸入', '', '```json', JSON.stringify(machine), '```', ''].join('\n');
+      fs.writeFileSync(path.join(DIR.inbox, `${ref}-note-inputfix.md`), note, { flag: 'wx' });
+      return { ok: true, op: { id: opId }, queued: true };
+    });
+    if (result?.ok) schedule(200);
+    return result || { ok: false, error: 'busy', message: NAMES.ui.founderOpBusy };
+  }
+  if (!body || typeof body !== 'object' || !['reschedule', 'cancelNext', 'setNext', 'snooze', 'unsnooze', 'setTarget', 'setTaskDue', 'peopleSync', ...ROLES_OP_NAMES, ...ACTOR_OPS.filter(op => op !== 'actorAdd'), 'termAdd', 'termRename', 'termRemove', 'taskDone', 'taskCancel', 'taskRetitle', 'milestoneUndone', 'milestoneArchive', 'milestoneRestore', 'assumptionGrade', 'assumptionDrop', 'restore', 'questionClose', 'questionReopen'].includes(body.op) || typeof body.target !== 'string' || body.target.length > 120) return { ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid };
   const ds = dashboardState(DIR), all = ([]).concat(ds.todo || [], ds.brainTodo || [], ds.snoozed || []), byId = Object.fromEntries(all.map(item => [item.id, item]));
   const value = body.value && typeof body.value === 'object' && !Array.isArray(body.value) ? body.value : {};
-  const keys = { reschedule: ['date'], cancelNext: [], setNext: ['text', 'date', 'milestoneId'], snooze: ['until'], unsnooze: [], setTarget: ['date'], setTaskDue: ['date'], peopleSync: [], ...ROLES_OPS, actorRename: ['name'], actorKind: ['kind', 'role', 'teamType'], actorMerge: ['into'], actorStatus: ['status'], actorTeam: ['team'], taskOwner: ['owner'], termAdd: ['name', 'kind'], termRename: ['name'], termRemove: [] }[body.op];
+  const keys = { reschedule: ['date'], cancelNext: [], setNext: ['text', 'date', 'milestoneId'], snooze: ['until'], unsnooze: [], setTarget: ['date'], setTaskDue: ['date'], peopleSync: [], ...ROLES_OPS, actorRename: ['name'], actorKind: ['kind', 'role', 'teamType'], actorMerge: ['into'], actorStatus: ['status'], actorTeam: ['team'], taskOwner: ['owner'], termAdd: ['name', 'kind'], termRename: ['name'], termRemove: [], taskDone: ['status'], taskCancel: ['status'], taskRetitle: ['title'], milestoneUndone: [], milestoneArchive: [], milestoneRestore: [], assumptionGrade: ['grade'], assumptionDrop: ['status'], restore: ['of', 'opId'], questionClose: ['qids', 'reason'], questionReopen: ['qid'] }[body.op];
   if (Object.keys(value).some(key => keys.indexOf(key) < 0) || Object.values(value).some(value => typeof value === 'string' && value.length > 200)) return { ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid };
   let opValue = value;
-  const opId = 'fo-' + Date.now().toString(36) + '-' + crypto.randomBytes(3).toString('hex');
+  const opId = newOpId();
+  if (body.op === 'questionClose' || body.op === 'questionReopen') {
+    const invalid = () => ({ ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid });
+    if (isDemoData()) return { ok: false, error: 'demo', message: NAMES.ui.founderDemoDenied };
+    const closing = body.op === 'questionClose', ids = closing ? value.qids : [value.qid];
+    if (!factMergeOn() || !/^[\w-]{1,80}$/.test(body.target) || !Array.isArray(ids) || !ids.length || ids.length > 20 || ids.some(id => typeof id !== 'string' || !/^[\w-]{1,80}$/.test(id)) || new Set(ids).size !== ids.length || (closing && !['handled', 'stale'].includes(value.reason))) return invalid();
+    const result = withFounderOpsLock(() => {
+      const pack = loadPack(DIR, body.target), answers = loadAnswers(DIR, body.target).answers || {};
+      const questions = Array.isArray(pack?.questions) ? pack.questions : [];
+      const optional = closing ? pendingSummary(DIR).byPack[body.target]?.optionalIds || [] : [];
+      const problems = ids.map(id => {
+        const q = questions.find(item => item && String(item.id) === id);
+        if (!q || (closing ? !!answers[id] || !!q.closed : !q.closed)) return { id, error: 'stale' };
+        // 介面 8.12：被較新確認單收起的行（reasonKey 'newerSheet'）不可取回，否則較舊的值會蓋過較新的值；每週訪問等其他 superseded 照舊可取回
+        if (!closing && q.closed?.reasonKey === 'newerSheet') return { id, error: 'superseded' };
+        if (closing && pack.type === 'changeList') return { id, error: 'useSkip' };
+        if (closing && (q.kind === 'money' || pack.acceptance || pack.type === 'whatNext')) return { id, error: 'notAllowed' };
+        if (closing && !pack.realEvent && !optional.includes(id)) return { id, error: 'notAllowed' };
+        return null;
+      }).filter(Boolean);
+      if (problems.length) {
+        const error = problems[0].error;
+        return { ok: false, error, bad: problems.map(p => p.id), message: error === 'superseded' ? NAMES.t('qcUndoPartial', { reason: NAMES.ui.factWhySuperseded }) : error === 'useSkip' ? (NAMES.ui.qcUseSkip || '確認單的項目請用「不採用」或「撤回」。') : error === 'notAllowed' ? (NAMES.ui.qcNotAllowed || '這題要由你親自決定，不能收起。') : NAMES.ui.factClosedStale + '。' };
+      }
+      const list = readListStrict(FOUNDER_OPS);
+      if (!list) return { ok: false, error: 'busy', message: NAMES.ui.founderOpBusy };
+      const at = localIso(), op = { id: opId, at, op: body.op, target: body.target, value };
+      let next = pack;
+      if (closing) {
+        const handled = value.reason === 'handled';
+        for (const id of ids) next = closeQuestion(next, id, { status: 'withdrawn', reasonKey: handled ? 'founderDone' : 'founderStale', reason: handled ? (NAMES.ui.qcHandled || '事情已處理') : (NAMES.ui.qcStale || '內容已過時'), by: { from: 'founder', opId }, at });
+      } else {
+        next = { ...pack, questions: questions.map(q => { if (!q || String(q.id) !== ids[0]) return q; const { closed, ...open } = q; return { ...open, reopened: { at } }; }) };
+      }
+      const file = path.join(DIR.asks, body.target + '.json');
+      writeJSON(file, next);
+      try { list.push(op); writeJSON(FOUNDER_OPS, list); } catch (error) { writeJSON(file, pack); throw error; }
+      return { ok: true, op: { id: op.id, at, op: op.op, target: op.target }, ...(closing ? { closed: ids } : {}), message: closing ? NAMES.ui.founderOpSaved : NAMES.ui.factReopened };
+    });
+    if (result?.ok) schedule(200);
+    return result || { ok: false, error: 'busy', message: NAMES.ui.founderOpBusy };
+  }
+  const f02 = ['taskDone', 'taskCancel', 'taskRetitle', 'milestoneUndone', 'milestoneArchive', 'milestoneRestore', 'assumptionGrade', 'assumptionDrop'];
+  if (f02.includes(body.op) || body.op === 'restore') {
+    const eff = applyFounderOps(state, pending);
+    const registry = SCHEMA.FOUNDER_OPS;
+    const row = registry.find(r => r.name === (body.op === 'restore' ? value.of : body.op) && r.undo === 'restore');
+    const kind = row?.kind, records = kind === 'todo' ? eff.tasks : kind === 'milestone' ? eff.milestones : eff.company?.assumptions;
+    const record = (records || []).find(r => r && r.id === body.target);
+    const invalid = () => ({ ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid });
+    if (body.op === 'restore') {
+      const needOpId = () => ({ ok: false, error: 'needOpId', message: NAMES.ui.f02NeedOpId });
+      if (value.of === 'cancelNext') {
+        if (value.opId == null || value.opId === '') return needOpId();
+        if (typeof value.opId !== 'string' || body.target !== 'nextAction') return invalid();
+        const original = pending.find(p => p.id === value.opId && p.op === 'cancelNext' && p.target === 'nextAction') || (state.events || []).find(e => e.opId === value.opId && e.founderOp === 'cancelNext');
+        if (!original) return invalid();
+        const current = eff.company?.nextExternalAction;
+        if (!current || current.cancelledAt !== original.at) return { ok: false, error: 'changed', affected: [{ kind: 'nextAction', id: body.target, title: current?.text || '', why: 'changed', detail: NAMES.ui.f02RestoreChanged }] };
+        opValue = { ...value, cancelledAt: original.at };
+      } else {
+      if (!row || !f02.includes(value.of)) return value.opId == null || value.opId === '' ? needOpId() : invalid();
+      const field = row.fields[0];
+      if (value.opId == null || value.opId === '') {
+        const allowed = value.of === 'assumptionDrop' && record?.status === 'dropped' || value.of === 'taskCancel' && record?.status === 'cancelled' || value.of === 'milestoneArchive' && !!record?.archivedAt;
+        const latest = allowed && (record.history || []).findLast(h => h.field === field && !h.stale);
+        if (!latest || latest.source?.kind !== 'op' || !latest.source.id || JSON.stringify(latest.to) !== JSON.stringify(record[field])) return needOpId();
+        opValue = { ...value, opId: latest.source.id };
+      } else if (typeof value.opId !== 'string') return invalid();
+      const history = (record?.history || []).find(h => h.source?.kind === 'op' && h.source.id === opValue.opId && h.field === field && (h.op === value.of || pending.some(p => p.id === opValue.opId && p.op === value.of && p.target === body.target)));
+      if (!record || !history || JSON.stringify(record[field]) !== JSON.stringify(history.to)) return { ok: false, error: 'changed', affected: [{ kind: kind === 'todo' ? 'task' : kind, id: body.target, title: record?.title || record?.short || record?.text || '', why: 'changed', detail: NAMES.ui.f02RestoreChanged }] };
+      }
+    } else {
+      if (!record) return invalid();
+      if (body.op === 'taskDone' && (value.status !== 'done' || ['done', 'cancelled'].includes(record.status))) return invalid();
+      if (body.op === 'taskCancel' && (value.status !== 'cancelled' || record.status === 'cancelled')) return invalid();
+      if (body.op === 'taskRetitle') { const title = typeof value.title === 'string' ? value.title.trim() : ''; if (!title || title.length > 80 || hasContactInfo(title) || title === record.title) return invalid(); opValue = { title }; }
+      if (body.op === 'milestoneUndone' && record.state !== 'done') return invalid();
+      if (body.op === 'milestoneArchive' && (record.pathStatus !== 'confirmed' || record.archivedAt)) return invalid();
+      if (body.op === 'milestoneRestore' && !record.archivedAt) return invalid();
+      if (body.op === 'assumptionGrade' && (!NAMES.EV_KEYS.includes(value.grade) || value.grade === record.grade)) return invalid();
+      if (body.op === 'assumptionDrop' && (value.status !== 'dropped' || record.status === 'dropped')) return invalid();
+    }
+  }
   if (ROLES_OP_NAMES.includes(body.op)) {
     // 0.41.0：節奏三檔、暫停／恢復 Zero、崗位暫停／恢復、請 Zero 重新擬崗位。核對在 ledger-ops.checkRolesOp（連同尚未合併的同類操作重播）；隊列只存整理過的欄位
     const packs = listPacks(DIR).filter(p => p.open).map(p => loadPack(DIR, p.id)).filter(Boolean);
@@ -2086,16 +2298,16 @@ function founderOp(body) {
   } else if (body.op === 'cancelNext') {
     if (body.target !== 'nextAction' || !ds.nextAction?.text || ds.nextAction.cancelledAt) return { ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid };
   } else if (body.op === 'setNext') {
-    if (body.target !== 'nextAction' || typeof value.text !== 'string' || !value.text.trim() || value.text.length > 200 || (value.date != null && !isDay(value.date)) || (value.milestoneId && !(ds.milestones || []).some(m => m.id === value.milestoneId))) return { ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid };
+    if (body.target !== 'nextAction' || typeof value.text !== 'string' || !value.text.trim() || value.text.length > 200 || (value.date != null && !isDay(value.date)) || (value.milestoneId && !(ds.milestones || []).some(m => m.id === value.milestoneId && !m.archivedAt))) return { ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid };
   } else if (body.op === 'snooze') {
     if (!byId[body.target] || !isDay(value.until)) return { ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid };
   } else if (body.op === 'unsnooze' && !(ds.snoozed || []).some(item => item.id === body.target)) return { ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid };
   else if (body.op === 'setTarget') {
     const m = (ds.milestones || []).find(item => item.id === body.target);
-    if (!isDay(value.date) || value.date < localIso().slice(0, 10) || !m || m.state === 'done' || m.pathStatus === 'retired') return { ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid };
+    if ((value.date !== '' && (!isDay(value.date) || value.date < localIso().slice(0, 10))) || !m || m.archivedAt || m.state === 'done' || m.pathStatus === 'retired') return { ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid };
   } else if (body.op === 'setTaskDue') {
-    const task = (Array.isArray(state.tasks) ? state.tasks : []).find(item => item && item.id === body.target);
-    if (!isDay(value.date) || value.date < localIso().slice(0, 10) || !task || ownerKind(task.owner) === 'ai' || task.status === 'done' || task.status === 'cancelled' || task.column === 'done' || task.column === 'cancelled') return { ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid };
+    const task = (applyFounderOps(state, pending).tasks || []).find(item => item && item.id === body.target);
+    if ((value.date !== '' && (!isDay(value.date) || value.date < localIso().slice(0, 10))) || !task || ownerKind(task.owner) === 'ai' || task.status === 'done' || task.status === 'cancelled' || task.column === 'done' || task.column === 'cancelled') return { ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid };
   }
   else if (body.op === 'actorKind') {
     if (value.kind === 'team') {
@@ -2132,7 +2344,7 @@ function founderOp(body) {
   const op = { id: opId, at: localIso(), op: body.op, target: body.target, value: opValue };
   if (!appendFounderOp(op)) return { ok: false, error: 'busy', message: NAMES.ui.founderOpBusy };
   schedule(200);
-  return { ok: true, op: { id: op.id, at: op.at, op: op.op, target: op.target }, message: NAMES.ui.founderOpSaved };
+  return { ok: true, op: { id: op.id, at: op.at, op: op.op, target: op.target }, ...(f02.includes(body.op) || body.op === 'restore' ? { affected: [] } : {}), message: NAMES.ui.founderOpSaved };
 }
 /* ---------- 觀測來源（規劃書 4.12、4.9；設計稿 2026-10-28 第 3 節）：轉接層嘅唯讀觀測程式 ----------
    觀察範圍只限帳本 observe.folders[]（只存雜湊同顯示名，唔存路徑；系統頁經 /api/setup 增刪，外殼下次第一步寫入）。
@@ -2297,7 +2509,7 @@ function rhythmSetup(body) {
   if (!state.company || !state.company.rhythm) return [409, { error: 'overview', message: NAMES.ui.rhythmNeedOverview }];
   const mark = readJSON(path.join(DIR.ledger, 'schedule.json'), null);
   if (mark && !mark.mode) return [409, { error: 'legacy', message: NAMES.ui.rhythmLegacy }];
-  const op = { id: 'fo-' + Date.now().toString(36) + '-' + crypto.randomBytes(3).toString('hex'), at: localIso(), op: 'setRhythm', value: { runCadence: value.runCadence, runTime: value.runTime, interviewWeekday: value.interviewWeekday } };
+  const op = { id: newOpId(), at: localIso(), op: 'setRhythm', value: { runCadence: value.runCadence, runTime: value.runTime, interviewWeekday: value.interviewWeekday } };
   if (!appendFounderOp(op)) return [409, { error: 'busy', message: NAMES.ui.rhythmBusy }];
   schedule(200);
   return [202, { ok: true, message: NAMES.ui.rhythmSaved }];
@@ -2338,7 +2550,7 @@ function runResult(id) {
   if (!/^R[\w-]{1,40}$/.test(String(id || ''))) return null;
   const dir = path.join(DIR.work, id);
   const receipt = readJSON(path.join(dir, 'receipt.json'), null);
-  if (!receipt) return null;
+  if (!receipt) { const run = (readJSON(path.join(DIR.ledger, 'status.json'), { runs: [] }).runs || []).find(r => r.id === id); return run?.result ? { id, label: run.label || '', ...run.result, result: run.result } : null; }
   const meta = readJSON(path.join(dir, 'run.json'), {});
   const artifacts = (receipt.artifacts || []).slice(0, 5).filter(a => /^[\w.-]+\.md$/.test(String(a.file || ''))).map(a => {
     let text = '';
@@ -2395,7 +2607,7 @@ const handler = async (req, res) => {
       if (!LOOPBACK.includes(req.socket.remoteAddress) || req.headers.origin !== undefined) return refuse(req, res, url, 'origin');
       if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'type' });
       const body = JSON.parse(await readBody(req, 75 * 1024 * 1024) || '{}');
-      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => !['type', 'text', 'date', 'files'].includes(k)) || !['event', 'adhoc', 'order'].includes(body.type)) return send(res, 400, { error: 'invalid', message: '要求類型或欄位不正確。' });
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => !['type', 'text', 'date', 'files'].includes(k)) || (body.type !== undefined && !['event', 'adhoc', 'order'].includes(body.type))) return send(res, 400, { error: 'invalid', message: '要求類型或欄位不正確。' });
       const result = await receiveNote(body, { source: 'chat' });
       if (!result.ok) return send(res, 400, result);
       schedule(); return send(res, 202, result);
@@ -2442,7 +2654,7 @@ const handler = async (req, res) => {
     if ((req.method === 'GET' || req.method === 'HEAD') && p === '/company-page.js') { const page = readJSON(path.join(DIR.company, 'page.json'), null); return page ? send(res, 200, 'window.STARTUP_OS_PAGE = ' + JSON.stringify(page).replace(/</g, '\\u003c') + ';', TYPES['.js']) : send(res, 404, { error: 'not found' }); }
     if (req.method === 'GET') {
       if (p === '/api/minutes') {
-        if (isDemoInstance()) return send(res, 409, { error: 'demo', message: NAMES.ui.minDemo });
+        if (isDemoData()) return send(res, 409, { error: 'demo', message: NAMES.ui.minDemo });
         const id = url.searchParams.get('id');
         if (id) return send(res, ...minutesView(id));
         return send(res, 200, { ok: true, items: listOpen(DIR) });
@@ -2464,9 +2676,11 @@ const handler = async (req, res) => {
         const loaded = readImportBatch(DIR, url.searchParams.get('id')), batch = loaded.batch;
         if (!batch) return send(res, 404, { error: 'not found', message: NAMES.ui.mnyErrNotFound });
         const safe = { ...batch, file: { name: batch.file?.name || '', bytes: batch.file?.bytes || 0, sha256: batch.file?.sha256 || '' } };
-        return send(res, 200, { ok: true, batch: safe, summary: importSummary(batch.rows, readMoney(DIR).mainCurrency || 'HKD') });
+        const money = readMoney(DIR), mainCurrency = money.mainCurrency || 'HKD';
+        const undoPreview = batch.state === 'confirmed' ? { ...undoImportPreview(batch.id, money.records, mainCurrency), refundIds: planUndoImport(batch.id, money.records).refundIds || [] } : undefined;
+        return send(res, 200, { ok: true, batch: safe, summary: importSummary(batch.rows, mainCurrency), ...(undoPreview ? { undoPreview } : {}) });
       }
-      if (p === '/api/ext') return send(res, 200, { ok: true, items: listExtensions(ROOT, DIR, { crewPort: PORT }), drafts: listDrafts(DIR).map(draft => ({ ...draft, preview: applyEdits(draft.base, draft.baseRev, draft.edits) })), templates: extTemplateList(), aiReady: !!certInfo(), demo: isDemoInstance(), crewPort: PORT });
+      if (p === '/api/ext') return send(res, 200, { ok: true, items: listExtensions(ROOT, DIR, { crewPort: PORT }), drafts: listDrafts(DIR).map(draft => ({ ...draft, preview: applyEdits(draft.base, draft.baseRev, draft.edits) })), templates: extTemplateList(), aiReady: !!certInfo(), demo: isDemoData(), crewPort: PORT });
       if (p === '/api/ext/rows') {
         const result = readExtensionRows(ROOT, DIR, url.searchParams.get('folder'), url.searchParams.get('table'));
         return result.ok ? send(res, 200, { ok: true, rows: result.rows, problems: result.problems, bad: result.bad }) : send(res, 404, { error: 'not found', message: NAMES.ui.extErrNotFound });
@@ -2485,8 +2699,12 @@ const handler = async (req, res) => {
         // 0.40.0：最近交給 Zero 的事（最多 5 件，狀態由 dash-lib 的 inputStatus 算）、「現在開工」會做甚麼（只讀預覽）
         const hl = (readJSON(path.join(DIR.ledger, 'state.json'), null) || {}).health || {};
         const stopped = hl.pausedByFounder ? NAMES.ui.skip_pausedByFounder : hl.autoStopped ? NAMES.ui.skip_autoStopped : '';
+        const allInputs = ds.inputs.all || [], failedInputs = allInputs.filter(input => input.status?.code === 'failed');
+        const inputLatest = {}, inputAbout = {}, openPackIds = new Set(listPacks(DIR).filter(p => p.open).map(p => p.id));
+        for (const input of allInputs) if (input.via && !Object.hasOwn(inputLatest, input.via)) inputLatest[input.via] = { id: input.id, receivedAt: input.receivedAt };
+        for (const input of allInputs) if (input.packId && openPackIds.has(input.packId) && !Object.hasOwn(inputAbout, input.packId)) inputAbout[input.packId] = { inputId: input.id, title: input.title, source: input.source };
         return send(res, 200, { ok: true, guide: ds.guide, card, nextAction: ds.nextAction || null, firstWeekDone: ds.firstWeekDone, since: ds.since ? { ...ds.since, back } : null,
-          inputs: (ds.inputs.all || []).slice(0, 5), inputsTotal: (ds.inputs.all || []).length, runNow: runNowPreview(ds, { busy: !!child, stopped }) });
+          inputs: (ds.inputs.all || []).slice(0, 5), inputsTotal: (ds.inputs.all || []).length, inputsFailed: failedInputs.slice(0, 50), inputsFailedTotal: failedInputs.length, inputAbout, inputLatest, runNow: runNowPreview(ds, { busy: !!child, stopped }) });
       }
       // 回饋卡：一件交給 Zero 的事的完整視圖（原話、問題及答案、改動前後）；只讀
       if (p === '/api/input') {
@@ -2523,13 +2741,53 @@ const handler = async (req, res) => {
         res.writeHead(200, headers);
         return res.end(req.method === 'HEAD' ? undefined : fs.readFileSync(file));
       }
-      if (p === '/api/asks') { const ds = dashboardState(DIR); return send(res, 200, { ok: true, packs: listPacks(DIR), company: companyStatus(), todo: pendingTodo(DIR), snoozed: pendingSnoozed(DIR), brainPending: (ds.brainTodo || []).length, helpInFlight: helpInFlight() }); }
+      if (p === '/api/asks') {
+        const ds = dashboardState(DIR), summary = pendingSummary(DIR);
+        const annotate = item => ({ ...item, ...(summary.byPack[item.id] && (!item.kind || item.kind === 'ask') ? summary.byPack[item.id] : { counted: false, requiredLeft: 0, optionalIds: [] }) });
+        return send(res, 200, { ok: true, pendingCount: summary.pendingCount, packs: listPacks(DIR).map(annotate), company: companyStatus(), todo: pendingTodo(DIR).map(annotate), snoozed: pendingSnoozed(DIR).map(annotate), brainPending: (ds.brainTodo || []).length, helpInFlight: helpInFlight(), autoHandled: autoHandledInputs(readJSON(path.join(DIR.ledger, 'state.json'), {}), { now: clockNow().getTime() }) });
+      }
       if (p === '/api/ask') {
         const pack = loadPack(DIR, url.searchParams.get('id'));
-        const shown = pack && factMergeOn() ? { ...pack, questions: (pack.questions || []).filter(question => !question.closed) } : pack;
-        return shown ? send(res, 200, { ok: true, pack: shown, hash: packHash(pack), answers: loadAnswers(DIR, shown.id).answers }) : send(res, 404, { error: 'not found' });
+        let shown = pack && pack.type !== 'changeList' && factMergeOn() ? { ...pack, questions: (pack.questions || []).filter(question => !question.closed) } : pack;
+        if (!shown) return send(res, 404, { error: 'not found' });
+        const answerStore = loadAnswers(DIR, shown.id);
+        const amend = amendCapability(pack, answerStore, { demo: isDemoData() });
+        if (!pack.sheet) return send(res, 200, { ok: true, pack: shown, hash: packHash(pack), answers: answerStore.answers, amend });
+        const { state, ctx, listed } = pendingContext(DIR);
+        const packs = listed.map(entry => loadPack(DIR, entry.id)).filter(Boolean);
+        const titles = Object.fromEntries(packs.map(item => [item.id, item.title || '']));
+        const view = sheetView(pack, answerStore, state, ctx, { today: ctx.today, opsName: NAMES.ui.u02Ops, packTitles: titles });
+        if (pack.type === 'changeList') {
+          const changed = new Map((answerStore.sheetResult?.changed || []).filter(c => (c.reason === 'from' || c.reason === 'op') && (c.nowOp || c.now?.op)).map(c => [c.rowId, c]));
+          shown = { ...shown, questions: shown.questions.map(q => {
+            const revised = changed.get(q.id);
+            return { ...q, ...(revised ? { row: { ...q.row, op: revised.nowOp || revised.now.op, from: revised.nowOp ? revised.now : revised.now.from } } : {}), mustDecide: view.mustDecide[q.id], needsDate: view.needsDate[q.id] };
+          }) };
+        }
+        let current = pack.id; const visited = new Set([current]);
+        while (true) {
+          const next = packs.find(item => item.sheet?.revisionOf === current && !visited.has(item.id));
+          if (!next) break; current = next.id; visited.add(current);
+        }
+        const supplement = supplementState(pack, current !== pack.id);
+        return send(res, 200, { ok: true, pack: shown, hash: packHash(pack), answers: answerStore.answers, amend,
+          ...(Object.hasOwn(answerStore, 'sheet') ? { sheet: answerStore.sheet } : {}),
+          ...(Object.hasOwn(answerStore, 'sheetResult') ? { sheetResult: answerStore.sheetResult } : {}),
+          ...(current !== pack.id ? { supersededBy: current } : {}),
+          ...(supplement ? { supplement } : {}), dateGate: view.dateGate, refs: view.refs, choices: view.choices });
       }
-      if (p === '/api/log') return send(res, 200, { ok: true, entries: readLog(DIR, 500) });
+      if (p === '/api/log') {
+        const cache = new Map(), demo = isDemoData();
+        const entries = readLog(DIR, 500).map(entry => {
+          if (entry.source !== 'ask') return entry;
+          if (!cache.has(entry.packId)) {
+            const pack = loadPack(DIR, entry.packId);
+            cache.set(entry.packId, pack ? amendCapability(pack, loadAnswers(DIR, pack.id), { demo }) : {});
+          }
+          return { ...entry, amendable: cache.get(entry.packId)[entry.qid]?.ok === true };
+        });
+        return send(res, 200, { ok: true, entries });
+      }
       // 情景演練：場景、練習紀錄、可以練嘅現實行動
       if (p === '/api/practice') {
         const st = readJSON(path.join(DIR.ledger, 'state.json'), {}) || {};
@@ -2558,7 +2816,7 @@ const handler = async (req, res) => {
       if (!loopback && !phone) return refuse(req, res, url, 'origin');
       if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'type' });
       const phoneGate = phone ? { hash: passFromCookie(req)?.hash || '', generation: phoneMode?.generation } : null;
-      if (isDemoInstance()) return send(res, 409, { error: 'demo', message: NAMES.ui.minDemo });
+      if (isDemoData()) return send(res, 409, { error: 'demo', message: NAMES.ui.minDemo });
       const body = JSON.parse(await readBody(req, 75 * 1024 * 1024) || '{}');
       if (phone && !currentPhonePass(req, phoneGate)) return send(res, 403, { error: 'pass' });
       const [code, result, kickMinutes] = await receiveMinutes(body);
@@ -2571,7 +2829,7 @@ const handler = async (req, res) => {
       if (!loopback && !phone) return refuse(req, res, url, 'origin');
       if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'type' });
       const phoneGate = phone ? { hash: passFromCookie(req)?.hash || '', generation: phoneMode?.generation } : null;
-      if (isDemoInstance()) return send(res, 409, { error: 'demo', message: NAMES.ui.mnyDemo });
+      if (isDemoData()) return send(res, 409, { error: 'demo', message: NAMES.ui.mnyDemo });
       const body = JSON.parse(await readBody(req, 75 * 1024 * 1024) || '{}');
       if (phone && !currentPhonePass(req, phoneGate)) return send(res, 403, { error: 'pass' });
       const result = receiveMoney(body), code = result.ok ? 202 : ['busy', 'stale'].includes(result.error) ? 409 : 400;
@@ -2583,7 +2841,7 @@ const handler = async (req, res) => {
       if (!loopback && !phone) return refuse(req, res, url, 'origin');
       if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'type' });
       const phoneGate = phone ? { hash: passFromCookie(req)?.hash || '', generation: phoneMode?.generation } : null;
-      if (isDemoInstance()) return send(res, 409, { error: 'demo', message: NAMES.ui.extDemo });
+      if (isDemoData()) return send(res, 409, { error: 'demo', message: NAMES.ui.extDemo });
       const body = JSON.parse(await readBody(req, 64 * 1024) || '{}');
       if (phone && !currentPhonePass(req, phoneGate)) return send(res, 403, { error: 'pass' });
       const result = await receiveExt(body), code = result.ok ? 202 : ['busy', 'stale', 'noAi'].includes(result.error) ? 409 : 400;
@@ -2600,17 +2858,17 @@ const handler = async (req, res) => {
       // 半截手機請求在讀 body 期間可被撤銷；讀完後、套用任何動作前必須以同一代手機模式重驗。
       if (phone && !currentPhonePass(req, phoneGate)) return send(res, 403, { error: 'pass' });
       if (p === '/api/celebrations/seen') return send(res, ...claimCelebration(body.id));
-      if (p === '/api/asks/reopen') { const result = reopenFactQuestion(body); return send(res, result.ok ? 200 : result.error === 'busy' || result.error === 'stale' ? 409 : 400, result); }
+      if (p === '/api/asks/reopen') { const result = reopenFactQuestion(body); return send(res, result.ok ? 200 : ['busy', 'stale', 'demo', 'superseded'].includes(result.error) ? 409 : 400, result); }
       if (phone && (p === '/api/setup' || p === '/api/retry' || p === '/api/sim')) return send(res, 403, { error: 'local' });
       if (p === '/api/source-url') { if (phone) return send(res, 403, { error: 'local' }); const result = fixSourceUrl(body); return send(res, result.ok ? 200 : result.error === 'stale' ? 409 : 400, result); }
-      if (p === '/api/founder-op') { const result = founderOp(body); return send(res, result.ok ? 202 : result.error === 'busy' ? 409 : 400, result); }
+      if (p === '/api/founder-op') { const result = founderOp(body); return send(res, result.ok ? 202 : ['busy', 'changed', 'stale', 'demo', 'superseded'].includes(result.error) ? 409 : 400, result); }
       if (p === '/api/canvas') { const result = canvasAction(body); return send(res, result.ok ? 202 : ['busy', 'stale'].includes(result.error) ? 409 : 400, result); }
       if (p === '/api/ideate') { const result = await receiveJourney(body); if (!result.ok) return send(res, result.error === 'busy' || result.error === 'stale' ? 409 : 400, result); schedule(200); return send(res, 202, result); }
       if (p === '/api/input-reread') return send(res, ...await rereadInput(body));
       if (p === '/api/practice') return send(res, ...await practiceAction(body));
       if (p === '/api/logo') return send(res, ...saveLogo(body));
       if (p === '/api/sim') return send(res, ...(body.action === 'advance' ? simAdvance() : body.action === 'ai' ? simSetAI(body.mode) : [400, { error: 'invalid' }]));
-      if (p === '/api/intake') { const result = body.kind === 'note' ? await receiveNote(body) :body.kind === 'prefill' ? await receivePrefill(body) : await receiveIntake(body); if (!result.ok) return send(res, 400, result); schedule(); return send(res, 202, result); }
+      if (p === '/api/intake') { if (Object.hasOwn(body, 'supplementOf') && (body.kind !== 'note' || body.type !== 'event')) return send(res, 400, { error: 'invalid', message: NAMES.ui.mnyPackChanged }); const result = body.kind === 'note' ? await receiveNote(body, { channel: phone ? 'phone' : 'web' }) :body.kind === 'prefill' ? await receivePrefill(body) : await receiveIntake(body); if (!result.ok) return send(res, result.error === 'busy' ? 409 : 400, result); schedule(); return send(res, 202, result); }
       if (p === '/api/setup') {
         if (body.action === 'observe') return send(res, ...observeSetup(body));
         if (body.action === 'rhythm') return send(res, ...rhythmSetup(body));
@@ -2646,6 +2904,8 @@ const handler = async (req, res) => {
         return send(res, 202, { ok: true });
       }
       if (p === '/api/retry') {
+        const failed = (readJSON(path.join(DIR.ledger, 'status.json'), { runs: [] }).runs || []).find(r => r.id === body.runId);
+        if (failed?.errorCode?.startsWith('amend-')) return send(res, 409, { error: failed.errorCode, message: failed.error || NAMES.ui.amUnavailable });
         fs.writeFileSync(path.join(DIR.ledger, 'retry-requested'), JSON.stringify({ runId: /^R[\w-]{1,40}$/.test(String(body.runId || '')) ? body.runId : null, at: localIso() }));
         schedule(200);
         return send(res, 200, { ok: true });
@@ -2660,8 +2920,12 @@ const handler = async (req, res) => {
       const askPack = body.kind === 'ask-answer' ? loadPack(DIR, body.ref) : null;
       if (body.kind === 'ask-answer' && !askPack) return send(res, 404, { error: 'pack-not-here', message: '此問題包已不在此處，可能是舊分頁。請返回待決事項查看最新問題。' });
       if (body.kind === 'ask-answer') {
+        if (Object.hasOwn(reply.machine, 'amend')) {
+          const check = checkAmend(askPack, loadAnswers(DIR, askPack.id), reply.machine, { demo: isDemoData() });
+          if (!check.ok) { const { status, ok, ...error } = check; return send(res, status, error); }
+        }
         // 已收起的題：不整份拒收，由外殼逐題不套用並回覆 factClosedStale，其餘答案照常（brief-f2 4.3；答案不會被吞）
-        const v = validateAskReply(reply, askPack); if (!v.ok) { say('拒收問題包答案：' + v.reason); return send(res, 400, { error: 'answer-identity', message: NAMES.ui.errAnswerIdentity }); }
+        const v = validateAskReply(reply, askPack, loadAnswers(DIR, askPack.id)); if (!v.ok) { say('拒收問題包答案：' + v.reason); if (reply.head.hash && reply.head.hash !== packHash(askPack)) return send(res, 409, { error: 'stale', message: NAMES.ui.r6Stale }); return send(res, 400, v.reason === 'sheet-date-needed' ? { error: 'date-needed', message: NAMES.ui.u02DateNeeded || '' } : v.reason === 'role-too-long' ? { error: 'role-too-long', message: NAMES.ui.roleTooLong || '角色最多 40 字，請縮短後再提交。' } : { error: 'answer-identity', message: NAMES.ui.errAnswerIdentity }); }
         const receipt = receiptMoney(reply, askPack); if (!receipt.ok) return send(res, ['busy', 'demo', 'answered', 'stale'].includes(receipt.error) ? 409 : 400, receipt);
       }
       let name = `${fileStamp()}-${body.kind}-${body.ref}.md`, n = 1;

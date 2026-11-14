@@ -35,8 +35,8 @@ try {
   const transcript = path.join(run, '會議逐字稿.txt');
   write(transcript, ['00:00 Speaker 1', '今天確認首批供貨安排及下一步。', '', '00:12 Speaker 1', '我會先核對每月需要的數量。', '', '00:25 Speaker 1', '請把日期和負責人一併寫清楚。', '', '00:38 Speaker 1', '這次的討論要先整理成會議紀錄。', '', '00:51 Speaker 1', '下星期的安排仍要再確認。'].join('\n'));
   await chrome.go(BASE + '/#/', 1440, 1000);
-  await waitFor(() => chrome.ev('!!document.getElementById("quick-event")'));
-  await chrome.click('#quick-event');
+  await waitFor(() => chrome.ev('!!document.getElementById("give-open")'));
+  await chrome.click('#give-open');
   const dom = await chrome.send('DOM.getDocument', { depth: -1 });
   const input = await chrome.send('DOM.querySelector', { nodeId: dom.root.nodeId, selector: '#quick-files' });
   await chrome.send('DOM.setFileInputFiles', { nodeId: input.nodeId, files: [transcript] });
@@ -47,8 +47,10 @@ try {
   ok('Zero 建議到後已預選講者', await chrome.ev('[...document.querySelectorAll("#minutes-speakers select")].every(s=>s.value!=="")'));
   await chrome.ev('[...document.querySelectorAll("#minutes-speakers select")].forEach(s=>{if(!s.value){s.value="founder";s.dispatchEvent(new Event("change",{bubbles:true}));}})');
   ok('確認後可以整理草稿', await chrome.ev('!document.getElementById("quick-send").disabled'));
+  await chrome.click('#quick-date-today');
   await chrome.click('#quick-send');
   const ready = await waitFor(() => chrome.ev('!!document.getElementById("minutes-ready")'));
+  ok('整理草稿後頁頂框完整重設並收起', await chrome.ev(`(()=>{const d=window.SOS_DESK.giveState;return document.querySelector('#tell-form').hidden && !document.querySelector('#quick-send').disabled && !document.querySelector('#quick-text').value && !document.querySelector('#quick-date').value && !d.quickUnsure && !d.quickKind && !d.minutesTell && !document.querySelector('#minutes-speakers').children.length && !document.querySelector('#tell-file-list').children.length && !document.querySelector('#tell-link-list').children.length && !document.querySelector('#quick-note').textContent})()`));
   ok('草稿頁顯示標示數目、下一處及儲存', !!ready && await chrome.ev('document.querySelectorAll("#minutes-ready .min-count span").length===2 && !!document.getElementById("minutes-save") && !!document.querySelector(".min-mark .btn")'));
   ok('1440 闊度沒有橫向捲動', await chrome.ev('document.documentElement.scrollWidth<=innerWidth'));
   await chrome.shot(path.join(OUT, 'minutes-ready-1440.png'), '#app');

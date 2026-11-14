@@ -47,6 +47,11 @@ const added = E.rowWrite(PROTO, DIR, { folder, table: 't1', op: 'add', v: { f1: 
 const sameRev = E.rowWrite(PROTO, DIR, { folder, table: 't1', op: 'update', id: added.row?.id, rev: 1, v: { f1: '訂單甲（已核對）' } }, { now });
 const staleRev = E.rowWrite(PROTO, DIR, { folder, table: 't1', op: 'update', id: added.row?.id, rev: 1, v: { f1: '不應寫入' } }, { now });
 ok('改一行的版本相同才接受，不同版本回資料已更新', added.ok && sameRev.ok && staleRev.error === 'stale' && staleRev.row?.v?.f1 === '訂單甲（已核對）');
+for (const value of [null, [], 'abc', 7]) {
+  const invalid = E.rowWrite(PROTO, DIR, { folder, table: 't1', op: 'update', id: added.row?.id, rev: 2, v: value }, { now });
+  const current = E.readExtensionRows(PROTO, DIR, folder, 't1').rows.find(row => row.id === added.row?.id);
+  ok(`更新拒絕非物件值 ${JSON.stringify(value)} 且版本不變`, !invalid.ok && invalid.error === 'invalid' && invalid.reason === '資料列值必須是物件' && current?.rev === 2, { invalid, current });
+}
 
 const done = E.rowWrite(PROTO, DIR, { folder, table: 't1', op: 'update', id: added.row?.id, rev: 2, v: { f3: 's2' } }, { now });
 const archived = E.archiveDone(PROTO, DIR, folder, 't1', { now });
@@ -79,6 +84,23 @@ for (const [index, name] of ['甲', '乙', '丙', '丁'].entries()) {
 }
 const overview = E.extOverview(PROTO, DIR, '2026-11-11');
 ok('公司現況摘要按過期優先、最多三行並保留其餘數目', overview.rows.length === 3 && overview.rows[0]?.name === '丁' && overview.rows.every(row => row.values.length <= 2) && overview.more === 2);
+
+// 使用獨立資料表驗證名單核對與舊資料的更新。
+const actorDecl = decl('對象測試');
+actorDecl.tables[0].fields.push({ id: 'f4', label: '對象', type: 'actor' });
+const actorFolder = E.folderNameFor(actorDecl.name, new Set(E.listExtensions(PROTO, DIR).map(item => item.folder)));
+const actorCreated = E.createExtension(PROTO, DIR, actorFolder, actorDecl);
+const actors = [{ id: 'pr-1' }, { id: 'pc-2' }, { id: 'ac-20261113-090000-ab12' }];
+const actorBody = v => ({ folder: actorFolder, table: 't1', op: 'add', v: { f1: '測試', f4: v } });
+const actorAdd = E.rowWrite(PROTO, DIR, actorBody({ id: 'pr-1', name: '甲' }), { now, actors });
+const actorRejected = E.rowWrite(PROTO, DIR, actorBody({ id: 'pr-9', name: '乙' }), { now, actors });
+const oldActor = E.rowWrite(PROTO, DIR, actorBody({ id: 'pr-9', name: '乙' }), { now });
+ok('新增對象：帶名單接受名單內並拒絕名單外', actorCreated.ok && actorAdd.ok && actorRejected.error === 'invalid', { actorCreated, actorAdd, actorRejected });
+ok('新增對象：不帶名單時接受 pr 編號', oldActor.ok, oldActor);
+const oldUpdate = E.rowWrite(PROTO, DIR, { folder: actorFolder, table: 't1', op: 'update', id: oldActor.row?.id, rev: 1, v: { f1: '修改名稱' } }, { now, actors });
+const badUpdate = E.rowWrite(PROTO, DIR, { folder: actorFolder, table: 't1', op: 'update', id: oldActor.row?.id, rev: 2, v: { f4: { id: 'pr-8', name: '丙' } } }, { now, actors });
+ok('更新對象：舊對象不在名單時仍可修改其他欄', oldUpdate.ok && oldUpdate.row.v.f4.id === 'pr-9', oldUpdate);
+ok('更新對象：今次改成名單外對象會被拒', badUpdate.error === 'invalid', badUpdate);
 
 const passed = results.filter(result => result.pass).length;
 for (const result of results) console.log(`${result.pass ? 'PASS' : 'FAIL'} ${result.name}${result.pass ? '' : `：${result.detail}`}`);

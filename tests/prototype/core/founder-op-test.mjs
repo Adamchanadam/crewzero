@@ -191,10 +191,10 @@ try {
   const fresh = await pair(BASE);
   const demoRes = await fetch(BASE + '/api/founder-op', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: BASE, cookie: fresh.name + '=' + fresh.value }, body: JSON.stringify({ op: 'cancelNext', target: 'nextAction', value: {} }) });
   const demo = { code: demoRes.status, json: await demoRes.json() };
-  ok('示範資料拒絕創辦人操作', demo.code === 400 && demo.json && demo.json.error === 'demo', demo);
+  ok('示範資料拒絕創辦人操作', demo.code === 409 && demo.json && demo.json.error === 'demo' && demo.json.message === ask.NAMES.ui.founderDemoDenied, demo);
   const demoTermRes = await fetch(BASE + '/api/founder-op', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: BASE, cookie: fresh.name + '=' + fresh.value }, body: JSON.stringify({ op: 'termAdd', target: 'terms', value: { name: '示範名稱', kind: 'product' } }) });
   const demoTerm = { code: demoTermRes.status, json: await demoTermRes.json() };
-  ok('TF-06 示範資料拒絕名稱操作而且不入隊列', demoTerm.code === 400 && demoTerm.json?.error === 'demo' && !fs.existsSync(path.join(DIR.ledger, 'founder-ops.json')), demoTerm);
+  ok('TF-06 示範資料拒絕名稱操作而且不入隊列', demoTerm.code === 409 && demoTerm.json?.error === 'demo' && demoTerm.json?.message === ask.NAMES.ui.founderDemoDenied && !fs.existsSync(path.join(DIR.ledger, 'founder-ops.json')), demoTerm);
 } catch (error) {
   ok('測試程式出錯', false, String(error && error.stack || error));
 } finally {

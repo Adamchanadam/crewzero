@@ -2,7 +2,7 @@
 // 依據：docs/evidence/results-ext-2026-11-10/contracts-0430.md 第 10.6、10.11 節及 server.mjs 實際寫法。
 // 用法（經 run-all.mjs）：node ext-api-test.mjs <原型資料夾> <輸出資料夾> <port> <假 adapter>
 // 埠：<port> 正式測試實例，<port>+2 示範實例；都在 run-all 分配的 10 個埠之內。
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { freshTestOut } from '../lib/out-guard.mjs';
@@ -115,7 +115,7 @@ try {
   ok('EA-14 draftCancel 於已啟用草稿：409 stale', cancelled.code === 409, cancelled);
 
   /* ---------- 資料行 ---------- */
-  const add = await ext({ action: 'row', folder: folderA, table: 't1', op: 'add', v: { f1: '訂單甲', f4: '2026-11-20', f5: 's1' } }), row = add.json?.row;
+  const add = await ext({ action: 'row', folder: folderA, table: 't1', op: 'add', v: { f1: '訂單甲', f4: '2020-11-20', f5: 's1' } }), row = add.json?.row;
   ok('EA-15 row add 成功：202，rev 1', add.code === 202 && row?.rev === 1 && row?.v?.f1 === '訂單甲', add);
   const badAdd = await ext({ action: 'row', folder: folderA, table: 't1', op: 'add', v: { f1: '欠交貨日' } });
   ok('EA-16 row add 不合格（缺必填欄）：400', badAdd.code === 400, badAdd);
@@ -204,6 +204,29 @@ try {
   ok('EA-31 handoff 重送：409 stale，收件匣不再增加', handoffAgain.code === 409 && handoffAgain.json?.error === 'stale' && eventNotes().length === notesAfter, handoffAgain);
   const badHandoff = await ext({ ...handBody, text: '' });
   ok('EA-32 handoff 不合格（空白內容）：400', badHandoff.code === 400, badHandoff);
+  ok('交出有日期欄的資料行：收件日期為該行日期', /"date":"2020-11-20"/.test(noteText), noteText);
+  const declFile = path.join(EXT_ROOT, folderA, 'extension.json'), declWithDate = readJSON(declFile);
+  declWithDate.tables[0].fields.find(field => field.id === 'f4').required = false;
+  declWithDate.tables[0].fields.push({ id: 'f7', label: '另一日期', type: 'date' }); writeJSON(declFile, declWithDate);
+  const secondRow = await ext({ action: 'row', folder: folderA, table: 't1', op: 'add', v: { f1: '第二日期測試', f7: '2020-01-02', f5: 's5' } });
+  const secondHand = await ext({ action: 'handoff', folder: folderA, table: 't1', id: secondRow.json?.row?.id, rev: secondRow.json?.row?.rev, text: '第二日期測試交出' });
+  const secondFile = eventNotes().find(name => fs.readFileSync(path.join(DATA, 'founder', 'inbox', name), 'utf8').includes('第二日期測試交出'));
+  const secondNote = secondFile ? fs.readFileSync(path.join(DATA, 'founder', 'inbox', secondFile), 'utf8') : '';
+  ok('首個日期空白時使用第二個有效日期', secondHand.code === 202 && /\"date\":\"2020-01-02\"/.test(secondNote), { secondRow, secondHand, secondNote });
+  const futureRow = await ext({ action: 'row', folder: folderA, table: 't1', op: 'add', v: { f1: '未來日期測試', f4: '2099-01-01', f5: 's5' } });
+  const futureHand = await ext({ action: 'handoff', folder: folderA, table: 't1', id: futureRow.json?.row?.id, rev: futureRow.json?.row?.rev, text: '未來日期測試交出' });
+  const futureFile = eventNotes().find(name => fs.readFileSync(path.join(DATA, 'founder', 'inbox', name), 'utf8').includes('未來日期測試交出'));
+  const futureNote = futureFile ? fs.readFileSync(path.join(DATA, 'founder', 'inbox', futureFile), 'utf8') : '';
+  ok('未來日期不採用並標示日期假定', futureHand.code === 202 && /\"date\":\"\"/.test(futureNote) && /\"dateAssumed\":true/.test(futureNote), { futureRow, futureHand, futureNote });
+  const mixedRow = await ext({ action: 'row', folder: folderA, table: 't1', op: 'add', v: { f1: '跳過未來日期測試', f4: '2099-01-01', f7: '2020-01-02', f5: 's5' } });
+  const mixedHand = await ext({ action: 'handoff', folder: folderA, table: 't1', id: mixedRow.json?.row?.id, rev: mixedRow.json?.row?.rev, text: '跳過未來日期測試交出' });
+  const stockAdd = await ext({ action: 'row', folder: resume.json?.folder, table: 't1', op: 'add', v: { f1: '測試存貨', f2: 5 } });
+  const stockRow = stockAdd.json?.row;
+  const noDate = await ext({ action: 'handoff', folder: resume.json?.folder, table: 't1', id: stockRow?.id, rev: stockRow?.rev, text: '測試存貨已盤點。' });
+  const stockFile = eventNotes().find(name => fs.readFileSync(path.join(DATA, 'founder', 'inbox', name), 'utf8').includes('測試存貨已盤點。'));
+  const stockNote = stockFile ? fs.readFileSync(path.join(DATA, 'founder', 'inbox', stockFile), 'utf8') : '';
+  ok('交出沒有日期欄的資料行：收件日期留空', noDate.code === 202 && /"date":""/.test(stockNote), { noDate, stockNote });
+  ok('沒有日期欄的資料行在收件階段已標假定', noDate.code === 202 && /"dateAssumed":true/.test(stockNote));
 
   /* ---------- 示範實例、其他來源 ---------- */
   const demo = await api(DEMO_BASE, '/api/ext', { action: 'draftTemplate', template: 'orders' });
@@ -212,6 +235,19 @@ try {
   const foreign = await api(BASE, '/api/ext', { action: 'draftTemplate', template: 'orders' }, 'http://evil.example');
   ok('EA-34 其他來源：403，不建草稿', foreign.code === 403 && fs.readdirSync(DRAFTS).length === draftsBefore, foreign);
   ok('EA-35 伺服器沒有請求出錯（500）', serverErrors.length === 0, serverErrors.slice(-5));
+  server.kill(); demoServer.kill(); await sleep(500);
+  fs.unlinkSync(path.join(DATA, 'ledger', '.lock'));
+  for (let i = 0; i < 8 && eventNotes().length; i++) {
+    const run = spawnSync(process.execPath, [path.join(PROTO, 'run.mjs')], { cwd: PROTO, env: { ...process.env, SOS_DATA: DATA, SOS_ADAPTER: ADAPTER, SOS_NO_OPEN: '1' }, encoding: 'utf8', timeout: 120000, windowsHide: true });
+    if (run.status !== 0) throw new Error('外殼處理失敗：' + String(run.stderr).slice(-800));
+  }
+  const inputs = readJSON(path.join(DATA, 'ledger', 'state.json'))?.inputs || [];
+  const datedInput = inputs.find(input => String(input.title || '').includes('訂單甲已出貨'));
+  const assumedInput = inputs.find(input => String(input.title || '').includes('測試存貨已盤點'));
+  ok('有日期欄：外殼輸入紀錄保留該日期', datedInput?.eventDate === '2020-11-20' && !datedInput.dateAssumed, datedInput);
+  ok('無日期欄：外殼輸入紀錄標示日期假定', assumedInput?.dateAssumed === true, assumedInput);
+  const mixedInput = inputs.find(input => String(input.title || '').includes('跳過未來日期測試交出'));
+  ok('首個日期在未來時採用第二個過去日期', mixedHand.code === 202 && mixedInput?.eventDate === '2020-01-02' && !mixedInput.dateAssumed, { mixedRow, mixedHand, mixedInput });
 } catch (error) {
   ok('延伸功能端點測試程式出錯', false, String(error?.stack || error));
 } finally {

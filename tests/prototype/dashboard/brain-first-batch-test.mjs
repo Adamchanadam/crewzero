@@ -4,10 +4,13 @@ import { assertTestOut, makeTestTemp } from '../lib/out-guard.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 const PROTO = path.resolve(process.argv[2] || 'prototypes/proofread');
 const NAMES = createRequire(import.meta.url)(path.join(PROTO, 'names.js'));
+const { makeId } = await import(pathToFileURL(path.join(PROTO, 'store-lib.mjs')).href);
+const { matchAssumptions, keepUnmatchedMilestones } = await import(pathToFileURL(path.join(PROTO, 'sync-ops.mjs')).href);
+const { appendEvent } = await import(pathToFileURL(path.join(PROTO, 'item-ops.mjs')).href);
 const brain = await import(pathToFileURL(path.join(PROTO, 'brain-lib.mjs')));
 const practice = await import(pathToFileURL(path.join(PROTO, 'practice-lib.mjs')));
 const prefillLib = await import(pathToFileURL(path.join(PROTO, 'prefill-lib.mjs')));
@@ -15,6 +18,13 @@ const ops = await import(pathToFileURL(path.join(PROTO, 'ledger-ops.mjs')));
 const people = await import(pathToFileURL(path.join(PROTO, 'people-ops.mjs'))); // run.mjs 模組層從這裏取 orderEventItems 等函數，vm 環境要一併放入
 const pageCheck = await import(pathToFileURL(path.join(PROTO, 'company-page-check.mjs')));
 const moneyStore = await import(pathToFileURL(path.join(PROTO, 'money-store.mjs')));
+const E = await import(pathToFileURL(path.join(PROTO, 'event-items.mjs')));
+const ML = await import(pathToFileURL(path.join(PROTO, 'minutes-lib.mjs')));
+const B19 = { zeroList: E.zeroList, normalizeReturned: E.normalizeReturned, newKindRows: E.newKindRows, itemDedupeKey: E.itemDedupeKey, EVENT_ITEM_ORDER: people.EVENT_ITEM_ORDER, pnorm: people.norm, sha256: ML.sha256 };
+const FT = await import(pathToFileURL(path.join(PROTO, 'form-type.mjs')).href);
+const EO = await import(pathToFileURL(path.join(PROTO, 'evidence-ops.mjs')).href);
+const RM = await import(pathToFileURL(path.join(PROTO, 'request-misc.mjs')).href);
+Object.assign(B19, { applyChange: (await import(pathToFileURL(path.join(PROTO, 'item-ops.mjs')).href)).applyChange, checkAsOf: (await import(pathToFileURL(path.join(PROTO, 'ledger-ops.mjs')).href)).checkAsOf, zeroFormType: FT.zeroFormType, reroutePlan: FT.reroutePlan, evidenceMode: EO.evidenceMode, requestMiscQuestions: RM.requestMiscQuestions });
 const temp = makeTestTemp('crewzero-first-batch-');
 const previous = process.cwd(), previousData = process.env.SOS_DATA;
 let passed = 0, total = 0;
@@ -29,13 +39,14 @@ try {
   j(path.join(sb, 'ledger.json'), L); j(path.join(sb, 'job.json'), { type: 'checkup' }); fs.writeFileSync(path.join(sb, 'task.md'), 'test');
   process.env.SOS_DATA = data; process.chdir(sb);
   fs.writeFileSync(path.join(data, 'fake-mode.txt'), 'checkup:partial-one\n');
-  await import(pathToFileURL(path.join(PROTO, '..', '..', 'tests', 'prototype', 'lib', 'fake-ai.mjs')).href + '?partial');
+  await import(pathToFileURL(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../lib/fake-ai.mjs')).href + '?partial');
   const ck = JSON.parse(fs.readFileSync(path.join(sb, 'out', 'checkup.json')));
   const src = fs.readFileSync(path.join(PROTO, 'run.mjs'), 'utf8');
   const section = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)));
-  const ctx = { factMergeOn: () => false, NAMES, Date, readJSON: (f, fallback) => fs.existsSync(f) ? JSON.parse(fs.readFileSync(f)) : fallback, brainFile: () => path.join(data, 'ledger', 'checkup.json'), DIR: { data, sandbox: sb, ledger: path.join(data, 'ledger'), company: path.join(data, 'company') }, clockNow: () => Date.parse('2026-11-12T00:00:00Z'), fs, path, loadState: () => state, log() {}, U: NAMES.ui, matchDelivered: prefillLib.matchDelivered };
+  const ctx = { makeId, appendEvent, sheetsOn: () => false, factMergeOn: () => false, NAMES, Date, readJSON: (f, fallback) => fs.existsSync(f) ? JSON.parse(fs.readFileSync(f)) : fallback, brainFile: () => path.join(data, 'ledger', 'checkup.json'), DIR: { data, sandbox: sb, ledger: path.join(data, 'ledger'), company: path.join(data, 'company') }, clockNow: () => Date.parse('2026-11-12T00:00:00Z'), fs, path, loadState: () => state, log() {}, U: NAMES.ui, matchDelivered: prefillLib.matchDelivered };
   ctx.writeJSON = j;
   vm.createContext(ctx);
+  vm.runInContext(section('function pushEvent(', 'function addEvent('), ctx);
   vm.runInContext(section('function checkCheckup(', '// 一次工作入面加一步') + '\n' + section('const checkupStale =', 'function brainLedger()') + '\nthis.checkCheckup=checkCheckup; this.checkupStale=checkupStale;', ctx);
   const result = ctx.checkCheckup(ck, L, '2026-11-05T00:00:00Z'); j(path.join(data, 'ledger', 'checkup.json'), result.result);
   check('checkup:partial-one 保存部分結果及七日後重做', ck.weak.length === 1 && result.result.partial && ctx.checkupStale() && NAMES.dash.brainPartial && fs.readFileSync(path.join(PROTO, 'dashboard.html'), 'utf8').includes('D.brainPartial'));
@@ -46,18 +57,22 @@ try {
   check('對象前綴沿用舊名字配對及編號穩定', JSON.stringify(actors) === JSON.stringify(again) && prospects.find(x => x.name === '陳').stage === 2 && prospects.find(x => x.name === '陳經理').stage === 2);
   j(path.join(sb, 'job.json'), { type: 'debrief' });
   // checkEvent 用到 run.mjs 模組層的 unreadList（再用到 U、matchDelivered、log、readJSON、loadState）：一併放入環境，否則會 ReferenceError
-  Object.assign(ctx, ops, people, { pnorm: people.norm, markBrokenLinks: async e => e, attachmentRows: () => [], attachName: x => x });
+  Object.assign(ctx, ops, people, B19, { pnorm: people.norm, markBrokenLinks: async e => e, attachmentRows: () => [], attachName: x => x });
   // 0.42.0：checkEvent 會核對會議紀錄附件及講者標籤；本測試沒有會議紀錄，用「沒有附件」的替身，講者核對用真函數
   const transcriptLib = await import(pathToFileURL(path.join(PROTO, 'transcript-lib.mjs')).href);
   const askLib = await import(pathToFileURL(path.join(PROTO, 'ask-lib.mjs')).href);
   // 0.42.1：checkEvent 讀 context.md 的日程對照（純函數），放入真函數
   const contextLib = await import(pathToFileURL(path.join(PROTO, 'context-lib.mjs')).href);
+  const followUpClue = await import(pathToFileURL(path.join(PROTO, 'followup-clue.mjs')).href);
+  // 工作票 58、59：輸入狀態先看同一輸入其他未答包；此測試沒有其他包。
+  Object.assign(ctx, { listPacks: () => [] });
+  Object.assign(ctx, { checkFollowUpClues: followUpClue.checkFollowUpClues, setFollowUpClue: (await import(pathToFileURL(path.join(PROTO, 'followup-lib.mjs')).href)).setFollowUpClue });
   Object.assign(ctx, { contextTasks: contextLib.contextTasks, contextQuoteSources: contextLib.contextQuoteSources });
   Object.assign(ctx, { guardMinuteItems: items => items, revisionItems: (input, items) => items, fnv: askLib.fnv, minuteContext: () => ({ text: '', info: null, rec: null, map: {}, entries: [] }), unmappedIn: transcriptLib.unmappedIn });
-  vm.runInContext(section('const unreadList =', '\n') + '\n' + section('function confirmedQuoteSource(', 'function priorMinute(') + '\n' + section('function checkEvent(', 'function eventPack(') + '\nthis.checkEvent=checkEvent;', ctx);
+  vm.runInContext(section('const unreadList =', '\n') + '\n' + section('function confirmedQuoteSource(', 'function priorMinute(') + '\n' + section('const EVENT_ORDER =', 'function eventPack(') + '\nthis.checkEvent=checkEvent;', ctx);
   const before = fs.readFileSync(stateFile, 'utf8');
   fs.writeFileSync(path.join(data, 'fake-mode.txt'), 'debrief:auto-grade\n');
-  await import(pathToFileURL(path.join(PROTO, '..', '..', 'tests', 'prototype', 'lib', 'fake-ai.mjs')).href + '?grade');
+  await import(pathToFileURL(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../lib/fake-ai.mjs')).href + '?grade');
   check('debrief:auto-grade 產出只在工作資料夾', fs.readFileSync(stateFile, 'utf8') === before && fs.existsSync(path.join(sb, 'state.json')));
   // 確認前後共用同一份帳本及真實事件套用函數。
   state.company.assumptions[0].grade = 'guess'; j(stateFile, state);
@@ -65,12 +80,12 @@ try {
   state.inputs = [input]; state.events = [];
   Object.assign(ctx, { U: NAMES.ui, stamp: () => 'test', localIso: () => '2026-11-05T00:00:00Z', dayText: x => x, clip: (x,n) => String(x || '').slice(0,n),
     replySubmittedAt: () => '', founderUpdatedAfter: () => false, EV_RANK: g => NAMES.EV_KEYS.indexOf(g), noteCelebration() {}, finishCelebration() {},
-    saveState: v => j(stateFile, v), finish() {}, placePacks: () => [], PRACTICE_DIR: path.join(data, 'practice', 'scenarios'), ADVANCED: false, deriveActors: brain.deriveActors, loadPage: () => null,
+    saveState: v => j(stateFile, v), finish() {}, placePacks: () => [], placeTyped: list => list.map(p => ({ id: p.id, count: p.questions.length })), PRACTICE_DIR: path.join(data, 'practice', 'scenarios'), ADVANCED: false, deriveActors: brain.deriveActors, loadPage: () => null,
     // 0.43.0 起 eventPack 先取業績重複比對池（money-store.mjs 的 dupPool）：用真函數，DIR 指向本測試的隔離資料夾（沒有業績紀錄，回傳空池）
     dupPool: moneyStore.dupPool,
     // 0.44.0 按日期逐項判斷：eventPack 的 datedQuestion 用 company-page-check.mjs 的 validDay（與 run.mjs 匯入一致）
     validDay: pageCheck.validDay });
-  vm.runInContext(section('function eventPack(', 'async function finishEvent(') + section('function handleEventConfirm(', '/* ---------- 深化站點') + '\nthis.eventPack=eventPack; this.handleEventConfirm=handleEventConfirm;', ctx);
+  vm.runInContext(section('function eventPack(', 'async function finishEvent(') + section('const eventGradeChange =', 'function handleSheetConfirm(') + section('function handleEventConfirm(', '/* ---------- 深化站點') + '\nthis.eventPack=eventPack; this.handleEventConfirm=handleEventConfirm;', ctx);
   const ev = ctx.checkEvent(path.join(sb, 'out'));
   const pack = ctx.eventPack({ id: 'run' }, state, input, ev.items);
   const beforeStage = brain.pipelineOf({ data, ledger: path.join(data, 'ledger'), company: path.join(data, 'company') }).prospects.find(x => x.name === '陳經理').stage;
@@ -84,7 +99,7 @@ try {
   const dp = { debate: { matchId: 'match', kind: 'decision' }, questions: [{ id: 'd1', ask: '選哪條路線？', options: [{ text: 'A. 路線甲' }, { text: 'B. 路線乙' }] }] };
   ctx.handleDebateAnswer({}, dp, { answers: { d1: { value: 'B. 路線乙' } } });
   check('辯論選 B 記錄路線而里程碑不變', match.founder.decisions[0].value === 'B' && match.chosenRouteId === 'S2' && JSON.stringify(state.milestones) === milestonesBefore);
-  const packs = []; ctx.placePacks = (_dir, list) => { packs.push(...list); return list.map(p => ({ id: p.id, count: p.questions.length })); }; ctx.ensureActive = () => {};
+  const packs = []; ctx.placePacks = (_dir, list) => { packs.push(...list); return list.map(p => ({ id: p.id, count: p.questions.length })); }; ctx.placeTyped = list => { packs.push(...list); return list.map(p => ({ id: p.id, count: p.questions.length })); }; ctx.ensureActive = () => {};
   state.milestones = [{ id: 'm1', short: '第一站', state: 'active', pathStatus: 'confirmed' }, { id: 'm2', short: '第二站', state: 'not_started', pathStatus: 'confirmed' }];
   state.company.nextExternalAction = { milestoneId: 'm1', text: '原先行動' }; input.appliedQids = []; input.status = 'awaitingFounder';
   const full = { id: 'full', realEvent: { inputId: input.id, date: '2026-11-05' }, questions: [{ id: 'q1', options: [{ text: '完成', apply: { op: 'markDone', id: 'm1' } }] }, { id: 'q2', options: [{ text: '維持', apply: { op: 'keep' } }] }, { id: 'q3', options: [{ text: '維持', apply: { op: 'keep' } }] }] };
@@ -120,7 +135,7 @@ try {
   const samplePage = fixture.window.STARTUP_OS_PAGE, confirmation = { pageId: samplePage.page.id, values: {}, edits: [], confirmedAt: '2026-11-05' };
   state.ledgerFrom = samplePage.page.id;
   const dash = await import(pathToFileURL(path.join(PROTO, 'dash-lib.mjs')));
-  const sync = { NAMES, JSON, Date, loadPage: () => samplePage, readJSON: () => confirmation, CONFIRMED: 'confirmed', loadState: () => state, saveState: v => j(stateFile, v),
+  const sync = { applyChange: B19.applyChange, matchAssumptions, keepUnmatchedMilestones, makeId, NAMES, JSON, Date, loadPage: () => samplePage, readJSON: () => confirmation, CONFIRMED: 'confirmed', loadState: () => state, saveState: v => j(stateFile, v),
     milestonesFromPage: dash.milestonesFromPage, assumptionsFromPage: dash.assumptionsFromPage, deriveActors: brain.deriveActors,
     registry: () => ({}), listOf: x => Array.isArray(x) ? x : [], pick: (o, keys) => Object.fromEntries(keys.filter(k => Object.hasOwn(o, k)).map(k => [k, o[k]])),
     // syncLedger 用到 company-page-check 的 validDay、openingFields（run.mjs 模組層匯入），要一併放入環境
@@ -154,17 +169,19 @@ try {
   state.company.assumptions = [{ id: 'H1', text: '農場甲願意合作', grade: 'guess' }]; state.inputs = []; state.events = []; j(stateFile, state);
   const chainSb = path.join(temp, 'chain'), work = path.join(temp, 'work'); fs.mkdirSync(path.join(chainSb, 'out'), { recursive: true }); fs.mkdirSync(work);
   const madePacks = [];
-  Object.assign(ctx, { ROOT: PROTO, DIR: { ...DIR, work, replies: path.join(temp, 'replies'), answers: path.join(temp, 'answers') },
+  Object.assign(ctx, { PACK_TYPES: createRequire(import.meta.url)(path.join(PROTO, 'schema.js')).PACK_TYPES, packTypeOf: createRequire(import.meta.url)(path.join(PROTO, 'schema.js')).packTypeOf, PACK_HANDLERS: new Proxy({}, { get: (_, name) => ctx[name] }) });
+  Object.assign(ctx, { registerInput: ops.registerInput, saveState: v => { j(stateFile, v); for (const k of Object.keys(state)) delete state[k]; Object.assign(state, v); }, ROOT: PROTO, DIR: { ...DIR, work, replies: path.join(temp, 'replies'), answers: path.join(temp, 'answers') },
     pausedNow: () => false, certified: () => ({ host: {} }), step() {}, addEvent() {}, newSandbox: () => chainSb, eventTask() {},
     runAI: async () => { j(path.join(chainSb, 'out', 'event.json'), { summary: '會面已記錄', grade: 'paid', personaUpdate: { key: 'concerns', text: '不可寫回' }, items: [{ kind: 'assumption', id: 'H1', grade: 'said', why: '對方口頭表示' }] }); return { ok: true }; },
     rewriteOnce: async () => [], placePacks: (_d, ps) => { madePacks.push(...ps); return ps.map(p => ({ id: p.id, count: p.questions.length })); },
+    placeTyped: list => { madePacks.push(...list); return list.map(p => ({ id: p.id, count: p.questions.length })); },
     parseFounderReply: ask.parseFounderReply, validateAskReply: ask.validateAskReply, replyVia: () => 'test', archive() {}, fnv: ask.fnv,
-    loadPack: () => madePacks[0], loadAnswers: () => { throw Error('錯配答案不可讀取或寫入'); },
+    loadPack: () => madePacks[0], loadAnswers: () => ({ answers: {} }),
     // 0.44.0：finishEvent 抽取範圍內的 recordOverviewNotes 讀已確認公司概覽（run.mjs 模組層常數 CONFIRMED）；本測試沒有該檔，讀到 null
     CONFIRMED: path.join(data, 'ledger', 'confirmed.json'),
     // 0.44.0 F2：開關關閉時事實合併不改動事件項目
     factMergeItems: (state, input, items) => ({ items, removedIds: [], sources: [], replacements: [] }), writeFactSources: () => [], closeFactReplacements: () => [], writeFactClosures: () => [], packHash: ask.packHash });
-  vm.runInContext(section('async function finishEvent(', '// 你確認真實事件') + section('async function runAIStep(', '/* ---------- 臨時工作') + section('async function handleDebrief(', 'function noteTask(') + section('async function handleAsk(', 'function handleActionConfirm(') + '\nthis.handleDebrief=handleDebrief; this.handleAsk=handleAsk;', ctx);
+  vm.runInContext(section('async function finishEvent(', 'const eventGradeChange =') + section('function handleSheetConfirm(', '// 你確認真實事件') + section('async function runAIStep(', '/* ---------- 臨時工作') + section('async function handleDebrief(', 'function noteTask(') + section('async function handleAsk(', 'function handleActionConfirm(') + '\nthis.handleDebrief=handleDebrief; this.handleAsk=handleAsk;', ctx);
   await ctx.handleDebrief({ id: 'chain-run', ref: 'chain', kind: 'note', noteType: 'debrief' }, { commitment: 'yes', scenarioId: 'S1' }, '對方口頭表示');
   check('會後正式處理鏈只建立確認包，證據級不變', madePacks.length === 1 && state.company.assumptions[0].grade === 'guess' && madePacks[0].realEvent.inputId === 'in-chain' && !madePacks[0].questions.some(q => q.options?.some(o => o.apply?.op === 'updatePersona')) && !('personaUpdate' in JSON.parse(fs.readFileSync(path.join(work, 'chain-run', 'event.json')))));
   fs.mkdirSync(ctx.DIR.replies, { recursive: true }); fs.mkdirSync(ctx.DIR.answers, { recursive: true });
@@ -175,7 +192,7 @@ try {
   check('正式答案入口拒收跨包同題號，帳本、人物卡及答案儲存不變', JSON.stringify(state) === beforeWrong && fs.readFileSync(path.join(scenarioDir, 'S1.json'), 'utf8') === beforeCards && fs.readdirSync(ctx.DIR.answers).length === 0);
   const brainDir = { ...DIR, sandbox: path.join(temp, 'brain-sandbox') }, steps = [], events = [];
   let aiReply = { ok: false, timedOut: true }, output = { summary: '一項', weak: [{ title: '弱位', assumptionId: 'H1', why: '理由', cheapestTest: '測試' }] }, offeredCount = 0;
-  const bc = { fs, path, Date, NAMES, U: NAMES.ui, DIR: brainDir, ROOT: PROTO, readJSON: ctx.readJSON, writeJSON: j, brainFile: brain.brainFile,
+  const bc = { fs, path, Date, NAMES, U: NAMES.ui, forZeroIds: s => new Set((s.company?.assumptions || []).map(a => 'assumption:' + a.id)), DIR: brainDir, ROOT: PROTO, readJSON: ctx.readJSON, writeJSON: j, brainFile: brain.brainFile,
     loadState: () => state, saveState: v => j(stateFile, v), pausedNow: () => false, certified: () => ({ host: {} }), webAccess: () => 'none', listMatches: () => [], brainSource: () => null, writeCounterparts() {}, writeBizContext() {}, writeConfirmedPage() {},
     todayIso: () => '2026-11-05', localIso: ctx.localIso, clockNow: Date.now, datedTask: folder => fs.writeFileSync(path.join(folder, 'task.md'), 'task'),
     markBrokenLinks: async e => e, runAI: async folder => { j(path.join(folder, 'out', 'checkup.json'), output); return aiReply; }, step: (_r, _k, _l, st, detail) => steps.push({ st, detail }),

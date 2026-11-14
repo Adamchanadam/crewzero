@@ -11,6 +11,7 @@ if (!PROTO || !outArg) throw new Error('用法：node review-fix-a-test.mjs <原
 const OUT = freshTestOut(outArg);
 const TEMP = makeTestTemp('crewzero-review-fix-a-');
 const load = name => import(pathToFileURL(path.join(PROTO, name)).href);
+const { newOpId, newInputId } = await load('store-lib.mjs');
 const money = await load('money-lib.mjs');
 const moneyStore = await load('money-store.mjs');
 const csv = await load('money-import.mjs');
@@ -44,13 +45,13 @@ function dirs(name) {
 const limits = await import(pathToFileURL(path.join(PROTO, 'limits.mjs')).href);
 function server(DIR, override = {}) {
   const context = vm.createContext({
-    fs, path, crypto, process, Buffer, DIR, ROOT: PROTO, PORT: 4380, FOUNDER_OPS: path.join(DIR.ledger, 'founder-ops.json'), FOUNDER_OPS_LOCK: path.join(DIR.ledger, '.founder-ops.lock'), NAMES: ask.NAMES,
+    fs, path, crypto, process, Buffer, newOpId, newInputId, DIR, ROOT: PROTO, PORT: 4380, FOUNDER_OPS: path.join(DIR.ledger, 'founder-ops.json'), FOUNDER_OPS_LOCK: path.join(DIR.ledger, '.founder-ops.lock'), NAMES: ask.NAMES,
     localIso: () => '2026-11-11T12:00:00+00:00', readJSON: ask.readJSON, writeJSON: ask.writeJSON, fnv: ask.fnv, packHash: ask.packHash, readListStrict: ask.readListStrict, validateAskReply: ask.validateAskReply, parseFounderReply: ask.parseFounderReply,
     ...money, ...moneyStore, ...csv, ...ext, ...store,
     // 0.44.0 起 server.mjs 由 limits.mjs 匯入 cleanFileName、B64 及檔案上限（附件上限改動）；vm 環境放入同一組真函數
     ...limits,
     hasContactInfo: () => false, plain: value => !!value && typeof value === 'object' && !Array.isArray(value), own: (value, key) => Object.hasOwn(value || {}, key),
-    schedule: () => {}, certInfo: () => ({ host: 'test' }), companyStatus: () => ({ confirmed: true }), receiveNote: async () => ({ ok: true }), isDemoInstance: () => false,
+    schedule: () => {}, certInfo: () => ({ host: 'test' }), companyStatus: () => ({ confirmed: true }), receiveNote: async () => ({ ok: true }), isDemoInstance: () => false, isDemoData: () => false, readFounderOpsSnapshot: dash.readFounderOpsSnapshot,
     ...override
   });
   vm.runInContext(cut(serverSource, 'const minutesNote =', 'const removeMinuteFiles'), context);
@@ -60,11 +61,11 @@ function server(DIR, override = {}) {
 
 // A1：示範實例的有效收據答案不得產生待合併紀錄。
 {
-  const DIR = dirs('a1'), s = server(DIR, { isDemoInstance: () => true });
+  const DIR = dirs('a1'), s = server(DIR, { isDemoData: () => true });
   const rec = record(1, { source: 'receipt' }), pack = { id: 'ask-a1', questions: [{ id: 'q1', kind: 'money', money: rec }] };
-  const reply = { head: { hash: ask.fnv(JSON.stringify(pack)) }, machine: { answers: [{ id: 'q1', value: '確認入帳' }] } };
+  const reply = { head: { hash: ask.fnv(JSON.stringify(pack)) }, machine: { answers: [{ id: 'q1', value: ask.NAMES.ui.mnyConfirm }] } };
   const result = s.receiptMoney(reply, pack);
-  check('A1 示範收據拒絕且不寫入', result.error === 'demo' && moneyStore.readMoney(DIR).records.length === 0, JSON.stringify(result));
+  check('A1 示範收據拒絕且不寫入', result.error === 'demo' && result.message === ask.NAMES.ui.mnyDemo && moneyStore.readMoney(DIR).records.length === 0, JSON.stringify(result));
 }
 
 // A2：批次內有不合格紀錄時不得確認或產生操作。
@@ -93,11 +94,13 @@ function server(DIR, override = {}) {
 
 // A3：操作隊列不可寫時，不可先把匯入批次撤銷。
 {
-  const DIR = dirs('a3'), s = server(DIR), id = 'mb-2026-11-11-120000-111', paths = moneyStore.moneyPaths(DIR);
+  const DIR = dirs('a3'), id = 'mb-2026-11-11-120000-111', paths = moneyStore.moneyPaths(DIR);
   json(path.join(paths.imports, `${id}.json`), { id, state: 'confirmed', confirmedAt: '2026-11-11T12:00:00Z', rows: [] });
-  s.appendFounderOps = () => false;
+  json(paths.money, baseMoney([record(1, { source: 'import', importBatch: id, importKey: 'a3' })]));
+  let writeAttempted = false;
+  const s = server(DIR, { writeJSON: (file, value) => { if (path.resolve(file) === path.resolve(paths.founderOps)) { writeAttempted = true; const error = new Error('locked'); error.code = 'EPERM'; throw error; } return ask.writeJSON(file, value); } });
   const result = s.receiveMoney({ action: 'importUndo', id });
-  check('A3 撤銷追加失敗時批次保持 confirmed', result.error === 'busy' && moneyStore.readImportBatch(DIR, id).batch?.state === 'confirmed', JSON.stringify(result));
+  check('A3 撤銷追加失敗時批次保持 confirmed', writeAttempted && result.error === 'busy' && moneyStore.readImportBatch(DIR, id).batch?.state === 'confirmed', JSON.stringify(result));
 }
 
 // A4：損壞資料表不得被當成空表覆寫。

@@ -1,5 +1,5 @@
 // 會議紀錄資料脈絡：只按呼叫者交來的資料選取；不讀寫檔、不呼叫 AI。
-import { hasContactInfo, matchActorName, norm as peopleNorm } from './people-ops.mjs';
+import { hasContactInfo, matchActorName, norm as peopleNorm, taskForActor } from './people-ops.mjs';
 
 const CAP = 6000;
 const SECTIONS = new Set(['對方的說法及承諾', '雙方決定', '待辦', '未定事項']);
@@ -161,7 +161,7 @@ function relevantTasks(data, people, meetings) {
   return list(data.tasks).filter(task => {
     if (!isOpen(task) || task.owner === 'ai' || task.firstBatch || hasPrivateContact(task.title)) return false;
     if (meetingIds.has(task.minutesSource && task.minutesSource.id) || inputIds.has(task.fromInput)) return true;
-    if (task.prospectId) return ids.has(finalActorId(data.actors, task.prospectId));
+    if (task.prospectId || (Array.isArray(task.actorIds) && task.actorIds.length)) return [...ids].some(id => taskForActor(data.actors, task, id));
     return names.some(name => norm(task.title).includes(name));
   }).sort((a, b) => String(a.dueAt || '9999-99-99').localeCompare(String(b.dueAt || '9999-99-99'))).slice(0, 10).map(task => {
     const from = sourceOfTask(task, data.inputs);

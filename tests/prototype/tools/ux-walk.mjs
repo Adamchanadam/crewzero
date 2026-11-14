@@ -51,6 +51,29 @@ try {
 
   /* 流程一：改時間，真鍵盤逐格打字 */
   await system();
+  ok('正常狀態：兩個按鈕旁各有用途說明', await has('#zero-running [data-op="pauseZero"]') && /按「恢復 Zero」才再開工，自動開工的時間設定保留/.test(await chrome.ev(`document.querySelector('#zero-running').textContent`)) && /電腦不再按時啟動 Zero；之後可以再開啟/.test(await panel()));
+  const c03State = read(stateFile), c03Pack = path.join(DATA, 'asks', 'ask-c03.json');
+  const getC03Dashboard = () => chrome.ev(`fetch('/api/dashboard').then(r=>r.json())`);
+  write(stateFile, { ...c03State, health: { ...(c03State.health || {}), autoStopped: true } });
+  await system();
+  ok('自動暫停、沒有題目包：顯示原因和待決首頁，不顯示暫停按鈕', await chrome.ev(`(()=>{const r=document.querySelector('#zero-auto-stopped');return !!r && r.textContent.includes('連續兩次工作都沒有你的輸入或現實進展') && r.querySelector('a').getAttribute('href')==='/' && !document.querySelector('[data-op="pauseZero"]')})()`));
+  write(c03Pack, { id: 'ask-c03', title: '要繼續嗎？', askedBy: 'Zero', askedAt: new Date().toISOString(), todoType: 'autoStop', rhythm: { kind: 'autoStop' }, questions: [{ id: 'go', ask: '要繼續嗎？', kind: 'choice', options: [{ text: '繼續', rec: true }], effect: 'now' }] });
+  await system();
+  ok('自動暫停、有未答題目包：連到該包', await chrome.ev(`document.querySelector('#zero-auto-stopped a').getAttribute('href')==='/#/ask/ask-c03'`));
+  // B3a：stop 類型的題目包即使暫緩，系統頁仍連到該包。
+  const c03StopPack = read(c03Pack); c03StopPack.todoType = 'stop'; write(c03Pack, c03StopPack);
+  write(stateFile, { ...c03State, health: { ...(c03State.health || {}), autoStopped: true }, founderSnoozes: { 'ask-c03': { until: '2099-01-01', startedAt: '2026-01-01' } } });
+  await system();
+  const c03Snoozed = await getC03Dashboard();
+  ok('B3a 暫緩的 stop 題目包仍連到該包', !!c03Snoozed && (c03Snoozed.snoozed || []).some(x => x.id === 'ask-c03' && x.type === 'stop') && !(c03Snoozed.todo || []).some(x => x.id === 'ask-c03') && await chrome.ev(`document.querySelector('#zero-auto-stopped a').getAttribute('href')==='/#/ask/ask-c03'`));
+  write(stateFile, { ...c03State, health: { ...(c03State.health || {}), autoStopped: true, pausedByFounder: true } });
+  await system();
+  ok('自動暫停和創辦人暫停同時存在：兩者入口都保留', await has('#zero-auto-stopped a') && await has('#zero-paused [data-op="resumeZero"]') && !await has('[data-op="pauseZero"]'));
+  write(stateFile, { ...c03State, health: { ...(c03State.health || {}), pausedByFounder: true } });
+  await system();
+  ok('創辦人暫停：保留恢復按鈕，不顯示自動暫停原因', await has('#zero-paused [data-op="resumeZero"]') && !await has('#zero-auto-stopped'));
+  write(stateFile, c03State); fs.unlinkSync(c03Pack);
+  await system();
   ok('已開啟但 AI 未設定：面板講明到時間也不會開工並提供設定連結', /AI 工具未設定：到時間也不會開工。/.test(await panel()) && await has('#sys-rhythm a[href="/#/setup"]'), await panel());
   await chrome.shot(path.join(SHOTS, 'panel-on-1440.png'), '#sys-rhythm');
   const openMs = (await clickNow('#rh-change')).ms; await sleep(100);
@@ -185,7 +208,7 @@ try {
   await usePass(BASE); await usePass(BASE, chrome);
   await system();
   const fresh = await chrome.ev(`({text:(document.querySelector('#sys-rhythm')||{}).innerText||'',go:(document.querySelector('#rh-overview')||{}).getAttribute&&document.querySelector('#rh-overview').getAttribute('href'),stop:!!document.querySelector('#rh-stop')})`);
-  ok('已開啟但未確認公司概覽：講明原因，有前往公司概覽和停止鍵', /已開啟/.test(fresh.text) && /確認公司概覽後/.test(fresh.text) && fresh.go === '/proofread.html' && fresh.stop, fresh);
+  ok('已開啟但未確認公司概覽：講明原因，有前往公司概覽、停止鍵和用途說明', /已開啟/.test(fresh.text) && /確認公司概覽後/.test(fresh.text) && /不再按時叫 Zero 開工/.test(fresh.text) && fresh.go === '/proofread.html' && fresh.stop, fresh);
   await chrome.shot(path.join(SHOTS, 'panel-new-1440.png'), '#sys-rhythm');
   // 冇節奏資料都要顯示已有排程狀態同合法入口
   await stop();

@@ -83,6 +83,11 @@ for (const [name, line, setup] of [
   if (fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) fs.rmdirSync(link); // 只解除連結點本身，不跟隨
 }
 
+// 插件附帶的清單與程式檔不符時，提示先移除再重新安裝。
+fs.appendFileSync(path.join(SOURCE, 'FIRST-WEEK.md'), '\n清單不符測試\n');
+const damagedPlugin = runUpdate([]);
+ok('插件清單與程式檔不符：停止更新並說明重新安裝方法', damagedPlugin.status === 1 && damagedPlugin.stdout.includes('移除 CrewZero 插件') && damagedPlugin.stdout.includes('更新 CrewZero') && !damagedPlugin.stdout.includes('然後再更新一次'), { status: damagedPlugin.status, stdout: damagedPlugin.stdout, stderr: damagedPlugin.stderr });
+
 const passed = results.filter(result => result.pass).length;
 for (const result of results) console.log(`${result.pass ? 'PASS' : 'FAIL'} ${result.name}${result.pass ? '' : `：${JSON.stringify(result.detail)}`}`);
 for (const reason of skipped) console.log(`SKIP ${reason}`);

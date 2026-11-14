@@ -54,15 +54,15 @@ try {
   const waitCard = await waitFor(() => chrome.ev(`(()=>{const c=document.querySelector('#today-card');const a=c&&c.querySelector('a');return c?{text:c.innerText,href:a&&a.getAttribute('href')}:null})()`));
   ok('首次訪問未到時提供日期與可用的「發生了一件事」入口', !!waitCard && waitCard.text.includes('首次每週訪問在 1 月 5 日') && waitCard.href === '#/request/event', waitCard);
   await chrome.click('#today-card a');
-  ok('首次訪問未到的入口（舊網址 #/request/event）回到首頁，並選好「發生了一件事」、展開表格', !!await waitFor(() => chrome.ev(`location.hash==='#/'&&!!document.querySelector('#tell-form')&&!document.querySelector('#tell-form').hidden&&document.querySelector('#quick-event').getAttribute('aria-pressed')==='true'`)), await chrome.ev(`location.hash+' '+((document.querySelector('#quick-event')||{}).className||'')`));
+  ok('首次訪問未到的入口（舊網址 #/request/event）回到首頁，並選好「發生了一件事」、展開表格', !!await waitFor(() => chrome.ev(`location.hash==='#/'&&!!document.querySelector('#tell-form')&&!document.querySelector('#tell-form').hidden&&document.querySelector('#quick-adhoc').getAttribute('aria-pressed')==='false'&&document.querySelector('#quick-order').getAttribute('aria-pressed')==='false'`)), await chrome.ev(`location.hash+' '+((document.querySelector('#tell-form')||{}).hidden||'')`));
   fs.mkdirSync(path.join(DATA, 'asks'), { recursive: true });
   fs.writeFileSync(path.join(DATA, 'asks', 'ask-novice-interview.json'), JSON.stringify({ id: 'ask-novice-interview', title: '首次每週訪問', askedBy: 'AI', askedAt: new Date().toISOString(), todoType: 'interview', due: '2099-01-05', rhythm: { kind: 'interview', on: '2099-01-05' }, questions: [{ id: 'progress', ask: '本週有甚麼真實進展？', kind: 'text', priority: 1 }] }));
   await chrome.go(BASE + '/#/');
   await chrome.send('Page.reload'); await sleep(1600);
-  const interviewRow = await waitFor(() => chrome.ev(`(()=>{const r=document.querySelector('[data-todo="ask-novice-interview"]'),a=r&&r.querySelector('a[href="#/ask/ask-novice-interview"]');return r&&a?{text:r.innerText,href:a.getAttribute('href'),today:!!document.querySelector('#today-card')}:null})()`));
-  ok('放入訪問問題包後：首次訪問指引併入該列，並保留作答入口', !!interviewRow && interviewRow.text.includes('回答首次每週訪問') && interviewRow.href === '#/ask/ask-novice-interview' && !interviewRow.today, interviewRow);
-  await chrome.click('[data-todo="ask-novice-interview"] a[href="#/ask/ask-novice-interview"]');
-  ok('首次訪問列的作答入口可打開問題頁', !!await waitFor(() => chrome.ev(`location.hash==='#/ask/ask-novice-interview'&&!!document.querySelector('#go-main')`)), null);
+  const interviewRow = await waitFor(() => chrome.ev(`(()=>{const d=document.querySelector('#u04-optional'),r=d&&d.querySelector('[data-optional="progress"]'),a=r&&r.querySelector('a[href^="#/ask/ask-novice-interview/"]');if(d)d.open=true;return r&&a?{text:r.innerText,href:a.getAttribute('href'),today:!!document.querySelector('#today-card')}:null})()`));
+  ok('選填的首次訪問指引併入可補充區，並保留作答入口', !!interviewRow && interviewRow.text.includes('回答首次每週訪問') && interviewRow.href === '#/ask/ask-novice-interview/progress' && !interviewRow.today, interviewRow);
+  await chrome.click('#u04-optional [data-optional="progress"] a');
+  ok('首次訪問列的作答入口可打開問題頁', !!await waitFor(() => chrome.ev(`location.hash==='#/ask/ask-novice-interview/progress'&&!!document.querySelector('#go-main')`)), null);
 
   await chrome.go(BASE + '/dashboard');
   const mark = await waitFor(() => chrome.ev(`document.querySelector('#co-mark')?.textContent?.trim()`));

@@ -123,6 +123,31 @@ try {
     const one = actor('g9', '丙'); const data = gBase('工房丙何師傅'); data.actors = [one]; data.meetings = [minutes('m-one', 'in-one', '2026-11-03', { kind: 'actor', actorId: 'g9', name: '丙' }, meetingText(['- 一字名稱的紀錄。']))]; data.inputs = [{ id: 'in-one', eventDate: '2026-11-03', title: '會議' }];
     return !buildMeetingContext(data).text.includes('一字名稱的紀錄');
   })());
+  // 明確對象欄位優先於標題；沒有明確欄位才沿用名稱後備。
+  const taskCases88 = [
+    { name: '新欄位連參加者，標題沒有名稱仍選入', task: { title: '確認試單', actorIds: ['a1'] }, selected: true },
+    { name: '新欄位連已合併的舊編號仍選入', task: { title: '安排交貨', actorIds: ['a-old'] }, selected: true },
+    { name: '舊欄位連別人、新欄位連參加者仍選入', task: { title: '整理報價', prospectId: 'a2', actorIds: ['a1'] }, selected: true },
+    { name: '沒有對象欄位時沿用標題名稱', task: { title: '陳經理的舊工作' }, selected: true },
+    { name: '新欄位是空陣列時沿用標題名稱', task: { title: '陳經理的空陣列工作', actorIds: [] }, selected: true },
+    { name: '新欄位只連別人時不按標題誤選', task: { title: '陳經理的無關工作', actorIds: ['a2'] }, selected: false }
+  ];
+  for (const row of taskCases88) {
+    const task = { id: 'fu-88', status: 'open', owner: 'founder', ...row.task };
+    const context = buildMeetingContext({ ...base, actors: [a1, a2, merged], meetings: [], inputs: [], events: [], tasks: [task] });
+    ok(`TC88 ${row.name}`, context.text.includes(task.title) === row.selected, context.text);
+  }
+  const linked88 = { id: 'fu-88-linked', title: '會議來源優先', status: 'open', owner: 'founder', actorIds: ['a2'], minutesSource: { id: 'm-old' } };
+  const linkedContext88 = buildMeetingContext({ ...base, meetings: [old], events: [], tasks: [linked88] });
+  ok('TC88 會議來源配對優先於對象欄位', linkedContext88.text.includes(linked88.title), linkedContext88.text);
+  const excluded88 = [
+    { id: 'fu-88-done', title: '已完成工作', status: 'done', owner: 'founder', actorIds: ['a1'] },
+    { id: 'fu-88-ai', title: '人工智能工作', status: 'open', owner: 'ai', actorIds: ['a1'] },
+    { id: 'fu-88-batch', title: '首批既有工作', status: 'open', owner: 'founder', firstBatch: true, actorIds: ['a1'] },
+    { id: 'fu-88-private', title: '電郵聯絡資料', status: 'open', owner: 'founder', actorIds: ['a1'] }
+  ];
+  const excludedContext88 = buildMeetingContext({ ...base, meetings: [], events: [], tasks: excluded88 });
+  ok('TC88 新欄位配對仍排除已完成、AI、首批及私人聯絡資料', excludedContext88.text === '', excludedContext88.text);
 } catch (error) {
   ok('TC 程式本身沒有拋錯', false, String(error && error.stack || error));
 }

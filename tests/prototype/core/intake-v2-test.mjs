@@ -22,6 +22,17 @@ const answers = Object.fromEntries(keys.map(q => [q, { text: q + ' 的建議', q
 const checked = P.checkPrefill({ answers }, []);
 ok('八題預填全部保留為推斷，不能升為原句', checked.ok && Object.keys(checked.answers).join() === keys.join() && Object.values(checked.answers).every(a => a.label === 'inferred'), checked);
 const raw = JSON.parse(fs.readFileSync(path.join(PROTO, 'fixtures', 'example-company-page.json'), 'utf8'));
+// G6 舊資料與新資料都可通過公司概覽正式核對。
+for (const value of ['依團隊名單', '依團隊成員資料']) {
+  const page = structuredClone(raw);
+  page.glance.rows.push({ id: 'f90-g6', plan: 'G6', label: '負責人', value, origin: 'doc' });
+  const result = C.checkCompanyPage(page);
+  ok('G6 新舊固定值均可通過：' + value, result.ok && result.errors.length === 0 && result.page.glance.rows.some(row => row.plan === 'G6' && row.value === value), result.errors);
+}
+const duplicateMilestone = structuredClone(raw);
+duplicateMilestone.path.milestones[1].id = duplicateMilestone.path.milestones[0].id;
+const duplicateCheck = C.checkCompanyPage(duplicateMilestone);
+ok('里程碑編號重複但各格編號不同時仍報錯', !duplicateCheck.ok && duplicateCheck.errors.includes('里程碑編號重複') && !duplicateCheck.errors.includes('項目編號重複'), duplicateCheck.errors);
 const expected = ['biz.type', 'biz.goal', 'canvas.customer', 'canvas.problem', 'canvas.alternatives', 'canvas.value', 'canvas.channel', 'canvas.relationship', 'canvas.revenue', 'canvas.resources', 'canvas.activities', 'canvas.partners', 'canvas.cost'];
 const legacy = structuredClone(raw); legacy.detail ||= {}; delete legacy.detail.reading;
 const old = C.checkCompanyPage(legacy, { id: 'legacy-reading', revision: 1 });
