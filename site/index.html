@@ -527,7 +527,6 @@ footer p { margin: 3px 0; }
           <span class="k">安裝插件（在對話輸入）</span><p><code>/plugin marketplace add Adamchanadam/crewzero</code> 再 <code>/plugin install crewzero@crewzero</code></p>
           <span class="k">指令叫法</span><p><code>/crewzero:install</code> <code>/crewzero:dashboard</code> <code>/crewzero:discuss</code> <code>/crewzero:update</code></p></div>
       </div>
-      <p class="tools-note">第一版只支援 Claude Code：Zero 的背景工作要擋住讀取工作資料夾以外的檔，暫時只有 Claude Code 經實測做得到。</p>
     </div>
   </section>
 
@@ -539,7 +538,7 @@ footer p { margin: 3px 0; }
       </div>
       <div class="facts">
         <div class="card"><h3>AI 工具用量</h3><ul><li>Zero 工作用你自己的 Claude Code 帳戶額度。</li><li>標準每日最多做 3 件，可在系統分頁改為加速或衝刺；每日開工次數另設保險絲（標準 40 次、加速 50 次、衝刺 80 次），只用來防止失控，每件工作都有時限。</li><li>今日用量會顯示 Zero 今日工作了多少次，其中校對幾次。</li><li>系統分頁列出每次開工的時間、用時與結果。</li></ul></div>
-        <div class="card"><h3>資料去了哪裏</h3><ul><li>公司紀錄存放在你項目內的 crewzero 資料夾。</li><li>Zero 工作時，相關內容經 Claude Code 送到其服務供應商 Anthropic 處理；商機掃描等工作會上網讀取公開資料。</li><li>除此之外，CrewZero 不會把你的資料發送給其他人；沒有使用統計，開發者亦收不到你的資料。</li></ul></div>
+        <div class="card"><h3>資料去了哪裏</h3><ul><li>公司紀錄存放在你項目內的 crewzero 資料夾。</li><li>Zero 工作時，相關內容經 Claude Code 送到其服務供應商 Anthropic 處理；商機掃描等工作會上網讀取公開資料。</li><li>CrewZero 不會把你的資料發送給其他人。</li></ul></div>
         <div class="card"><h3>想停下來，或者出錯</h3><ul><li>連續兩個工作日做不出新進展，Zero 會停下來問你，你可以選擇暫停。</li><li>不想 Zero 自動開工：到系統分頁按「停止自動開工」，隨時可以再開啟；系統分頁也可以暫停或恢復 Zero，團隊分頁可以單獨暫停某個崗位。</li><li>工作出錯會寫明原因，可按「重試」。完全移除：在生意資料夾的 AI 對話說「照 crewzero/START-HERE.md 移除 CrewZero」，AI 工具會逐項列出要移除的東西，你答「好」才做；想保留公司資料，先把 crewzero/data/ 複製到別處。詳細步驟見 <a href="https://github.com/Adamchanadam/crewzero#關閉及移除">GitHub 說明頁</a>。</li></ul></div>
       </div>
     </div>
