@@ -15,7 +15,7 @@ import { readMoney } from './money-store.mjs';
 import { pipelinePaidIds } from './money-lib.mjs';
 import { listMatches, summaryOf, matchIds } from './debate-lib.mjs';
 import { readDisplay, deCode, deCodeJSON, folderAssumptions } from './plain-lib.mjs';
-import { KINDS, TEAM_TYPES, KIND_LEGACY_NAME, GAP_DAYS, kindOf, norm, hasContactInfo, hasKey, nameKeys, resolveActorId, taskForActor, ownerKind, peopleView, diffDays } from './people-ops.mjs';
+import { KINDS, TEAM_TYPES, KIND_LEGACY_NAME, GAP_DAYS, kindOf, norm, hasContactInfo, hasKey, nameKeys, resolveActorId, taskForActor, ownerKind, peopleView, diffDays, prospectStartBlock } from './people-ops.mjs';
 
 // 名稱由名稱表定（names.js 嘅 brain_<id>）
 export const ITEMS = ['checkup', 'wargame', 'scenario', 'opportunities', 'routes', 'pipeline'].map((id, i) => ({ id, no: i + 1, name: NAMES.dash['brain_' + id] }));
@@ -79,7 +79,15 @@ function wargameItem(DIR, src, now, reveal, packs) {
 }
 
 /* ---------- 主函數 ---------- */
-export function loadBrain(DIR, { now = new Date(), runs = [], packs = [], state = null } = {}) {
+// R-1 ⑥（2026-12-03，需求 G05 第一版收起）：情景演練不再列為生意大腦一項（項目照實重新編號；未練習的場景不再計入「等你」）；
+// 練習入口、舊網址及伺服器另收（server.mjs、ask.html、dashboard.html 的 PRACTICE_RETIRED）。撤回：改為 false
+export const PRACTICE_RETIRED = true;
+export function loadBrain(DIR, opts = {}) {
+  const b = loadBrainAll(DIR, opts);
+  if (!PRACTICE_RETIRED || !b || !Array.isArray(b.items)) return b;
+  return { ...b, items: b.items.filter(x => x.id !== 'scenario').map((x, i) => ({ ...x, no: i + 1 })) };
+}
+function loadBrainAll(DIR, { now = new Date(), runs = [], packs = [], state = null } = {}) {
   const src = brainSource(DIR);
   const nowMs = now.getTime();
   const items = ITEMS.map(x => ({ ...x, status: 'not_started', summary: '', progress: null, updatedAt: '', detail: null, waitHref: '', waitText: '' }));
@@ -113,6 +121,9 @@ export function loadBrain(DIR, { now = new Date(), runs = [], packs = [], state 
       if (sec < reveal.routes.runningAt) Object.assign(r, { status: 'not_started', summary: '紅藍對打完成後開始', progress: null });
       else if (sec < reveal.routes.doneAt) Object.assign(r, { status: 'running', summary: '按紅隊評分推演兩至三條路線', progress: { done: Math.min(2, Math.floor((sec - reveal.routes.runningAt) / ((reveal.routes.doneAt - reveal.routes.runningAt) / 3))), total: 3 } });
     }
+    // J10 單元 3a（R9、N-113；創辦人 2026-11-24 揀「保留重播但寫明」）：示範沒有 AI 工具在做，按時間重播的進行中項目寫明是重播
+    // 只限由重播時間表（reveal.json）推算出進行中的兩項：紅藍對打、路線推演；其他進行中項目照實顯示
+    if (reveal) for (const k of ['wargame', 'routes']) { const x = it(k); if (x && x.status === 'running') { x.replay = true; x.summary = NAMES.dash.demoReplay.replace('{s}', x.summary || ''); } }
   } else if (src.kind === 'ledger') {
     ledgerItems(DIR, it, { now, runs, packs, state });
   } else {
@@ -315,21 +326,28 @@ export function pipelineOf(DIR, opts = {}) {
     const nextM = myMs.filter(m => m.state !== 'done' && m.pathStatus === 'confirmed').sort((x, y) => (x.order || 0) - (y.order || 0))[0];
     // 下一步：創辦人（或成員）已確認的跟進工作優先；其次 AI 上次建議、已做成工作嘅（未完成）；冇就用下一個對外動作或者下一站
     const id = a.id, pv = vById.get(id) || {}, human = pv.nextTask, tk = (s.tasks || []).find(t => String(t.id || '').startsWith('pn-') && taskForActor(allActors, t, id) && ownerKind(t.owner) === 'ai' && !['done', 'cancelled'].includes(SCHEMA.unifiedStatus('todo', t, todayStr).status)) || (s.tasks || []).find(t => taskForActor(allActors, t, id) && ownerKind(t.owner) === 'ai' && !['done', 'cancelled'].includes(SCHEMA.unifiedStatus('todo', t, todayStr).status));
+    // 嚴重缺陷 R4-09：可否「照建議開始」與伺服器同一判斷（people-ops prospectStartBlock）；已收到未合併的出「已收到，等 Zero 開始」
+    const isOpenTask = t => !['done', 'cancelled'].includes(SCHEMA.unifiedStatus('todo', t, todayStr).status);
+    const actorSuggestion = a.suggestNext?.text && !prospectStartBlock(s.tasks, allActors, id, a.suggestNext.text, isOpenTask) ? a.suggestNext : null;
+    const starting = !actorSuggestion && a.suggestStarting ? String(a.suggestStarting) : '';
     const myScenarios = scenarios.filter(sc => sc.counterpartId ? rid(sc.counterpartId) === id : sc.counterpart?.name === name).sort((x, y) => String(y.preparedAt || y.id).localeCompare(String(x.preparedAt || x.id)));
     const myIds = new Set(myScenarios.map(sc => sc.id)), review = sessions.find(session => myIds.has(session.scenarioId) && session.review);
-    const materialTask = DIR.work && (s.tasks || []).filter(t => taskForActor(allActors, t, id) && /^R[\w-]{1,40}$/.test(String(t.fromRun || ''))).sort((x, y) => String(y.updatedAt || '').localeCompare(String(x.updatedAt || ''))).find(t => (readJSON(path.join(DIR.work, t.fromRun, 'receipt.json'), null)?.artifacts || []).length);
-    const receipt = materialTask && readJSON(path.join(DIR.work, materialTask.fromRun, 'receipt.json'), null);
+    // 準備材料：Zero 做這個對象的工作那一件的收據（lastWorkId，每日工作逐件寫）。不用 fromRun——那是提出這一步的那次開工，一併為所有對象提下一步，收據只屬其中一件（J2 2026-11-29）
+    const materialTask = DIR.work && (s.tasks || []).filter(t => taskForActor(allActors, t, id) && /^R[\w-]{1,40}$/.test(String(t.lastWorkId || ''))).sort((x, y) => String(y.updatedAt || '').localeCompare(String(x.updatedAt || ''))).find(t => (readJSON(path.join(DIR.work, t.lastWorkId, 'receipt.json'), null)?.artifacts || []).length);
+    const receipt = materialTask && readJSON(path.join(DIR.work, materialTask.lastWorkId, 'receipt.json'), null);
     const kindCode = a.kind ? kindOf(a) : (/客戶|付款|付費|顧客/.test(label + val) ? 'customer' : 'partner');
     // 最近接觸＝輸入（名稱配對）與符合上述對象配對的事件中最新的一項。
     // 格位高於未接觸而完全找不到接觸紀錄：不算「很久沒有接觸」（沒有紀錄不等於沒有接觸），gapDays 為空，畫面寫「未有你寫下的接觸紀錄」
     let lc = pv.lastContact || null;
     if (ev && /^\d{4}-\d{2}-\d{2}/.test(String(ev.at))) { const d0 = String(ev.at).slice(0, 10); if (!lc || d0 > lc.date) lc = { date: d0, text: String(inp ? inp.title : ev.title).replace(/^[^：]*：/, ''), inputId: inp ? inp.id : '' }; }
     const gap = lc ? diffDays(todayStr, lc.date) : (stage > 0 ? null : (pv.gapDays == null ? null : pv.gapDays));
-    return { id, name, label, ...(myScenarios.length ? { practiceId: myScenarios[0].id } : {}), ...(review ? { rehearsal: ({ yes: '目標達成', partly: '目標部分達成', no: '目標未達成' }[review.review.goal?.met] || '') } : {}), ...(receipt ? { material: { runId: materialTask.fromRun, title: receipt.artifacts[0].title || materialTask.title } } : {}), hasOpportunity: opportunities.some(o => o.counterpartId && rid(o.counterpartId) === id),
+    return { id, name, label, ...(myScenarios.length ? { practiceId: myScenarios[0].id } : {}), ...(review ? { rehearsal: ({ yes: '目標達成', partly: '目標部分達成', no: '目標未達成' }[review.review.goal?.met] || '') } : {}), ...(receipt ? { material: { runId: materialTask.lastWorkId, title: receipt.artifacts[0].title || materialTask.title } } : {}), hasOpportunity: opportunities.some(o => o.counterpartId && rid(o.counterpartId) === id),
       // kind 沿用舊顯示字串（舊讀取處用 /供應/ 及辯論席位名比對），代碼在 kindCode；畫面改用代碼後再移除舊字串
       kind: KIND_LEGACY_NAME[kindCode], kindCode, org: a.org || '', role: a.role || '', stage, lastReal: ev ? String(inp ? inp.title : ev.title).replace(/^[^：]*：/, '') : '', lastAt: ev ? ev.at : '',
       lastContact: lc, gapDays: gap, docs: pv.docs || [], addedAt: a.addedAt || '', aliases: [...(a.aliases || [])],
-      next: human ? human.title : tk ? tk.title : nea && has(nea.text) ? nea.text : nextM ? NAMES.dash.pipeNextStation.replace('{s}', nextM.short) : NAMES.dash.pipeNoNext, ...(human ? { nextBy: ownerKind(human.owner) === 'team' ? 'team' : 'founder', nextTaskId: human.id, ...(human.dueAt ? { nextDue: human.dueAt } : {}) } : tk ? { nextBy: 'ai', nextTaskId: tk.id } : {}), status: val };
+      next: human ? human.title : tk ? tk.title : nea && has(nea.text) ? nea.text : nextM ? NAMES.dash.pipeNextStation.replace('{s}', nextM.short) : NAMES.dash.pipeNoNext, ...(human ? { nextBy: ownerKind(human.owner) === 'team' ? 'team' : 'founder', nextTaskId: human.id, ...(human.dueAt ? { nextDue: human.dueAt } : {}) } : tk ? { nextBy: 'ai', nextTaskId: tk.id, ...(tk.suggestNext && tk.suggestNext.text && tk.suggestNext.text !== tk.title ? { nextSuggest: tk.suggestNext.text, nextSuggestWhy: tk.suggestNext.why || '' } : {}) } : {}),
+        // 嚴重缺陷 R4-09：沒有未完成的 pn- AI 工作而有 Zero 建議：名單出「照建議開始」（nextSuggestStart）；nextTaskId 照舊指向現有的工作，不為切換按鈕而拿走
+        ...(actorSuggestion ? { nextSuggest: actorSuggestion.text, nextSuggestWhy: actorSuggestion.why || '', nextSuggestStart: true } : {}), ...(starting ? { nextStarting: starting } : {}), status: val };
   });
   return { prospects, updatedAt: latest || (s.updatedAt || '') };
 }
@@ -377,7 +395,7 @@ function feedbackOf(DIR, items, runs) {
     f.title = cardTitle(items, cardId);
     if (!f.runId) continue;
     const run = runs.find(r => r.id === f.runId || r.retryOf === f.runId);
-    if (run) f.revision = { state: run.state, title: run.result && run.result.artifacts && run.result.artifacts[0] ? run.result.artifacts[0].title : '', runId: run.state === 'done' ? run.id : '' };
+    if (run) f.revision = { state: run.state, ...(run.state === 'waiting' && run.waitingFor ? { waitingFor: run.waitingFor } : {}), title: run.result && run.result.artifacts && run.result.artifacts[0] ? run.result.artifacts[0].title : '', runId: run.state === 'done' ? run.id : '' };
   }
   return feedback;
 }

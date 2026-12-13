@@ -116,7 +116,10 @@ export function applyNewTerm(state, { inputId, qid, item, answer, aliasOf = '', 
   if (answer === 'alias') {
     const target = terms.find(term => term && term.id === aliasOf);
     if (!target || duplicateActor(terms, name) || duplicateActor(actors, name)) return state;
-    target.aliases = uniqueAliases([...(Array.isArray(target.aliases) ? target.aliases : []), name]).slice(-5);
+    // J1 單元 12（SYN-G5-11）：已有五個寫法時不擠走舊的，照實說明（原本只留最後五個，最早的寫法靜靜消失）
+    const nextAliases = uniqueAliases([...(Array.isArray(target.aliases) ? target.aliases : []), name]);
+    if (nextAliases.length > 5) return effect('termFull', target.id, fill(NAMES.ui.termAliasFull, { n: target.name, a: name }));
+    target.aliases = nextAliases;
     return effect('term', target.id, fill(NAMES.ui.termAliased, { n: target.name }));
   }
   if (terms.some(term => term && term.id === id)) return state;
@@ -148,7 +151,6 @@ export function applyTermOp(state, op, value = {}, { today = '', opId = '', over
     const id = manualId(opId), conflict = termConflict(terms, actors, company.name, name);
     if (terms.some(term => term && term.id === id)) return { ok: true, state: result };
     if (conflict) return fail(state, conflict);
-    if (Array.isArray(overview) && overview.some(line => typeof line === 'string' && norm(line).includes(norm(name)))) return fail(state, 'companyName');
     if (terms.length >= TERM_MAX) return fail(state, 'full');
     terms.push({ id, name, kind: input.kind, aliases: [], addedAt: isDay(today) ? today : '', addedFrom: 'manual' });
     delete declinedState(result)[norm(name)];
@@ -163,7 +165,10 @@ export function applyTermOp(state, op, value = {}, { today = '', opId = '', over
     if (norm(name) === norm(term.name)) return { ok: true, state: result };
     const conflict = termConflict(terms, actors, company.name, name, term.id);
     if (conflict) return fail(state, conflict);
-    term.aliases = uniqueAliases([...(Array.isArray(term.aliases) ? term.aliases : []), term.name]).filter(alias => norm(alias) !== norm(name)).slice(-5);
+    // J1 單元 12（SYN-G5-11）：改名會把舊名加為寫法；已有五個寫法即照實拒絕，不擠走最早的寫法
+    const nextAliases = uniqueAliases([...(Array.isArray(term.aliases) ? term.aliases : []), term.name]).filter(alias => norm(alias) !== norm(name));
+    if (nextAliases.length > 5) return fail(state, 'aliasFull');
+    term.aliases = nextAliases;
     term.name = name;
     return { ok: true, state: result };
   }

@@ -20,6 +20,9 @@ export function appendEvent(state, event, { now, id, setting = false } = {}) {
   const entry = { ...event, id, at: typeof event.at === 'string' ? event.at : now, relatedIds };
   return { ...state, events: [...events, entry] };
 }
+// 里程碑不活躍（已封存、已撤回或待處理）：全產品只此一處定義（J3 單元 B，2026-12-12）
+export const milestoneInactive = m => !!m && (!!m.archivedAt || m.pathStatus === 'retired' || !!m.pendingReview);
+
 export function parentOf(record, milestones) {
   if (record === null || typeof record !== 'object' || Array.isArray(record)) return 'ops';
   const id = record && record.milestoneId;
@@ -201,7 +204,7 @@ export function itemList(state, { today, forZero = false, actorId } = {}) {
       if (forZero) {
         if (item.status === 'cancelled' || item.flags.includes('pendingReview')) continue;
         const parent = ['todo','nextAction'].includes(kind) && list(s.milestones).find(m => m && m.id === item.parent);
-        if (parent && (parent.archivedAt || parent.pathStatus === 'retired' || parent.pendingReview)) continue;
+        if (milestoneInactive(parent)) continue;
         const activity = String(record.updatedAt || record.doneAt || historyOf(record).at(-1)?.at || '').slice(0, 10);
         if (kind !== 'milestone' && item.status === 'done' && isDay(activity) && isDay(today) && activity < addDays(today, -14)) continue;
       }

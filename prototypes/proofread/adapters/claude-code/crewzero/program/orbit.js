@@ -2,7 +2,8 @@
 // 再放入有景深的傾斜橢圓空間（遠小近大、霧化、地面反射、視差）與循環方向（環上箭頭、前方回流弧）。
 // 真實規則：會話亮球、亮線、沿線粒子、HUD 掃描環、衛星、計數跳動、脈衝、漣漪、浮動標題只由真實資料事件驅動，密度跟並發數；
 //           環轉、箭頭漂移、呼吸、霧化、地面光屬氣氛層（冷色、慢、無粒子），閒置可動但不會被誤會成工作中。
-// 畫布資料屬性（供驗收）：data-lit、data-particles、data-two-hop、data-sub、data-moving、data-ai-channels、data-info-flows、data-human-pulse、data-floats、data-last-pulse、data-level。
+// J2 U13：Zero 暫停或 AI 工具未設定（data.zeroIdle）時收件線不流向 Zero（附錄丁第 15 項），data-inbox-flow 1／0。
+// 畫布資料屬性（供驗收）：data-inbox-flow、data-lit、data-particles、data-two-hop、data-sub、data-moving、data-ai-channels、data-info-flows、data-human-pulse、data-floats、data-last-pulse、data-level。
 (function () {
   'use strict';
   var NS = 'http://www.w3.org/2000/svg', TAU = Math.PI * 2;
@@ -110,7 +111,7 @@
       var lb = el('span', 'o-lb up'); lb.append(el('b', null, se.name + (se.main ? '（' + (n.mainL || '主線') + '）' : ''))); if (se.title) lb.append(el('i', 'idn', clip(se.title, 14))); var tk = se.state === 'working' && se.taskIds && se.taskIds.length ? ' · ' + taskLabel(se.taskIds[0]) : ''; lb.append(el('small', null, stateName(se.state) + tk)); nd.append(lb);
       nd.title = se.name + (se.title ? ' · ' + se.title : '') + ' · ' + (se.reason || stateName(se.state)) + (n.clickDetail ? '（' + n.clickDetail + '）' : '') + ' · ' + (se.brainItem && n['brain_' + se.brainItem] ? (n.clayMemberOf || '').replace('{item}', n['brain_' + se.brainItem]) : (n.clayMember || ''));
       nd.addEventListener('click', function () { if (d.onSession) d.onSession(se); });
-      st.append(nd); S.nodes.push({ el: nd, lb: lb, i: i, key: se.key, working: se.state === 'working', sub: se.state === 'working' ? (se.sub || 0) : 0, taskIds: se.taskIds || [], side: 'up', ang: S.prevAng && S.prevAng[se.key] != null ? S.prevAng[se.key] : null, born: !firstBuild && motionOK() && !(S.prevAng && S.prevAng[se.key] != null) ? performance.now() : 0, lastActive: se.lastActiveAt || '' });
+      st.append(nd); S.nodes.push({ el: nd, lb: lb, i: i, key: se.key, working: se.state === 'working', sub: se.state === 'working' ? (se.sub || 0) : 0, taskIds: se.taskIds || [], run: !!se.isRun, title: se.title || '', side: 'up', ang: S.prevAng && S.prevAng[se.key] != null ? S.prevAng[se.key] : null, born: !firstBuild && motionOK() && !(S.prevAng && S.prevAng[se.key] != null) ? performance.now() : 0, lastActive: se.lastActiveAt || '' });
       if (S.prevActive && S.prevActive[se.key] !== undefined && S.prevActive[se.key] !== (se.lastActiveAt || '')) flash(nd, 'recent', 320);
     });
     S.prevActive = {}; (d.sessions || []).forEach(function (se) { S.prevActive[se.key] = se.lastActiveAt || ''; });
@@ -130,7 +131,8 @@
       st.append(c); S.tasks.push({ el: c, id: t.id, kind: 'task' });
     });
     if (tmore > 0) { var tm = el('button', 'o-task more'); tm.type = 'button'; tm.append(el('span', 'tt', '＋' + tmore + ' ' + (n.moreTasks || '項更多'))); tm.addEventListener('click', function () { if (d.onTask) d.onTask(null); }); st.append(tm); S.tasks.push({ el: tm, id: 'more', kind: 'more' }); }
-    var unlinked = S.nodes.some(function (x) { return x.working && !x.taskIds.length && x.key !== 'more'; });
+    // J2 過關第 3 點：Zero 自己的開工（外殼紀錄沒有任務編號，例如今日一頁、處理交入）不算「未登記的工作」
+    var unlinked = S.nodes.some(function (x) { return x.working && !x.run && !x.taskIds.length && x.key !== 'more'; });
     // 任務卡多過五張：每張收成兩行（編號＋標題），唔會疊埋
     st.classList.toggle('dense', tasks.length + (tmore > 0 ? 1 : 0) + (unlinked ? 1 : 0) > 5);
     if (unlinked) { var ul = el('button', 'o-task unlinked'); ul.type = 'button'; ul.dataset.node = 'unlinked'; ul.append(el('span', 'tt', n.unlinkedWork || '未登記的工作')); ul.title = n.unlinkedHint || ''; ul.addEventListener('click', function () { if (d.onUnlinked) d.onUnlinked(); }); st.append(ul); S.tasks.push({ el: ul, id: 'unlinked', kind: 'unlinked' }); }
@@ -148,7 +150,9 @@
     // 底部狀態行
     var foot = el('div', 'o-foot'); var route = el('span', 'route', (n.orbit || '運作環')); route.append(el('i', 'cursor')); foot.append(route);
     var ws = S.nodes.filter(function (x) { return x.working; }), first = ws.map(function (x) { return x.taskIds[0]; }).filter(Boolean)[0], ft = first ? ((d.tasks || []).filter(function (t) { return t.id === first; })[0] || {}).title || '' : '';
-    foot.append(el('span', 'focus', d.connected === false ? (n.offlineFocus || '連線中斷 · 保留最後紀錄') : lv ? (n.act_working || '工作中') + ' · ' + (first ? (ft || taskLabel(first)) : ws.length + ' ' + (n.unlinkedFocus || '個 AI 對話在做未登記的工作')) : (n.idleFocus || '目前沒有 Zero 在工作')));
+    // J2 過關第 3 點：沒有任務時，只把外部會話算「未登記」；Zero 自己的開工寫它的工作名稱
+    var wsExt = ws.filter(function (x) { return !x.run && !x.taskIds.length; }), wsRun = ws.filter(function (x) { return x.run; })[0];
+    foot.append(el('span', 'focus', d.connected === false ? (n.offlineFocus || '連線中斷 · 保留最後紀錄') : lv ? (n.act_working || '工作中') + ' · ' + (first ? (ft || taskLabel(first)) : wsExt.length ? wsExt.length + ' ' + (n.unlinkedFocus || '個 AI 對話在做未登記的工作') : clip((wsRun && wsRun.title) || n.aiCore || 'Zero 團隊', 24)) : (n.idleFocus || '目前沒有 Zero 在工作')));
     var hb = el('span', 'hb'); hb.setAttribute('data-hb', '1'); hb.textContent = '讀回 0 秒前'; var lp = el('span', 'lp'); var l1 = el('b', null, '0'); l1.setAttribute('data-lit', '1'); var l2 = el('b', null, '0'); l2.setAttribute('data-pt', '1'); lp.append(document.createTextNode((n.litL || '工作連結') + ' '), l1, document.createTextNode(' · ' + (n.particlesL || '工作提示') + ' '), l2); foot.append(hb, lp, el('span', 'r', (n.taskUpdated || '任務更新') + ' ' + (d.updatedAt || '—')));
     st.append(foot); S.foot = foot;
   }
@@ -245,7 +249,7 @@
     S.chips.forEach(function (c) {
       var cp = S.pChip[c.kind]; if (!cp) return;
       if (c.kind === 'awaiting') { strokePath(g, mkPath([curve(cp, S.pHuman, 0)]), 'rgba(255,255,255,' + (c.count > 0 && live ? .12 : .07) + ')', 1); return; }
-      if (c.kind === 'inbox') { var ip = mkPath([curve(cp, S.pAI, .06)]), flow = live && (c.count > 0 || c.processing); strokePath(g, ip, 'rgba(153,215,188,' + (flow ? .3 : .08) + ')', 1); if (flow && animate) { var s = (fxT * (c.processing ? 90 : 60)) % (ip.len + 40); if (s <= ip.len) { trail(g, ip, s, 2.6, '153,215,188', 6, 6); infoDot(ip, s, '#d9fff2', '#99d7bc'); } } return; }
+      if (c.kind === 'inbox') { var ip = mkPath([curve(cp, S.pAI, .06)]), flow = live && !S.data.zeroIdle && (c.count > 0 || c.processing); S.cv.dataset.inboxFlow = flow ? '1' : '0'; strokePath(g, ip, 'rgba(153,215,188,' + (flow ? .3 : .08) + ')', 1); if (flow && animate) { var s = (fxT * (c.processing ? 90 : 60)) % (ip.len + 40); if (s <= ip.len) { trail(g, ip, s, 2.6, '153,215,188', 6, 6); infoDot(ip, s, '#d9fff2', '#99d7bc'); } } return; }
       var dpth = mkPath([curve(S.pAI, cp, -.06)]), fl = live && c.count > 0; strokePath(g, dpth, 'rgba(232,141,79,' + (fl ? .22 : .08) + ')', 1); if (fl && animate) { var s2 = (fxT * 50) % (dpth.len + 60); if (s2 <= dpth.len) { trail(g, dpth, s2, 2.6, '232,141,79', 6, 6); infoDot(dpth, s2, '#ffddbc', '#e88d4f'); } }
     });
     // 會話鏈路：AI → 會話 → 任務（兩段連續）；每條亮線粒子 clamp(1+並發,1,4)
@@ -254,7 +258,7 @@
       if (nd.key === 'more') { strokePath(g, mkPath([curve(S.pAI, nd, i % 2 ? .07 : -.07)]), 'rgba(255,255,255,.06)', 1, [3, 5]); return; }
       var sp = { x: nd.x, y: nd.y }, bowA = i % 2 ? .07 : -.07, bowB = i % 2 ? -.1 : .1, working = nd.working, dpa = .6 + .4 * nd.dp;
       var targets = nd.taskIds.map(function (id) { return anchor('task:' + id, sp); }).filter(Boolean);
-      if (working && !targets.length) { var u = anchor('unlinked', sp); if (u) targets.push(u); }
+      if (working && !nd.run && !targets.length) { var u = anchor('unlinked', sp); if (u) targets.push(u); }
       if (!targets.length) { strokePath(g, mkPath([curve(S.pAI, sp, bowA)]), working ? 'rgba(232,141,79,' + (.5 * dpa).toFixed(2) + ')' : 'rgba(255,255,255,' + (.075 * dpa).toFixed(3) + ')', working ? 1.3 : 1, working ? null : [3, 5]); if (working) lit++; return; }
       targets.forEach(function (tp, k) {
         var path = mkPath([curve(S.pAI, sp, bowA), curve(sp, tp, bowB)]);

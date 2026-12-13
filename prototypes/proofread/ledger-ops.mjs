@@ -3,7 +3,6 @@
 // 規矩：不改傳入的 state（先複製）；同一事件做兩次，結果與做一次相同（冪等）；失敗或拒絕時回傳原樣（內容相同）。
 
 import { PACE_KEYS, SPRINT_MAX_DAYS, applyPaceOps, addDays as paceAddDays } from './pace-lib.mjs';
-import { cardById, pauseCard, resumeCard, rolesKey } from './roles-ops.mjs';
 
 const clone = x => (x === undefined ? x : JSON.parse(JSON.stringify(x)));
 const isDay = v => {
@@ -18,6 +17,8 @@ const clip = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n
 // 日期先後只接受實在的曆日，避免 2 月 30 日或收件時間混入依據日期。
 const realDay = value => isDay(value) ? String(value) : '';
 export const isRelativeWhy = why => /由(?!於)(?:[『「][^『「』」]+[』」]|[^『「』」，。、；\s]{1,8})換算/.test(String(why || ''));
+// 取出「由『下星期一』換算」裏的原文說法（式樣與 isRelativeWhy 相同，只加擷取）；沒有便回空字串。
+export const relativePhraseOf = text => { const m = /由(?!於)(?:[『「]([^『「』」]+)[』」]|([^『「』」，。、；\s]{1,8}))換算/.exec(String(text || '')); return m ? (m[1] || m[2]).trim() : ''; };
 
 // 只比較日期，不比較說法內容；呼叫者已先排除內容相同的項目。
 export function compareByDate({ basisDate, basisAssumed, hasCurrent, currentDate, currentAssumed, newestDate } = {}) {
@@ -35,18 +36,25 @@ export function compareByDate({ basisDate, basisAssumed, hasCurrent, currentDate
 }
 
 // 個別說法的日期必須可由事件日期或引句支持，才可取代事件本身的日期。
+// 文字內逐字寫明這一日（唯一定義處）：認 YYYY-MM-DD、中文「M 月 D 日」及「YYYY 年 M 月 D 日」，有沒有空格都認（「2026年12月1日」亦算）；
+// 前後不可再接數字，免得「1 月 1 日」誤中「11 月 1 日」。「7/12」一類有歧義，不認。會議紀錄行另有 run.mjs minuteLineHasDate（必須有年份）。
+export function textHasDay(text, day) {
+  const real = realDay(day);
+  if (!real) return false;
+  const [year, monthText, dayText] = real.split('-');
+  const month = String(Number(monthText)), date = String(Number(dayText)), t = String(text || '');
+  // 月、日可補零（「11月08日」）；沒寫年份的寫法前面不可緊接另一個年份（「2025年11月8日」不算 2026 年）
+  const dateOnly = new RegExp('(?<!\\d)(?<!年\\s*)0?' + month + '\\s*月\\s*0?' + date + '\\s*日(?!\\d)');
+  const fullChinese = new RegExp('(?<!\\d)' + year + '\\s*年\\s*0?' + month + '\\s*月\\s*0?' + date + '\\s*日(?!\\d)');
+  return dateOnly.test(t) || fullChinese.test(t) || t.includes(real);
+}
 export function checkAsOf(asOf, { eventDate, dateAssumed, quote, why } = {}) {
   const day = realDay(asOf);
   if (!day || isRelativeWhy(why)) return '';
   const eventDay = realDay(eventDate);
   if (eventDay && dateAssumed !== true) return day <= eventDay ? day : '';
   if (dateAssumed !== true) return day;
-  const [year, monthText, dayText] = day.split('-');
-  const month = String(Number(monthText)), date = String(Number(dayText));
-  const text = String(quote || '');
-  const dateOnly = new RegExp('(?:^|[^\\d])' + month + '\\s*月\\s*' + date + '\\s*日(?!\\d)');
-  const fullChinese = new RegExp('(?:^|[^\\d])' + year + '\\s*年\\s*' + month + '\\s*月\\s*' + date + '\\s*日(?!\\d)');
-  return dateOnly.test(text) || fullChinese.test(text) || text.includes(day) ? day : '';
+  return textHasDay(quote, day) ? day : '';
 }
 
 const inputDate = input => input && input.dateAssumed !== true ? realDay(input.eventDate) : '';
@@ -163,9 +171,10 @@ export function mergeInPlace(target, source) {
 
 export const CONVERT_REASONS = ['ok', 'legacy', 'encrypted', 'too-big', 'corrupt', 'empty'];
 export const LINK_KINDS = ['google-doc', 'google-sheet', 'google-slides'];
-export const LINK_REASONS = ['not-shared', 'not-found', 'too-big', 'timeout', 'blocked-redirect', 'network'];
+export const LINK_REASONS = ['not-shared', 'not-found', 'too-big', 'timeout', 'blocked-redirect', 'network', 'too-many'];
 const relJoin = (dir, name) => (dir ? dir.replace(/\\/g, '/').replace(/\/+$/, '') + '/' : '') + name;
 
+export const unreadPagesOf = v => (Array.isArray(v) ? v : []).filter(n => Number.isInteger(n) && n > 0 && n <= 100000).slice(0, 200);
 // 收件說明檔（inbox/<ref>-note-<類型>-meta.json）核對成乾淨的 meta；任何不合規欄位直接丟掉（說明檔來自本機伺服器，但仍不信任其內容格式）
 export function cleanMeta(raw) {
   const m = raw && typeof raw === 'object' ? raw : {};
@@ -178,9 +187,13 @@ export function cleanMeta(raw) {
     if (isDay(x.readOn)) o.readOn = x.readOn;
     if (LINK_KINDS.includes(x.kind)) o.kind = x.kind;
     if (CONVERT_REASONS.includes(x.convert)) o.convert = x.convert;
+    // J1 單元 14（SYN-G6-1）：PDF 未能讀出的頁（頁碼，最多 200 個）
+    const pages = unreadPagesOf(x.unreadPages);
+    if (pages.length) o.unreadPages = pages;
     return o;
   }).filter(Boolean);
-  const linkErrors = (Array.isArray(m.linkErrors) ? m.linkErrors : []).slice(0, 10).map(x => x && typeof x === 'object' && str(x.url, 300) && LINK_KINDS.includes(x.kind) && LINK_REASONS.includes(x.reason) ? { url: x.url, kind: x.kind, reason: x.reason } : null).filter(Boolean);
+  // J1 單元 14（R4）：原本只留 10 條，超出上限而略過的連結多過 10 條時會靜靜丟失；文字最多 4000 字、每條 Google 連結最少約 55 字，連同連結欄 10 條最多約 81 條，留 200 條即不會丟
+  const linkErrors = (Array.isArray(m.linkErrors) ? m.linkErrors : []).slice(0, 200).map(x => x && typeof x === 'object' && str(x.url, 300) && LINK_KINDS.includes(x.kind) && LINK_REASONS.includes(x.reason) ? { url: x.url, kind: x.kind, reason: x.reason } : null).filter(Boolean);
   return { ...(m.source === 'chat' ? { source: 'chat' } : {}), fileInfo, linkErrors };
 }
 
@@ -205,7 +218,7 @@ export function registerInput(state, ev) {
   const fileInfo = meta.fileInfo.filter(x => have.has(x.name) && !sidecars.has(x.name)).map(x => {
     const o = { file: relJoin(ev.dir, x.name) };
     if (x.text && have.has(x.text)) o.text = relJoin(ev.dir, x.text);
-    for (const k of ['url', 'readOn', 'kind', 'convert']) if (x[k]) o[k] = x[k];
+    for (const k of ['url', 'readOn', 'kind', 'convert', 'unreadPages']) if (x[k]) o[k] = x[k];
     return o;
   });
   const previous = (Array.isArray(s.inputs) ? s.inputs : []).find(i => i && i.id === ev.id);
@@ -214,7 +227,8 @@ export function registerInput(state, ev) {
     previous.files = files;
     if (fileInfo.length) previous.fileInfo = fileInfo; else delete previous.fileInfo;
     if (meta.linkErrors.length) previous.linkErrors = meta.linkErrors; else delete previous.linkErrors;
-    previous.corrections = [...(Array.isArray(previous.corrections) ? previous.corrections : []), { at: ev.receivedAt, by: 'system', how: 'reRegister', field: 'files', from: previousFiles, to: files }];
+    // 附件真的變了才記更正（嚴重缺陷 G1-16：同一次每週訪問登記兩次，曾記下沒有發生的附件更正）
+    if (JSON.stringify(previousFiles || []) !== JSON.stringify(files)) previous.corrections = [...(Array.isArray(previous.corrections) ? previous.corrections : []), { at: ev.receivedAt, by: 'system', how: 'reRegister', field: 'files', from: previousFiles, to: files }];
     return s;
   }
   const input = { id: ev.id, kind: ['inbox', 'interview'].includes(ev.kind) ? ev.kind : 'inbox', ...(ev.via !== undefined ? { via: ev.via } : {}), title: ev.title, file: ev.file || '', files, ...(ev.eventDate ? { eventDate: ev.eventDate } : {}), ...(ev.dateAssumed === true ? { dateAssumed: true } : {}), receivedAt: ev.receivedAt, status: ['unprocessed', 'awaitingFounder'].includes(ev.status) ? ev.status : 'unprocessed', effects: [],
@@ -249,6 +263,7 @@ export function addEffect(state, inputId, eff) {
   if (eff.before) e.before = String(eff.before);
   if (eff.after) e.after = String(eff.after);
   if (eff.dueAt) e.dueAt = eff.dueAt;
+  if (eff.edit === 'revenue') e.edit = 'revenue';   // J1 單元 18：價錢說法的提示附「改收入一格」
   input.effects.push(e);
   return s;
 }
@@ -292,6 +307,35 @@ export function refreshSnapshot(state, { inputId, n, fresh }) {
 /* ---------- out/event.json 新欄位核對（回傳錯誤清單；通過時一併回傳整理後的內容） ---------- */
 
 // read：{ summary, highlights: [{ text, page?, file? }] }；styleIssues 是 NAMES.styleIssues（創辦人看得到的字句要過口語／術語／編號檢查）
+// J2 K1：命中是英文欄位名、內部用語或編號，而且命中處整段英數符號連續字串（例如 @beans_monthly、整個網址）逐字見於原文（不在更長的字詞之內）才算引述原文、可放行；其餘一律照擋（正面規則：只認得出才放行）
+export function quotedFromSource(text, issue, sources) {
+  if (!issue || !['field', 'jargon', 'code'].includes(issue.kind) || !issue.term) return false;
+  const original = Array.isArray(sources) ? sources.map(String) : [];
+  const value = String(text || ''), term = String(issue.term);
+  let at = value.indexOf(term), found = false;
+  while (at !== -1) {
+    found = true;
+    let start = at, end = at + term.length;
+    while (start > 0 && /[!-~]/.test(value[start - 1])) start--;
+    while (end < value.length && /[!-~]/.test(value[end])) end++;
+    const run = value.slice(start, end);
+    const supported = original.some(source => {
+      let pos = source.indexOf(run);
+      while (pos !== -1) {
+        if (!/[A-Za-z0-9_]/.test(source[pos - 1] || '') && !/[A-Za-z0-9_]/.test(source[pos + run.length] || '')) return true;
+        pos = source.indexOf(run, pos + 1);
+      }
+      return false;
+    });
+    if (!supported) return false;
+    at = value.indexOf(term, at + term.length);
+  }
+  return found;
+}
+export function styleIssuesExcept(styleIssues, sources) {
+  return text => styleIssues(text).filter(issue => !quotedFromSource(text, issue, sources));
+}
+
 export function checkRead(read, { delivered = [], styleIssues = () => [] } = {}) {
   if (read == null) return { ok: true, read: null, errors: [] };
   const errors = [];
@@ -376,25 +420,21 @@ export function fullTextSuffix(entry, suffix) {
   return entry.fullText === true ? '' : suffix;
 }
 
-/* ---------- 0.41.0 創辦人操作（節奏、暫停 Zero、崗位暫停／恢復、重新擬崗位）的伺服器核對 ----------
+/* ---------- 0.41.0 創辦人操作（節奏、暫停 Zero）的伺服器核對 ----------
    凍結表見 docs/evidence/zero-roles-2026-11-08/impl-contract.md 第 2 節。純函數：只收操作、帳本狀態、待套用操作及今日日期。
-   「已暫停才接受」之類的狀態核對，先把尚未合併的同類操作按次序重播到帳本上再判斷，所以同一批連按（暫停兩次、暫停後再暫停同一卡）不會重複接受。 */
-export const ROLES_OPS = { setPace: ['pace', 'sprintUntil'], pauseZero: [], resumeZero: [], rolePause: ['reason'], roleResume: [], rolesSync: [] };
+   「已暫停才接受」之類的狀態核對，先把尚未合併的同類操作按次序重播到帳本上再判斷。 */
+export const ROLES_OPS = { setPace: ['pace', 'sprintUntil'], pauseZero: [], resumeZero: [] };
 export const ROLES_OP_NAMES = Object.keys(ROLES_OPS);
 export function replayRolesOps(state, ops) {
   let s = state || {};
   for (const op of Array.isArray(ops) ? ops : []) {
     if (!op || typeof op !== 'object' || !ROLES_OP_NAMES.includes(op.op)) continue;
-    const v = op.value && typeof op.value === 'object' ? op.value : {};
     if (op.op === 'setPace' || op.op === 'pauseZero' || op.op === 'resumeZero') s = applyPaceOps(s, [op], {});
-    else if (op.op === 'rolePause') s = pauseCard(s, { teammateId: op.target, reason: v.reason || '', now: op.at || '' });
-    else if (op.op === 'roleResume') s = resumeCard(s, { teammateId: op.target, now: op.at || '' });
-    else s = { ...s, rolesSync: { ...(s.rolesSync || {}), requested: true } };
   }
   return s;
 }
-// 回 { ok: true, value }（value 是要存進隊列的整理後欄位）或 { ok: false }。rolesPackOpen：已有未答完的崗位確認題包（由伺服器讀題目包得出）
-export function checkRolesOp(op, target, value, state, { pending = [], today = '', rolesPackOpen = false } = {}) {
+// 回 { ok: true, value }（value 是要存進隊列的整理後欄位）或 { ok: false }。
+export function checkRolesOp(op, target, value, state, { pending = [], today = '' } = {}) {
   const bad = { ok: false };
   if (!ROLES_OP_NAMES.includes(op) || typeof target !== 'string') return bad;
   const v = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -412,24 +452,5 @@ export function checkRolesOp(op, target, value, state, { pending = [], today = '
   }
   if (op === 'pauseZero') return target === 'company' && !paused ? { ok: true, value: {} } : bad;
   if (op === 'resumeZero') return target === 'company' && paused ? { ok: true, value: {} } : bad;
-  if (op === 'rolesSync') {
-    const rs = eff.rolesSync || {};
-    // 概覽已確認（此版有擬崗位依據）、沒有未答的崗位題、未在擬崗位中（已要求、或還有排隊未出的卡）
-    if (target !== 'roles' || !rolesKey(eff) || eff.demo === true || rolesPackOpen || rs.requested || (Array.isArray(rs.pending) && rs.pending.length)) return bad;
-    return { ok: true, value: {} };
-  }
-  // rolePause／roleResume：target 是崗位卡編號，卡必須存在
-  const card = target ? cardById(eff, target) : null;
-  if (!card) return bad;
-  if (op === 'rolePause') {
-    if (!['planned', 'enabled'].includes(card.lifecycle || 'planned')) return bad;
-    let reason = '';
-    if (v.reason != null) {
-      if (typeof v.reason !== 'string') return bad;
-      reason = v.reason.trim();
-      if (reason.length > 80) return bad;
-    }
-    return { ok: true, value: reason ? { reason } : {} };
-  }
-  return card.lifecycle === 'paused' ? { ok: true, value: {} } : bad;
+  return bad;
 }

@@ -1,10 +1,10 @@
 ---
 name: dashboard
-description: "打開 CrewZero（創辦人每日唯一入口：先停在「公司現況」，頁內有待決事項、業務路徑、未來兩星期日程、工作看板、時間線、Zero 團隊現況）。Use when the founder asks to open CrewZero, dashboard, 看板, 時間線, 日程 or 待決事項 (e.g. 「打開 CrewZero」, /crewzero:dashboard in Claude Code, $crewzero:dashboard in Codex, /dashboard in Antigravity), or uses the older names 「打開 Founder Desk」「營運監察台」「決定紀錄」「公司概覽」 (these now all mean opening CrewZero), wants to see the fictional demo (「睇示範」), or says 「我唔知點做」「卡住」「點用」「CrewZero 出錯」「打唔開」「下一步做乜」. Also use whenever you need the founder to decide something or supply information: put the questions into CrewZero as a question pack instead of asking in chat."
+description: "打開 CrewZero（創辦人每日唯一入口：先停在「公司現況」，頁內有待決事項、業務路徑、未來兩星期日程、工作看板、Zero 團隊現況）。Use when the founder asks to open CrewZero, dashboard, 看板, 時間線, 日程 or 待決事項 (e.g. 「打開 CrewZero」, /crewzero:dashboard in Claude Code), or uses the older names 「打開 Founder Desk」「營運監察台」「決定紀錄」「公司概覽」 (these now all mean opening CrewZero), wants to see the fictional demo (「睇示範」), or says 「我唔知點做」「卡住」「點用」「CrewZero 出錯」「打唔開」「下一步做乜」. Also use whenever you need the founder to decide something or supply information: put the questions into CrewZero as a question pack instead of asking in chat."
 ---
 
 <!--
-CrewZero 插件入面嘅每日入口指令（只係轉接層，核心係項目入面安裝資料夾嘅 ask.mjs；Claude Code、Codex、Antigravity 三種工具同一份）。
+CrewZero 插件入面嘅每日入口指令（只係轉接層，核心係項目入面安裝資料夾嘅 ask.mjs）。第一版只支援 Claude Code（2026-12-02 收起 Codex 及 Antigravity）。
 創辦人每日只用呢一個入口：打開 CrewZero，先停喺公司現況，頁內有待決事項同作答位置。呢個檔唔寫任何本機絕對路徑。
 -->
 
@@ -14,7 +14,9 @@ CrewZero 係創辦人睇公司日常運作同做決定嘅頁面：生意行到�
 
 由你而家對話嘅工作資料夾開始，逐層向上搵：先搵 `crewzero/ask.mjs`，搵唔到再搵 `startup-os/ask.mjs`（改名前裝嘅舊版安裝）。用搵到嗰個；佢所在嘅資料夾（`crewzero` 或 `startup-os`）就係安裝位置（下面寫做 `<安裝>`）。
 
-兩個都搵唔到：講「這個項目未安裝 CrewZero」，請創辦人輸入安裝指令（按佢用緊嘅工具：Claude Code `/crewzero:install`、Codex `$crewzero:install`、Antigravity `/install`）安裝，然後停。唔好用其他位置嘅安裝代替。
+兩個都搵唔到：講「這個項目未安裝 CrewZero」，請創辦人輸入安裝指令 `/crewzero:install` 安裝，然後停。唔好用其他位置嘅安裝代替。
+
+搵到嘅係舊版（`<安裝>/VERSION` 低於 0.50.0、讀唔到，或者係 `startup-os/`）：打開照舊交畀舊程式（下面嘅命令一樣），但唔好提議更新；舊版照舊運作，新版唔讀舊資料。
 
 ## 創辦人想打開 CrewZero
 
@@ -28,7 +30,7 @@ CrewZero 係創辦人睇公司日常運作同做決定嘅頁面：生意行到�
 
 1. 先跟「先搵安裝位置」搵 `<安裝>`；搵唔到就請佢安裝，然後停。
 2. 搵到：先執行 `node "<安裝>/ask.mjs" --status`。用兩三句白話轉述目前情況、下一步同重新打開方法，然後執行 `node "<安裝>/ask.mjs" --dashboard` 打開頁面。
-3. 如果係生意問題，例如應該先做乜或者點樣揀：建議創辦人用「和 Zero 討論」慢慢傾，按佢用緊嘅工具寫打法（Claude Code `/crewzero:discuss`、Codex `$crewzero:discuss`、Antigravity `/discuss`，亦可以直接講「和 Zero 討論」），唔好叫佢去頁面按「需要幫助」，亦唔好喺對話逐條問。
+3. 如果係生意問題，例如應該先做乜或者點樣揀：建議創辦人用「和 Zero 討論」慢慢傾，打法係 `/crewzero:discuss`，亦可以直接講「和 Zero 討論」，唔好叫佢去頁面按「需要幫助」，亦唔好喺對話逐條問。
 
 ## 打開失敗
 

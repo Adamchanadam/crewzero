@@ -60,6 +60,14 @@
     "relative": ".claude/settings.local.json",
     "content": "{\"permissions\":{\"allow\":[\"Bash\"]}}"
   },
+  "loginProbe": {
+    "args": [
+      "auth",
+      "status"
+    ],
+    "okExit": 0
+  },
+  "loginHint": "在這部電腦打開終端機（Windows 按「開始」，輸入 PowerShell 再按 Enter），輸入 claude 再按 Enter，照畫面重新登入",
   "required": {
     "mustHave": [
       "--restricted",

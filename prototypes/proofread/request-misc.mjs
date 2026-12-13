@@ -28,7 +28,10 @@ export function writeRequestMisc(state, pack, store, { now } = {}) {
   const allOthersAnswered = questions.filter(q => q.row?.op !== 'misc' && !q.closed).every(q => !!answers[q.id]);
   const input = (state.inputs || []).find(item => item.id === inputId);
   const hasEffect = id => (input?.effects || []).some(effect => effect.packId === pack.id && effect.rowId === id);
-  const effect = (q, targetId, how) => ({ targetKind: 'misc', targetId, packId: pack.id, rowId: q.id, how, change: ui.fbRecorded });
+  // J1 單元 17：記下的雜項在回饋卡寫出那句並帶原句（供「補一句交 Zero」）；略過及舊的重新交給照舊
+  // 日子只帶創辦人選定的（假定的不帶，規則 R5）
+  const kept = row => { const t = String(row?.to?.text || '').trim(); return t ? { change: ui.fbMiscKept.replace('{t}', Array.from(t).slice(0, 60).join('')), quote: Array.from(t).slice(0, 200).join(''), ...(row.basisDate && row.basisAssumed !== true ? { basisDate: row.basisDate } : {}) } : { change: ui.fbRecorded }; };
+  const effect = (q, targetId, how) => ({ targetKind: 'misc', targetId, packId: pack.id, rowId: q.id, how, ...(how === 'add' ? kept(q.row) : { change: ui.fbRecorded }) });
   for (const q of misc) {
     if (q.closed) { result.closed.push(q.id); continue; }
     const answer = answers[q.id];

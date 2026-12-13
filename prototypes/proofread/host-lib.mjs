@@ -8,13 +8,16 @@ import { dataDirs, readJSON, writeJSON, localIso, NAMES } from './ask-lib.mjs';
 // 只接受這個完整設定值；不可藉 required.pairs 同步改動而放寬權限。
 const AGY_SETTINGS = '{"permissions":{"deny":["command(*)","read_url(*)","execute_url(*)","mcp(*)","unsandboxed(*)","read_file({agyHome}/)"]},"allowNonWorkspaceAccess":false,"enableTerminalSandbox":true}';
 
+// 第一版只支援 Claude Code（2026-12-02 收起決定稿第 11 項）：Codex 背景工作擋不住讀取工作資料夾以外的檔（需求 R7），Antigravity 第一版不提供。
+// codex.json、agy.json 及下面的限制程式保留，日後根修讀出界並實測後才把它們加回這張清單。
+export const SUPPORTED_HOSTS = ['claude'];
 export function hosts(root) {
   const hostDir = path.join(root, 'adapters', 'hosts');
   let list = [];
   // 測試／示範指定宿主時只載入該檔，避免零費用測試觸碰電腦已安裝的真 AI 工具。
   if (process.env.SOS_ADAPTER) list = [path.resolve(process.env.SOS_ADAPTER)];
   else try { list = fs.readdirSync(hostDir).filter(f => f.endsWith('.json')).sort().map(f => path.join(hostDir, f)); } catch { }
-  return [...new Set(list)].map(file => { const h = readJSON(file, null); if (!h || (!process.env.SOS_ADAPTER && (typeof h.id !== 'string' || h.id === 'test'))) return null; return { ...h, id: process.env.SOS_ADAPTER ? h.id || 'test' : h.id, file, root }; }).filter(Boolean);
+  return [...new Set(list)].map(file => { const h = readJSON(file, null); if (!h || (!process.env.SOS_ADAPTER && (typeof h.id !== 'string' || h.id === 'test' || !SUPPORTED_HOSTS.includes(h.id)))) return null; return { ...h, id: process.env.SOS_ADAPTER ? h.id || 'test' : h.id, file, root }; }).filter(Boolean);
 }
 // 模型表唔影響安全限制；安全範本任何改動都要重新認證，舊雜湊只會失效一次。
 export const hashHost = h => crypto.createHash('sha256').update(JSON.stringify(['v2', h.command, h.args, h.chat?.args || null, h.env || null, h.sandboxProbe || null, h.required || null, h.modelsProbe || null, h.modelsCache || null, h.loginProbe || null, h.versionArgs || null, h.certify || null])).digest('hex');
@@ -25,6 +28,24 @@ export function webAccess(h) {
   if (h?.id === 'codex') { const v = (h.args || []).find(x => /^web_search=/.test(String(x))); return /^(?:web_search="(?:live|indexed)")$/.test(v || '') ? 'search+read' : v === 'web_search="cached"' ? 'search' : 'none'; }
   const a = h?.args || [], i = a.indexOf(h?.required?.toolsFlag || '--tools'), tools = i < 0 ? [] : String(a[i + 1] || '').split(',');
   return tools.includes('WebFetch') ? 'search+read' : tools.includes('WebSearch') ? 'search' : 'none';
+}
+// J2 乙段單元 8：寫判斷一步在工具層不可上網（之前只靠說明一句）。只對 Claude 類（有工具清單旗標）拿走上網工具：
+// 工具清單去掉 WebSearch、WebFetch，允許清單去掉同兩項（清單空了連旗標一併拿走）；禁止本機網段的條目照留。回新的臨時設定，不改原設定及認證紀錄。
+// Codex、agy 類照舊（其必須設定要求上網，拿走會令 restrictions 不通過；SUPPORTED_HOSTS 只有 claude）
+export function withoutWebTools(h) {
+  const r = (h && h.required) || {};
+  if (!h || h.id === 'codex' || h.id === 'agy') return h;
+  const flag = r.toolsFlag || '--tools';   // 與 webAccess 同一認法（沒有寫明即 --tools）
+  const web = new Set(r.webTools || ['WebSearch', 'WebFetch']), args = [...(h.args || [])];
+  const i = args.indexOf(flag);
+  if (i >= 0 && args[i + 1]) args[i + 1] = String(args[i + 1]).split(',').filter(t => !web.has(t)).join(',');
+  const ai = args.indexOf('--allowedTools');
+  if (ai >= 0) {
+    let end = ai + 1; while (end < args.length && !String(args[end]).startsWith('--')) end++;
+    const keep = args.slice(ai + 1, end).filter(t => !web.has(t));
+    args.splice(ai, end - ai, ...(keep.length ? ['--allowedTools', ...keep] : []));
+  }
+  return { ...h, args };
 }
 // Windows：npm 裝嘅 AI 工具（例如 codex）喺 PATH 只係 .cmd 啟動殼；Node 唔經命令殼開唔到 .cmd，而經命令殼開會令提示文字被當指令解讀。
 // 所以喺 PATH 搵到 .cmd／.bat 就解析出殼背後嘅 node 腳本（或者 .exe）直接開；解析唔到就當未安裝，why 寫明原因。認證雜湊照舊用宿主檔原本嘅 command。
@@ -271,8 +292,10 @@ export function login(h) {
   if (!prepared.handoff.ok) { prepared.cleanup(); return false; }
   try {
     const r = spawnSync(c.command, [...c.prefix, ...probe.args.map(String)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 15000, env: prepared.env });
+    // J2 登入提示：只有工具真的回了退出碼才判斷；逾時或未能執行（status 不是整數）＝不知道，不當未登入（免機器忙時誤報登入過期）
+    if (!Number.isInteger(r.status)) return null;
     return r.status === (Number.isInteger(probe.okExit) ? probe.okExit : 0);
-  } catch { return false; } finally { prepared.cleanup(); }
+  } catch { return null; } finally { prepared.cleanup(); }
 }
 function normalizedArgs(args, required) {
   const aliases = new Map();
@@ -410,6 +433,8 @@ export function certified(root, ledger) {
   if (!cert) return { code: 'none', reason: 'AI 工具未設定，設定好之後會自動繼續' };
   const h = hosts(root).find(x => x.id === cert.host || x.file === cert.host);
   const changed = { code: 'changed', reason: 'AI 工具設定已變更，須重新認證' };
+  // 之前認證的是已收起的工具（例如 Codex）：照實寫原因；不帶 versionOnly，不會觸發自動重新認證
+  if (!h && !process.env.SOS_ADAPTER && cert.host && !SUPPORTED_HOSTS.includes(cert.host)) return { ...changed, reason: 'AI 工具設定已變更：第一版只支援 Claude Code，請改用 Claude Code 並重新認證' };
   clearCliTrust(h);
   if (!h || !restrictions(h) || hashHost(h) !== cert.argsHash || !cert.version) return changed;
   const current = version(h);
@@ -464,6 +489,16 @@ function hasOutput(dir) {
   try { return fs.readdirSync(dir, { withFileTypes: true }).some(e => e.isDirectory() ? hasOutput(path.join(dir, e.name)) : true); }
   catch (e) { return e.code !== 'ENOENT'; }
 }
+// J2 根修 R0：一次 AI 工作實際上網搜尋幾次（只作量度，不作把關）。
+// Claude 的搜尋可能記在副模型名下（試用 11-29 商機掃描：haiku 3 次、主模型 0 次），所以各模型相加；
+// 沒有分模型用量才讀 usage.server_tool_use；逐行事件格式（Codex、agy）量不到，回 null，不當 0。
+export function webSearchCount(meta) {
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta.events)) return null;
+  const counts = Object.values(meta.modelUsage && typeof meta.modelUsage === 'object' ? meta.modelUsage : {}).map(m => m?.webSearchRequests).filter(n => Number.isFinite(n));
+  if (counts.length) return counts.reduce((a, b) => a + b, 0);
+  const n = meta.usage?.server_tool_use?.web_search_requests;
+  return Number.isFinite(n) ? n : null;
+}
 function actualModel(h, meta) {
   if (h.outputFormat !== 'jsonl' && h.outputFormat !== 'stream-json') return Object.entries(meta?.modelUsage || {}).sort((a, b) => Number(b[1]?.costUSD || 0) - Number(a[1]?.costUSD || 0))[0]?.[0] || '';
   // 只認事件實際提供嘅欄位，唔由請求參數估。
@@ -497,7 +532,10 @@ export const AI_FAIL = {
   loggedOut: 'AI 工具的登入已失效。請在你的 AI 工具重新登入，再按「重試」。',
   generic: 'AI 工具未能完成這項工作。請再按一次「重試」；仍然失敗，請到「系統設定」重新認證 AI 工具。'
 };
-function failedReason(h) { return h?.loginProbe && login(h) === false ? AI_FAIL.loggedOut : AI_FAIL.generic; }
+// J2 登入提示：宿主檔有 loginHint（已核實該工具用電腦預設的登入資料）時，寫出工具名稱及一步步做法；否則用通用的登入句。
+// 探測分不出「從未登入」及「已過期」，所以寫「未登入或登入已過期」。
+export const loggedOutReason = h => h?.loginHint ? `${h.label || h.name || 'AI 工具'} 未登入或登入已過期。請${h.loginHint}；完成後按「重試」。` : AI_FAIL.loggedOut;
+function failedReason(h) { return h?.loginProbe && login(h) === false ? loggedOutReason(h) : AI_FAIL.generic; }
 export async function execute(h, sandbox, prompt, opts = {}) {
   clearCliTrust(h, sandbox);
   if (!restrictions(h)) return { ok: false, reason: 'AI 工具的限制設定不完整。' };
@@ -506,7 +544,8 @@ export async function execute(h, sandbox, prompt, opts = {}) {
   const chosen = opts.certify ? candidates[0] : opts.model === undefined ? pickModel(h, role, { sandbox }) : candidates.find(c => c.model === (typeof opts.model === 'string' ? opts.model : opts.model?.model));
   let model = chosen, result;
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (opts.onStart && opts.onStart({ model, attempt }) === false) return { ok: false, reason: NAMES.ui.skip_budgetExhausted };
+    // J2 U3：onStart 回傳 false＝今日次數用完；回傳字串＝以該字串作原因（例如啟動紀錄寫不入），兩者都不開 AI
+  if (opts.onStart) { const go = opts.onStart({ model, attempt }); if (go === false || typeof go === 'string') return { ok: false, reason: typeof go === 'string' ? go : NAMES.ui.skip_budgetExhausted }; }
     clearCliTrust(h, sandbox);
     if (!restrictions(h)) return { ok: false, reason: 'AI 工具的限制設定不完整。' };
     result = await executeOnce(h, sandbox, prompt, { ...opts, role, ...(model ? { model } : {}) });
@@ -515,7 +554,7 @@ export async function execute(h, sandbox, prompt, opts = {}) {
     model = next;
   }
   if (Number.isInteger(result.code)) recordModel(h, sandbox, role, model, result.meta);
-  return result;
+  return { ...result, webSearches: webSearchCount(result.meta) };
 }
 function executeOnce(h, sandbox, prompt, opts) {
   const args = buildArgs(h, sandbox, prompt, opts);

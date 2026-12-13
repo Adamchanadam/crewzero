@@ -12,8 +12,7 @@ const SHORT = new Set(['如前', '如上', '同上', '同前']);
 const PUNCT = '，。；：、！？（）()「」『』\\s';
 export const forbiddenHits = text => { const t = String(text || ''); return FORBIDDEN.filter(w => SHORT.has(w) ? new RegExp(`(?<!例)${w}([${PUNCT}]|$)`, 'm').test(t) : t.includes(w)); };
 export const FIRST_STEP_PREFIX = '先完整讀一次第三段列出的檔，再';
-export const STOP_TEXT = ['做完即停，不做其他事。', '做不到時在收據寫清等候甚麼（等誰、等哪件事）。', '要創辦人決定或提供的事，一律寫成問題包，不寫在產出內等人發現。', '不可對外聯絡、發送或承諾任何事；訊息一律是草稿，開頭寫「草稿，未發送」。', '不假設文件沒有寫的事實；不知道就寫「要確認」。'];
-const PROOFREAD_STOP = ['做完即停。', '來源內找不到便寫「未能核對」，不要猜。', '不提出新問題給創辦人。'];
+export const STOP_TEXT = ['做完即停，不做其他事。', '做不到時在收據寫清等候甚麼（等誰、等哪件事）。', '要創辦人決定或提供的事，一律寫成問題包，不寫在產出內等人發現。', '不可對外聯絡、發送或承諾任何事；不擬對外文字稿，只交要點及事實，交接包第一行寫「要點及事實：成品請用你慣用的 AI 工具做（未發送）。」（格式見「交接包格式」一段）', '不假設文件沒有寫的事實；公開查得到的先查（見「先研究，才問、才交」一段），只有創辦人知道的才寫「要確認」。'];
 
 const line = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 const bullets = (arr, empty = '（沒有）') => { const l = (arr || []).map(line).filter(Boolean); return l.length ? l.map(x => '- ' + x).join('\n') : empty; };
@@ -24,34 +23,25 @@ const quotedBullets = (arr, empty) => bullets((arr || []).map(quoted).filter(Boo
 
 /* ---------- 組裝（Z24）。parts 由外殼從公司紀錄機械填入：
    { station: { short, event, doneWhen }, task: { title, next }, role: { title, deliverables, bounds, sources },
-     exclude: [], files: [{ name, about }], web: { allowed, note }, progress: { before: [], answered: [], unknown: [], todayDone: [], rewriteIssues: [] },
-     permissions: { self, tellAfter, askFirst }, deliver: { types, max, proofread: boolean, receiptFormat, acceptance }, glossary: [{ term, meaning }], kind: 'work'|'rewrite'|'proofread' } ---------- */
+     exclude: [], files: [{ name, about }], web: { allowed, note }, progress: { before: [], answered: [], unknown: [], todayDone: [] },
+     permissions: { self, tellAfter, askFirst }, deliver: { types, max, proofread: boolean, receiptFormat, acceptance }, glossary: [{ term, meaning }], kind: 'work'|'rewrite' } ---------- */
 export function buildBrief(p = {}) {
   const st = p.station || {}, task = p.task || {}, role = p.role || {}, prog = p.progress || {}, perm = p.permissions || {}, dl = p.deliver || {};
   const roleName = line(role.title) || 'Zero 統籌';
   const out = [`# 工作說明：${quoted(task.title) || '今次的工作'}`, '', `負責崗位：${roleName}`, ''];
   out.push(heading(0), '', `這次為里程碑「${line(st.short)}」服務；要令「${quoted(st.event)}」發生。`, `完成條件（原文）：${quoted(st.doneWhen) || '（公司紀錄未填）'}`, `這件工作：${quoted(task.title)}${task.next ? '——' + quoted(task.next) : ''}`, '');
   out.push(heading(1), '', '只做上述這一項工作。', '不做：', bullets(p.exclude, '- 其他崗位負責的里程碑的工作\n- 恆常任務（聯絡人整理、商機掃描、生意體檢）\n- 已完成並交付的產出'), '');
-  out.push(heading(2), '', '隔離資料夾內的檔（只可讀這些）：', bullets((p.files || []).map(f => `\`${line(f.name)}\`：${line(f.about)}`), '（只有本說明）'), '', (p.web && p.web.allowed) ? `可以上網：只可讀取，${line(p.web.note) || '每條引用附出處網址，先開頁讀全文'}。` : '不可上網；只對照資料夾內的資料。', '');
-  out.push(heading(3), '', p.kind === 'proofread' ? `這是第 ${prog.round || 1} 次校對。` : '之前為這個里程碑做過：', ...(p.kind === 'proofread' ? [] : [quotedBullets(prog.before)]), '', '創辦人答過：', quotedBullets(prog.answered), '', '仍未知、不要再問：', quotedBullets(prog.unknown), '');
+  // J2-2（R4）：附不上的創辦人文件照實列出（不用反引號，免被當作資料夾內的檔）
+  const notAttached = (p.notAttached || []).map(x => `${line(x.title)}：${line(x.why)}`);
+  out.push(heading(2), '', '隔離資料夾內的檔（只可讀這些）：', bullets((p.files || []).map(f => `\`${line(f.name)}\`：${line(f.about)}`), '（只有本說明）'), '', ...(notAttached.length ? ['未能附上的創辦人文件（照實知會創辦人，不要猜內容；用得着時請他另交）：', bullets(notAttached), ''] : []), (p.web && p.web.allowed) ? `可以上網：只可讀取，${line(p.web.note) || '每條引用附出處網址，先開頁讀全文'}。` : '不可上網；只對照資料夾內的資料。', '');
+  out.push(heading(3), '', '之前為這個里程碑做過：', quotedBullets(prog.before), '', '創辦人答過：', quotedBullets(prog.answered), '', '仍未知、不要再問：', quotedBullets(prog.unknown), '');
   if (prog.todayDone && prog.todayDone.length) out.push('今日已做的件（不要重做）：', quotedBullets(prog.todayDone), '');
-  if (prog.rewriteIssues && prog.rewriteIssues.length) out.push('上次校對發回的問題（逐條改正）：', quotedBullets(prog.rewriteIssues), '');
   out.push(heading(4), '', '自己做：', bullets(perm.self), '', '做完再通知創辦人：', bullets([...(perm.tellAfter || []), ...((role.bounds && role.bounds.tellAfter) || [])]), '', '必須先問創辦人：', bullets([...(perm.askFirst || []), ...((role.bounds && role.bounds.askFirst) || [])]), '');
   out.push(heading(5), '', FIRST_STEP_PREFIX + (quoted(p.firstStep) || '按第一段的完成條件做這件工作。'), '');
-  out.push(heading(6), '', `交付類型：${bullets(dl.types, '').replace(/\n?- /g, '、').replace(/^、/, '') || '文件'}。`, `最多 ${dl.max || 2} 份；每份創辦人兩分鐘內讀完；每份末段固定「依據」一欄，逐條列明來自哪份文件或哪個網址。`, dl.proofread ? '本產出會對外，交出後由 Zero 統籌先校對：不承諾價錢、日期、條件；每條事實附依據。' : '本產出屬內部準備，交出後由程式核對格式及依據。', `收據格式：${line(dl.receiptFormat) || 'out/receipt.json（summary、artifacts、founderNext、for、blockedOn）'}。`, `創辦人怎樣驗收：${quoted(dl.acceptance) || '按完成條件核對產出'}`, '');
-  out.push(heading(7), '', bullets(p.kind === 'proofread' ? PROOFREAD_STOP : STOP_TEXT), '');
+  out.push(heading(6), '', `交付類型：${bullets(dl.types, '').replace(/\n?- /g, '、').replace(/^、/, '') || '文件'}。`, `最多 ${dl.max || 2} 份；每份頂部給創辦人看的摘要兩分鐘內讀完，交接包以齊全為準；不是交接包的產出整份兩分鐘內讀完；每份末段固定「依據」一欄，逐條列明來自哪份文件或哪個網址。`, dl.proofread ? '本產出會對外，交出後由 Zero 統籌先校對：不承諾價錢、日期、條件；每條事實附依據。' : '本產出屬內部準備，交出後由程式核對格式及依據。', `收據格式：${line(dl.receiptFormat) || 'out/receipt.json（summary、artifacts、founderNext、for、blockedOn）'}。`, `創辦人怎樣驗收：${quoted(dl.acceptance) || '按完成條件核對產出'}`, '');
+  out.push(heading(7), '', bullets(STOP_TEXT), '');
   out.push(`## ${GLOSSARY_HEAD}`, '', bullets((p.glossary || []).map(g => `${line(g.term)}：${line(g.meaning)}`), '（沒有）'), '');
   return out.join('\n');
-}
-
-/* ---------- 校對說明（第 2.4 節 (2)）：由同一組裝器做，固定內容 ---------- */
-export function buildProofreadBrief({ artifactTitle, roleTitle, station, doneWhen, files = [], round = 1, lastIssues = [], glossary = [] } = {}) {
-  return buildBrief({ kind: 'proofread', task: { title: `校對「${line(artifactTitle)}」`, next: `由「${line(roleTitle)}」為里程碑「${line(station)}」交出` }, station: { short: station, event: `校對「${line(artifactTitle)}」`, doneWhen },
-    exclude: ['只校對、不改寫', '不評論策略或方向', '不處理其他產出'], files, web: { allowed: false },
-    progress: { round, rewriteIssues: round > 1 ? lastIssues : [], answered: [], unknown: [] },
-    permissions: { self: ['只可寫校對結果檔 out/proofread.json'], tellAfter: [], askFirst: [] },
-    firstStep: '逐條核對「依據」欄：每條引述在來源內是否真的存在、數字是否一致。',
-    deliver: { types: ['校對結果'], max: 1, proofread: false, receiptFormat: 'out/proofread.json（verdict、checks 六項、line、issues）', acceptance: '結果一句不多於 40 字、書面語；畫面只顯示判定與結果一句' }, glossary });
 }
 
 /* ---------- 機械核對（Z25、Z26）。回 { ok, errors: [{ code, text }] }

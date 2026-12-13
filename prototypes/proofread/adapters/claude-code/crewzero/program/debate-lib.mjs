@@ -513,8 +513,8 @@ export function adoptionPacks(v) {
     const qs = part.map((c, k) => ({ ...qOf(c, true), priority: k + 1 })).concat(i === 0 ? rest.map((c, k) => ({ ...qOf(c, false), priority: 4 + k })) : []);
     if (!qs.length) return;
     packs.push({ format: 'startup-os.ask/0.1', title: clip('採用轉強：' + name + (chunks.length > 1 ? `（${i + 1}／${chunks.length}）` : ''), 60),
-      context: '每張轉強卡把一個批評變成修正、優勢、測試或觀察；改價、承諾及里程碑要你逐張確認。採用不會令任何證據級上升。',
-      afterConfirm: '採用的卡會變成有日期的測試及你要做的行動；不採用的卡保留紀錄。', questions: qs, debate: { matchId: v.id, kind: 'adopt', cards: part.map(c => c.id).concat(i === 0 ? rest.map(c => c.id) : []) } });
+      context: '每張轉強卡把一個批評變成修正、優勢、測試或觀察；改價、承諾及里程碑要你逐張確認。採用只開跟進工作（你要做的行動有日期，列在日程；Zero 的測試未定日期，列在工作看板；Zero 已查證的卡不開工作），不會改生意模式圖、價錢或任何公司紀錄，亦不會令證據級上升；要改請在公司概覽自己改。',
+      afterConfirm: '採用的卡只開跟進工作（你要做的行動有日期，列在日程；Zero 的測試未定日期，列在工作看板；Zero 已查證的卡不開工作），生意模式圖及公司紀錄不變；不採用的卡保留紀錄。', questions: qs, debate: { matchId: v.id, kind: 'adopt', cards: part.map(c => c.id).concat(i === 0 ? rest.map(c => c.id) : []) } });
   });
   return packs;
 }

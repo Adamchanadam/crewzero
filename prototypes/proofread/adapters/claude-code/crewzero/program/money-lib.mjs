@@ -23,9 +23,20 @@ const validTimestamp = value => typeof value === 'string' &&
 const asArray = value => Array.isArray(value) ? value : [];
 const clone = value => JSON.parse(JSON.stringify(value));
 
+// 金額文字前的幣別字頭（HK$、US$、NT$、RMB 或三個字母代號）；沒有字頭回空字串。
+const PREFIX_CURRENCY = { 'HK$': 'HKD', 'US$': 'USD', 'NT$': 'TWD', 'RMB': 'CNY' };
+export function prefixCurrencyOf(value) {
+  const m = /^(HK\$|US\$|NT\$|RMB|[A-Z]{3})/i.exec(String(value ?? '').trim());
+  if (!m) return '';
+  const p = m[1].toUpperCase();
+  return PREFIX_CURRENCY[p] || p;
+}
 // 將常見金額文字轉成整數分；格式不符、零、負數或超過上限時回傳 null。
-export function toCents(value) {
+// 給了帳本幣別 currency 時，字頭寫了另一種幣別即回 null（嚴重缺陷 G1-15：USD 100 曾被靜靜記成港幣 100 元）。
+export function toCents(value, currency = '') {
   if (typeof value === 'number') return Number.isSafeInteger(value) && value > 0 && value <= MAX_CENTS ? value : null;
+  const prefix = prefixCurrencyOf(value);
+  if (prefix && currency && prefix !== String(currency).trim().toUpperCase()) return null;
   let text = String(value ?? '').trim().replace(/^(?:HK\$|US\$|NT\$|RMB\s*|[A-Z]{3}\s*)/i, '').replace(/,/g, '');
   if (!/^\d+(?:\.\d{1,2})?$/.test(text)) return null;
   const [whole, decimal = ''] = text.split('.');
@@ -33,7 +44,50 @@ export function toCents(value) {
   return Number.isSafeInteger(cents) && cents > 0 && cents <= MAX_CENTS ? cents : null;
 }
 
+
 // 核對 AI 從收據提出的一項入帳建議；只整理輸入，不讀寫檔案。
+// 原話逐字寫明這一日（YYYY-MM-DD、YYYY/M/D、「M 月 D 日」、「YYYY 年 M 月 D 日」；「7/12」一類有歧義，不認）
+export function dayInText(day, text) {
+  if (!validDate(day)) return false;
+  const [y, m, d] = String(day).split('-').map(Number), src = String(text || '');
+  // 有年份的日期（YYYY-M-D、YYYY/M/D、YYYY 年 M 月 D 日）逐個比對三部分；比對完就從原文拿走，免得其中的「M月D日」再被當作沒有年份的寫法（嚴重缺陷 G1-03）
+  const FULL = /(?<!\d)(\d{4})(?:([-\/])(\d{1,2})\2(\d{1,2})(?!\d)|\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日)/g;
+  if ([...src.matchAll(FULL)].some(x => Number(x[1]) === y && Number(x[3] || x[5]) === m && Number(x[4] || x[6]) === d)) return true;
+  return new RegExp(`(?<!\\d)${m}\\s*月\\s*${d}\\s*日`).test(src.replace(FULL, ' '));
+}
+export const TEXT_MONEY_FIELDS = ['amount', 'date', 'payer', 'method'];
+// 創辦人只貼文字、沒有附件的款項：金額、日期、對方、付款方式四樣都要逐字見於原話，才可出入帳行（創辦人 2026-12-01 13:2x 揀 B；仍經確認單）。
+// 由外殼逐樣核對，不信 AI 自報；回傳缺哪幾樣（TEXT_MONEY_FIELDS），畫面照列。不從自由文字猜（R5）。
+export function textMoneyItem(it, saidText) {
+  const item = plain(it) ? it : {}, said = String(saidText || ''), plainSaid = said.replace(/[,，]/g, '');
+  const errors = [], missing = [];
+  const dir = item.dir;
+  if (dir !== 'in' && dir !== 'out') errors.push('dir 只可寫 in（收入）或 out（支出）');
+  let amountText = typeof item.amount === 'number' && Number.isFinite(item.amount) ? String(item.amount) : typeof item.amount === 'string' ? item.amount.trim() : '';
+  const statedCurrency = typeof item.currency === 'string' ? item.currency.trim() : '', compactAmount = amountText.replace(/[\s,]/g, '');
+  amountText = compactAmount.replace(/^(?:HK\$|US\$|NT\$|RMB\s*|[A-Z]{3}\s*)/i, '');
+  const amountCents = compactAmount ? toCents(compactAmount, statedCurrency) : null;
+  // 原文出現過的每個數換成分，與 AI 給的金額比；不用 AI 的字串砌比對式（嚴重缺陷 G1-01：1200.5 對不上 1,200.50；G1-02：怪格式令整份交入出錯）
+  const saidCents = new Set((plainSaid.match(/(?<![\d.])(?:0\.\d+|[1-9]\d*(?:\.\d+)?)(?![\d]|\.\d)/g) || []).map(n => toCents(n)).filter(Boolean));
+  const amountSaid = Number.isSafeInteger(amountCents) && saidCents.has(amountCents);
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || !amountSaid) missing.push('amount');
+  const date = typeof item.date === 'string' ? item.date.trim() : '';
+  if (!dayInText(date, said)) missing.push('date');
+  const payer = typeof item.payer === 'string' ? item.payer.trim() : '';
+  if (!payer || !said.includes(payer)) missing.push('payer');
+  const method = typeof item.method === 'string' ? item.method.trim() : '';
+  if (!method || !said.includes(method)) missing.push('method');
+  const currency = typeof item.currency === 'string' ? item.currency.trim() : '';
+  if (!/^[A-Z]{3}$/.test(currency)) errors.push('currency 要寫三個英文大寫字母的幣別代號，例如 HKD');
+  const what = typeof item.what === 'string' ? item.what.trim() : '';
+  if (!what) errors.push('what 要寫內容，不可留空');
+  if (errors.length || missing.length) return { ok: false, errors, missing };
+  const proposedCategory = typeof item.category === 'string' ? item.category.trim() : '';
+  const categoryGuessed = !CATEGORIES[dir].includes(proposedCategory);
+  return { ok: true, missing, dir, amountText, amountCents, currency, date, payer, what, method, file: '',
+    quote: typeof item.quote === 'string' ? item.quote.trim() : '',
+    category: categoryGuessed ? (dir === 'in' ? 'otherIn' : 'otherOut') : proposedCategory, categoryGuessed };
+}
 export function eventMoneyItem(it, attachmentNames) {
   const item = plain(it) ? it : {};
   const names = Array.isArray(attachmentNames) ? attachmentNames.filter(name => typeof name === 'string') : [];
@@ -44,8 +98,9 @@ export function eventMoneyItem(it, attachmentNames) {
   let amountText = '';
   if (typeof item.amount === 'number' && Number.isFinite(item.amount)) amountText = String(item.amount);
   else if (typeof item.amount === 'string') amountText = item.amount.trim();
-  amountText = amountText.replace(/[\s,]/g, '').replace(/^(?:HK\$|US\$|NT\$|RMB\s*|[A-Z]{3}\s*)/i, '');
-  const amountCents = amountText ? toCents(amountText) : null;
+  const compactAmount = amountText.replace(/[\s,]/g, '');
+  amountText = compactAmount.replace(/^(?:HK\$|US\$|NT\$|RMB\s*|[A-Z]{3}\s*)/i, '');
+  const amountCents = compactAmount ? toCents(compactAmount, typeof item.currency === 'string' ? item.currency.trim() : '') : null;
   if (!Number.isSafeInteger(amountCents) || amountCents <= 0) errors.push('amount 要寫大於 0 的金額，例如 1293.50；不加幣別符號，最多兩位小數');
 
   const currency = typeof item.currency === 'string' ? item.currency.trim() : '';
@@ -382,6 +437,8 @@ export function versionChain(record, records) {
 
 // 計算同一收入版本鏈的已確認退款及餘額。
 export function refundState(record, records, index = chainIndex(records)) {
+  // refundIndex 在整份帳沒有退款時回 null（第 781 行）；這裏照建索引，免得呼叫處傳入 null 即出錯（第 5 日走查二）
+  index = index || chainIndex(records);
   const refunds = index.refunds.get(index.rootOf(record.id)) || { total: 0, ids: [] }, refundedCents = refunds.total;
   return { refundedCents, remainingCents: record.amountCents - refundedCents, full: refundedCents === record.amountCents, over: refundedCents > record.amountCents, refundIds: refunds.ids.slice() };
 }
@@ -391,7 +448,7 @@ export function makeRefund(original, input, { id, confirmedAt }, records, index 
   const errors = [], data = plain(input) ? input : {};
   if (original?.status !== 'confirmed' || isSuperseded(original, records, index)) errors.push('原紀錄不是可退款的已確認版本');
   if (original?.dir !== 'in' || original?.refund === true || original?.category === 'funding') errors.push('此紀錄不可退款');
-  const amountCents = toCents(data.amount);
+  const amountCents = toCents(data.amount, original?.currency);
   if (!amountCents || amountCents > refundState(original, records, index).remainingCents) errors.push('退款金額不正確或超過餘額');
   if (!validDate(data.date) || data.date < original.date) errors.push('退款日期不正確或早於原收入');
   if (errors.length) return { ok: false, errors, ops: [] };
@@ -414,7 +471,7 @@ export function makeEdit(original, changes, { id, confirmedAt, reason = '' }, re
   const errors = [], data = plain(changes) ? changes : {};
   if (original?.status !== 'confirmed' || isSuperseded(original, records, index)) errors.push('原紀錄不是可修改的已確認版本');
   const record = { ...original, id, confirmedAt, replaces: original.id, confirmedBy: 'founder', status: 'confirmed', voidedAt: '', voidReason: '' };
-  if (own(data, 'amount')) record.amountCents = toCents(data.amount);
+  if (own(data, 'amount')) record.amountCents = toCents(data.amount, original.currency);
   for (const field of ['date', 'counterpartId', 'payer', 'what', 'category']) if (own(data, field)) record[field] = data[field];
   record.payerKey = payerKeyOf(record.payer);
   if (['amountCents', 'date', 'counterpartId', 'payer', 'what', 'category'].every(field => record[field] === original[field])) errors.push('沒有改動');
@@ -431,7 +488,8 @@ export function makeEdit(original, changes, { id, confirmedAt, reason = '' }, re
   return guard.ok ? { ok: true, record, ops } : { ok: false, reason: 'ruleBroken', rule: guard.rule, errors: [`收支規則不合：${guard.rule}`], ops: [] };
 }
 
-// 規劃作廢，並在可安全回復前版時一併產生操作。
+// 規劃作廢：只作廢這一筆。（2026-12-03 第 3 日 J6-6，開發計劃 J6 過關第 3 點、規則 R1：之前作廢修改後的一筆會自動把修改前的一筆
+// 取消作廢並重新計入業績，創辦人沒有確認過；改為前一版保持作廢，要改回就在那一筆按「取消作廢」，planUnvoid 照舊准許。）
 export function planVoid(record, records, { reason = '', undoneBatches = [] } = {}, index = chainIndex(records)) {
   const fail = reason => ({ ok: false, reason, ops: [] });
   if (record?.status !== 'confirmed') return fail('notConfirmed');
@@ -439,15 +497,6 @@ export function planVoid(record, records, { reason = '', undoneBatches = [] } = 
   reason = Array.from(String(reason ?? '').trim()).slice(0, 190).join('');
   if (reason === '撤銷匯入') reason = '手動作廢：撤銷匯入';
   const ops = [{ op: 'moneyVoid', target: record.id, value: { reason } }];
-  const previous = index.firstById.get(record.replaces);
-  if (previous?.status === 'void' && !asArray(undoneBatches).includes(previous.importBatch) &&
-      !isSuperseded(record, records, index)) {
-    if (previous.refund && previous.refundOf) {
-      const income = index.incomes.get(index.rootOf(previous.refundOf));
-      if (income && refundState(income, records, index).refundedCents - (record.refund ? record.amountCents : 0) + previous.amountCents > income.amountCents) return fail('overRefund');
-    }
-    ops.push({ op: 'moneyUnvoid', target: previous.id, value: { restore: true } });
-  }
   const guard = checkTouched(records, ops, {}, index);
   return guard.ok ? { ok: true, reason: '', ops } : { ok: false, reason: 'ruleBroken', rule: guard.rule, ops: [] };
 }
@@ -570,6 +619,16 @@ export function mainCurrencyOf(saved, records = []) {
 }
 
 // 合併帳本、待合併紀錄、匯入批次及創辦人操作，並保持同一操作重播後不變。
+// J1 單元 9：收據答案（確認單收支行或舊收據題）→ 一筆已確認的收支紀錄。伺服器核對答案及外殼確認時入帳共用，不各寫一份。
+export function receiptRecord(base, edit = {}, now = '') {
+  const has = key => Object.prototype.hasOwnProperty.call(edit || {}, key);
+  const payer = has('payer') ? edit.payer : base.payer, payerChanged = has('payer') && payerKeyOf(payer) !== payerKeyOf(base.payer);
+  const record = { id: String(base.id || ''), dir: base.dir, amountCents: has('amount') ? toCents(edit.amount, base.currency) : base.amountCents, currency: base.currency, date: has('date') ? edit.date : base.date,
+    counterpartId: payerChanged ? '' : String(base.counterpartId || ''), payer, payerKey: '', category: has('category') ? edit.category : base.category, what: has('what') ? edit.what : base.what,
+    refund: !!base.refund, evidence: Array.isArray(base.evidence) ? base.evidence : [], source: 'receipt', importBatch: '', importKey: '', confirmedAt: now, confirmedBy: 'founder', status: 'confirmed', voidedAt: '', voidReason: '', replaces: '' };
+  record.payerKey = payerKeyOf(record.payer);
+  return record;
+}
 export function mergeMoney({ base = {}, pending = [], batches = [], ops = [] } = {}) {
   const source = plain(base) ? base : {};
   const byId = new Map(), rejected = [];
@@ -721,6 +780,28 @@ const linkedToActor = (record, links, actors) => {
 const isIncome = record => record?.dir === 'in' && record?.category !== 'funding';
 const isQualifiedIncome = (record, links) => isIncome(record) && !record.refund && identityOf(record, links) !== UNATTRIBUTED;
 const sumDelta = record => record.refund ? -record.amountCents : record.amountCents;
+// 每位已註明客戶在範圍內的淨收入：收入減同一客戶在範圍內的退款（退款按原收入 refundOf 歸屬）。
+// 淨額不大於 0 的不算付款客戶（需求「業績數字的計法」；業績、目標進度共用，不另寫一套）。
+function netByPayer(records, inRange, mainCurrency, links = {}) {
+  const live = liveRecords(records), index = live.some(record => record.refund) ? chainIndex(records) : null;
+  // 退款按原收入版本鏈的現行一版歸屬（嚴重缺陷 G1-05：原收入改了付款人後，退款仍扣舊付款人）
+  const currentOf = id => (index.confirmed.get(index.rootOf(id)) || []).filter(record => !record.refund).pop() || null;
+  const owner = record => identityOf(record.refund && index ? currentOf(record.refundOf) || record : record, links);
+  const groups = new Map();
+  for (const record of live) {
+    if (record.currency !== mainCurrency || !inRange(record) || !isIncome(record)) continue;
+    const id = owner(record); if (id === UNATTRIBUTED) continue;
+    if (!groups.has(id)) groups.set(id, { net: 0, records: [] });
+    const group = groups.get(id);
+    if (record.refund) group.net -= record.amountCents; else { group.net += record.amountCents; group.records.push(record); }
+  }
+  return new Map([...groups].filter(([, group]) => group.net > 0));
+}
+// 未被全數退款的已註明收入（對象付款次數、業務路徑「已付款」、回頭客用）
+const isPaidIncome = (record, links, live, index) => isQualifiedIncome(record, links) && (!index || !refundState(record, live, index).full);
+// 只在有退款紀錄時才建索引（沒有退款就不可能全數退款；免得每次計數都多做一次）
+// 用完整紀錄建索引（含已作廢的前版），收入改版後仍連得回退款（嚴重缺陷 G1-05）
+const refundIndex = records => liveRecords(records).some(record => record.refund) ? chainIndex(records) : null;
 
 // 計算某月的主要貨幣指標及其他貨幣的提示數字。
 export function monthMetrics(records, month, mainCurrency, links = {}) {
@@ -736,15 +817,17 @@ export function monthMetrics(records, month, mainCurrency, links = {}) {
     if (record.currency === mainCurrency && isIncome(record) && !record.refund && identityOf(record, links) === UNATTRIBUTED) result.unattributed++;
   }
   result.net = result.income - result.expense;
-  const groups = new Map();
-  for (const record of eligible) { const id = identityOf(record, links); if (!groups.has(id)) groups.set(id, []); groups.get(id).push(record); }
-  result.payers = groups.size;
-  const allEligible = liveRecords(records).filter(record => record.currency === mainCurrency && isQualifiedIncome(record, links));
-  result.repeat = [...groups.entries()].filter(([identity, group]) => {
-    const last = group.map(record => record.date).sort().at(-1);
-    return allEligible.some(record => identityOf(record, links) === identity && record.date < last);
+  // 需求「業績數字的計法」：付款客戶＝本月收入減本月對該客戶的退款後仍大於 0；平均收入＝這些客戶的本月淨收入 ÷ 人數；
+  // 回頭客＝付款客戶之中，本月最後一筆付款之前已有一筆未全數退款的收入。退款按原收入（refundOf）歸到同一客戶。
+  const live = liveRecords(records), index = refundIndex(records);
+  const paying = [...netByPayer(records, record => typeof record?.date === 'string' && record.date.startsWith(`${month}-`), mainCurrency, links)];
+  result.payers = paying.length;
+  const allPaid = live.filter(record => record.currency === mainCurrency && isPaidIncome(record, links, live, index));
+  result.repeat = paying.filter(([identity, g]) => {
+    const last = (g.records.filter(record => isPaidIncome(record, links, live, index)).map(record => record.date).sort().at(-1)) || g.records.map(record => record.date).sort().at(-1);
+    return allPaid.some(record => identityOf(record, links) === identity && record.date < last);
   }).length;
-  result.avg = result.payers ? Math.round(result.income / result.payers) : null;
+  result.avg = result.payers ? Math.round(paying.reduce((sum, [, g]) => sum + g.net, 0) / result.payers) : null;
   return result;
 }
 
@@ -833,14 +916,15 @@ export function samePeriodMetrics(records, today, mainCurrency, links = {}) {
 // 計算一個目標由設定日到結束日的累計進度。
 export function goalProgress(target, records, endDate, mainCurrency, links = {}) {
   const metric = target?.metric, from = String(target?.from || ''), end = String(endDate || '');
-  let income = 0, expense = 0; const payers = new Set();
+  let income = 0, expense = 0;
+  const inRange = record => validDate(record.date) && record.date >= from && record.date <= end;
   for (const record of liveRecords(records)) {
-    if (record.currency !== mainCurrency || !validDate(record.date) || record.date < from || record.date > end) continue;
+    if (record.currency !== mainCurrency || !inRange(record)) continue;
     if (record.category === 'funding') continue;
     if (record.dir === 'in') income += sumDelta(record);
     if (record.dir === 'out') expense += sumDelta(record);
-    if (isQualifiedIncome(record, links)) payers.add(identityOf(record, links));
   }
+  const payers = netByPayer(records, inRange, mainCurrency, links);
   const goal = metric === 'payers' ? Number(target?.count || 0) : Number(target?.amountCents || 0);
   const current = metric === 'income' ? income : metric === 'net' ? income - expense : metric === 'payers' ? payers.size : 0;
   return { metric, goal, current, ratio: goal > 0 ? Math.max(0, Math.min(1, current / goal)) : 0 };
@@ -857,21 +941,24 @@ export function topUnlistedPayers(records, mainCurrency, links = {}, limit = 5, 
     if (String(record.date || '') >= item.date) { item.name = String(record.payer || ''); item.date = String(record.date || ''); }
     groups.set(identity, item);
   }
-  return [...groups.values()].sort((a, b) => b.totalCents - a.totalCents || a.payerKey.localeCompare(b.payerKey)).slice(0, limit)
+  // 待定清單 24.11：已全數退款（淨收入 0 或以下）的客戶不列，同 netByPayer
+  return [...groups.values()].filter(item => item.totalCents > 0).sort((a, b) => b.totalCents - a.totalCents || a.payerKey.localeCompare(b.payerKey)).slice(0, limit)
     .map(({ name, payerKey, totalCents }) => ({ name, payerKey, totalCents }));
 }
 
 // 計算一位名單對象的已付款次數及總額。
 export function payerStats(records, counterpartId, links = {}, mainCurrency) {
   let count = 0, totalCents = 0;
-  for (const record of liveRecords(records)) if (record.currency === mainCurrency && isQualifiedIncome(record, links) && identityOf(record, links) === counterpartId) { count++; totalCents += record.amountCents; }
+  const live = liveRecords(records), index = refundIndex(records);
+  for (const record of live) if (record.currency === mainCurrency && isPaidIncome(record, links, live, index) && identityOf(record, links) === counterpartId) { count++; totalCents += refundState(record, live, index).remainingCents; }
   return { count, totalCents, currency: mainCurrency };
 }
 
 // 找出已有證據的名單付款；有名單按名單，沒有名單按連結，不看字首。
 export function pipelinePaidIds(records, links = {}, actors) {
   const ids = new Set();
-  for (const record of liveRecords(records)) if (isQualifiedIncome(record, links) && hasEvidence(record)) {
+  const live = liveRecords(records), index = refundIndex(records);
+  for (const record of live) if (isPaidIncome(record, links, live, index) && hasEvidence(record)) {
     if (linkedToActor(record, links, actors)) ids.add(identityOf(record, links));
   }
   return ids;

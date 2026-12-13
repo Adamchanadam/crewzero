@@ -19,13 +19,15 @@
 ## red.json（紅方：幾個席位逐點攻擊）
 
 ```json
-{ "attacks": [ { "id": "R1", "claimId": "B1", "persona": "席位名（照 topic.md）", "attack": "一句", "failureScenario": "一句：點樣失敗", "refuteBy": "一句：見到乜證據就推翻呢個攻擊", "severity": "高|中|低" } ],
+{ "blindAttacks": [ "一句：未讀 blue.json 前寫、不指向任何論點嘅攻擊" ],
+  "suggestedSeat": { "name": "建議下場加入嘅身份", "why": "一句" },
+  "attacks": [ { "id": "R1", "claimId": "B1", "persona": "席位名（照 topic.md）", "attack": "一句", "failureScenario": "一句：點樣失敗", "refuteBy": "一句：見到乜證據就推翻呢個攻擊", "severity": "高|中|低" } ],
   "strategyAttacks": [ { "strategyId": "S1", "attack": "一句", "severity": "高|中|低" } ],
   "missedStrategy": { "name": "短名", "summary": "一句：藍方漏咗嘅路線" },
   "seats": [ { "persona": "席位名", "cares": "一句：呢個身份最在意乜", "interests": "利益", "fears": "怕失去", "criteria": "判斷準則", "changeMind": "甚麼會改變立場", "source": "你原話|Zero 解讀|外部事實 [n]|你上次會面紀錄", "counterpartId": "對象編號或空" } ] }
 ```
 
-上限：攻擊 30 條；每條論點至少一條攻擊；`seats` 必須覆蓋全部席位。
+上限：攻擊 30 條；每條論點至少一條攻擊；`seats` 必須覆蓋全部席位。`blindAttacks` 必填 1–3 條（冇就整份唔收）；`suggestedSeat` 冇就填 null。
 
 ## rebuttal.json（藍方反駁，只限全場：只對「高」攻擊，每條一句，唔加新論點）
 
@@ -61,7 +63,7 @@
 { "cards": [ { "id": "T1", "from": { "claimIds": ["B3"], "attackIds": ["R4"], "verdict": "受傷|倒下", "persona": "一句：邊個身份", "topRiskRank": 1 },
       "critique": "一句：紅方點講", "judgeSaid": "一句：裁判點判",
       "handling": "修正|反轉做優勢|先驗證|接受並監察", "whyThis": "一句：命中揀法邊條規則",
-      "changes": [ { "cell": "客戶群|價值主張|渠道|客戶關係|收入|關鍵資源|關鍵活動|關鍵伙伴|成本|產品要求|外部角色", "before": "一句", "after": "一句" } ],
+      "changes": [ { "cell": "客戶群|對方的問題|現有替代方案|價值主張|渠道|客戶關係|收入|關鍵資源|關鍵活動|關鍵伙伴|成本|產品要求|外部角色", "before": "一句", "after": "一句" } ],
       "advantage": "一句（反轉時：新賣點或合作機會；其他為空）",
       "assumptionChanges": [ { "assumptionId": "H1", "change": "改寫|新增|拆開|加限制|取代", "text": "一句", "cheapestTest": "一句", "supersedes": "H1" } ],
       "routeImpact": [ { "milestoneId": "里程碑編號", "change": "delay|retarget|add|retire|trial|newLine|none", "detail": "一句", "value": "可機械執行嘅值（日期、目標數、取代者）；none 可以留空" } ],

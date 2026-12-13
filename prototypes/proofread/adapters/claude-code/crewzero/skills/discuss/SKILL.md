@@ -1,10 +1,10 @@
 ---
 name: discuss
-description: "和 Zero 討論（創辦人想先討論、想清楚一個問題、問意見或研究一下，討論後把結論交給 Zero 跟進；也可把會議逐字稿轉成會議紀錄）。Use when the founder asks to discuss with Zero (e.g. /crewzero:discuss in Claude Code, $crewzero:discuss in Codex, /discuss in Antigravity; may carry a topic, e.g. /crewzero:discuss 第一位客戶先找哪一類), or says 「和 Zero 討論」「想和 Zero 討論」「想和 Zero 傾下」「同 Zero 傾一傾」「同 Zero 商量」「會議逐字稿」「轉會議紀錄」「整理會議紀錄」「逐字稿」. Zero first reads CrewZero's current situation as background, discusses freely (web research allowed), and only hands a conclusion to Zero after the founder says yes."
+description: "和 Zero 討論（創辦人想先討論、想清楚一個問題、問意見或研究一下，討論後把結論交給 Zero 跟進；也可把會議逐字稿轉成會議紀錄）。Use when the founder asks to discuss with Zero (e.g. /crewzero:discuss in Claude Code; may carry a topic, e.g. /crewzero:discuss 第一位客戶先找哪一類), or says 「和 Zero 討論」「想和 Zero 討論」「想和 Zero 傾下」「同 Zero 傾一傾」「同 Zero 商量」「會議逐字稿」「轉會議紀錄」「整理會議紀錄」「逐字稿」. Zero first reads CrewZero's current situation as background, discusses freely (web research allowed), and only hands a conclusion to Zero after the founder says yes."
 ---
 
 <!--
-CrewZero 插件入面嘅「和 Zero 討論」指令（只係轉接層，核心係項目入面安裝資料夾嘅 ask.mjs；Claude Code、Codex、Antigravity 三種工具同一份）。
+CrewZero 插件入面嘅「和 Zero 討論」指令（只係轉接層，核心係項目入面安裝資料夾嘅 ask.mjs）。第一版只支援 Claude Code（2026-12-02 收起 Codex 及 Antigravity）。
 討論喺 AI 工具嘅對話入面進行；CrewZero 只提供背景（--brief）同收結論（--tell），唔讀對話全文。呢個檔唔寫任何本機絕對路徑。
 -->
 
@@ -14,14 +14,16 @@ CrewZero 插件入面嘅「和 Zero 討論」指令（只係轉接層，核心�
 
 由你而家對話嘅工作資料夾開始，逐層向上搵：先搵 `crewzero/ask.mjs`，搵唔到再搵 `startup-os/ask.mjs`（改名前裝嘅舊版安裝）。用搵到嗰個；佢所在嘅資料夾（`crewzero` 或 `startup-os`）就係安裝位置（下面寫做 `<安裝>`）。
 
-兩個都搵唔到：講「這個項目未安裝 CrewZero」，請創辦人輸入安裝指令（按佢用緊嘅工具：Claude Code `/crewzero:install`、Codex `$crewzero:install`、Antigravity `/install`）安裝，然後停。唔好用其他位置嘅安裝代替。
+兩個都搵唔到：講「這個項目未安裝 CrewZero」，請創辦人輸入安裝指令 `/crewzero:install` 安裝，然後停。唔好用其他位置嘅安裝代替。
+
+**舊版一律唔提議更新**（需求第五節第 6、7 點）：下面凡寫「程式太舊」嘅情況，都只講「這份是舊版 CrewZero，照舊運作；新版不讀舊資料，要用新版請在新的資料夾安裝」，然後停；唔好叫創辦人更新。
 
 ## 開始討論
 
-0. **先查安裝的程式夠不夠新**：讀 `<安裝>/VERSION`（一行版本號，例如 `0.13.0`，是插件版本號；插件 0.13.0 起才有「和 Zero 討論」所需的 `--brief`、`--tell`）。版本低於 0.13.0，或者讀不到 `VERSION` 而 `<安裝>/ask.mjs` 入面搵不到 `--brief` 字樣：請創辦人先輸入更新指令（Claude Code `/crewzero:update`、Codex `$crewzero:update`、Antigravity `/update`），更新後再說「和 Zero 討論」，然後停；唔好行 `--brief` 或 `--tell`。
+0. **先查安裝的程式夠不夠新**：讀 `<安裝>/VERSION`（一行版本號，例如 `0.13.0`，是插件版本號；插件 0.13.0 起才有「和 Zero 討論」所需的 `--brief`、`--tell`）。版本低於 0.13.0，或者讀不到 `VERSION` 而 `<安裝>/ask.mjs` 入面搵不到 `--brief` 字樣：當作程式太舊（見上面「舊版一律唔提議更新」），然後停；唔好行 `--brief` 或 `--tell`。
 1. 執行：`node "<安裝>/ask.mjs" --brief`。佢印一段白話背景（目前目標同目標日、下一個對外動作、待決事項、假設同對方做到邊一步、對象、最近交畀 Zero 嘅事、最近 Zero 工作、今日餘額）。
    - 命令印出一句中文而結束碼唔係 0（例如公司資料未有）：照呢句用白話講，然後問創辦人想傾乜；背景冇嘅部分唔好自己估。
-   - 命令印出「用法：」、「未有放上」或者其他舊程式字樣（安裝嘅程式比插件舊）：一律當作程式太舊，請創辦人先輸入更新指令（Claude Code `/crewzero:update`、Codex `$crewzero:update`、Antigravity `/update`），然後停；唔好改稿或者再試。
+   - 命令印出「用法：」、「未有放上」或者其他舊程式字樣（安裝嘅程式比插件舊）：一律當作程式太舊（見上面「舊版一律唔提議更新」），然後停；唔好改稿或者再試。
 2. 用三四句講而家嘅情況（唔好逐條讀晒背景），然後：
    - 創辦人有帶題目：直接討論嗰個題目。
    - 創辦人冇帶題目：主動提兩三個編號話題（按背景揀，例如卡住嘅事、即將到期嘅事、未有答案嘅假設），格式例如「1. …　2. …　3. …」，請創辦人用數字回答，亦可以講第四個題目。
@@ -43,7 +45,7 @@ CrewZero 插件入面嘅「和 Zero 討論」指令（只係轉接層，核心�
 
 創辦人提到「會議逐字稿」「轉會議紀錄」「整理會議紀錄」或「逐字稿」時，改走以下流程；仍先完成上面的版本門及 `--brief`，不可跳過。
 
-會議紀錄流程另有一道版本門：`<安裝>/VERSION` 須為 0.17.0 或以上（即 CrewZero 0.44.0；較舊的程式不認得「<日期> <主題> 會議紀錄.md」這類檔名，附件超過約 3MB 亦會交出失敗）。版本較低或讀不到 `VERSION` 時，請創辦人先輸入更新指令（Claude Code `/crewzero:update`、Codex `$crewzero:update`、Antigravity `/update`），更新後再開始，然後停。
+會議紀錄流程另有一道版本門：`<安裝>/VERSION` 須為 0.17.0 或以上（即 CrewZero 0.44.0；較舊的程式不認得「<日期> <主題> 會議紀錄.md」這類檔名，附件超過約 3MB 亦會交出失敗）。版本較低或讀不到 `VERSION` 時，當作程式太舊（見上面「舊版一律唔提議更新」），然後停。
 
 1. 執行：`node "<安裝>/ask.mjs" --read "<逐字稿檔案>"`。它只讀檔案，會印出是否逐字稿、講者標籤、每位講者三句原文例句及字數。若不是逐字稿、檔案找不到或無法讀取，照輸出的白話原因處理，不猜測身份。如公司已有確認的常用名稱表或公司概覽，輸出最後會附相應名稱及用詞一段。
 2. 逐位列出建議身份及一至三句原文線索，請創辦人確認或改正。可建議「我自己」、聯絡人中的人，或請創辦人寫出未加入聯絡人的人；每位都確認前，不可整理草稿。
@@ -58,7 +60,7 @@ CrewZero 插件入面嘅「和 Zero 討論」指令（只係轉接層，核心�
 > 要不要把以下內容交給 Zero？
 
 > 類型：發生了一件事
-> 內容：會議紀錄：<標題>，下一行為 `formatMap()` 的完整講者對照
+> 內容：會議紀錄：<標題>，下一行照抄步驟 1 `--read` 印出的「講者對照：…」一行，每個 `<姓名>` 換成第 2 步已確認的姓名（不可保留 `<姓名>`）
 > 日期：會議日期；未能確定時說明待定
 > 附件：原逐字稿及會議紀錄檔
 
@@ -69,19 +71,19 @@ CrewZero 插件入面嘅「和 Zero 討論」指令（只係轉接層，核心�
 創辦人一講到可以記低嘅結論（例如「就咁做」「幫我跟進」「記低」「照呢個」），或者討論自然完結，就主動提議，唔好等佢開口。先列出草稿，再問一句：
 
 > 要不要把以下內容交給 Zero？
-> 類型：發生了一件事／請 Zero 做一件事／想改計劃（揀一個）
+> 類型：發生了一件事／想改計劃（揀一個）
 > 內容：一兩句，用創辦人講過嘅意思寫，唔加自己嘅推測
 > 日期：有先寫（例如期限、發生日）
 > 附件：有先寫（本次討論入面做出嚟、放喺項目資料夾嘅檔案）
 
-類型分別：`event`＝發生了一件事（外面已經發生嘅真事，例如「陳經理肯試單」）；`adhoc`＝請 Zero 做一件事（例如擬一頁簡介、查資料）；`order`＝想改計劃（例如改先後次序、換方向）。
+類型分別：`event`＝發生了一件事（外面已經發生嘅真事，例如「陳經理肯試單」）；`order`＝想改計劃（例如改先後次序、換方向）。第一版冇「請 Zero 做一件事」：要擬稿、查資料，就喺呢個對話直接同創辦人做，做完嘅結論先照上面交。
 
 - 創辦人答好（或者同樣明確嘅同意，亦可以先改草稿再答好）：
-  1. 將草稿寫成 JSON，**存喺系統暫存資料夾**（Windows 係環境變數 `TEMP` 指住嘅資料夾；macOS、Linux 係 `/tmp`），檔名用 `crewzero-tell-<日期時間>.json`（下面寫做 `<草稿>`）。**唔好存喺項目資料夾**（包括項目根同 `<安裝>`）。格式：`{ "type": "event" | "adhoc" | "order", "text": "內容（4000 字以內）", "date": "YYYY-MM-DD（有先寫）", "files": ["項目資料夾入面已存在嘅檔案路徑（有先寫）"] }`。`files` 只可以係創辦人項目資料夾入面已經存在嘅檔。要附上的檔案（例如原逐字稿）不在項目資料夾內時，先徵得創辦人同意，把它複製入項目資料夾（不移動、不改原檔；同名已存在就在檔名後加「（2）」），再把複製後的路徑寫入 `files`。
+  1. 將草稿寫成 JSON，**存喺系統暫存資料夾**（Windows 係環境變數 `TEMP` 指住嘅資料夾；macOS、Linux 係 `/tmp`），檔名用 `crewzero-tell-<日期時間>.json`（下面寫做 `<草稿>`）。**唔好存喺項目資料夾**（包括項目根同 `<安裝>`）。格式：`{ "type": "event" | "order", "text": "內容（4000 字以內）", "date": "YYYY-MM-DD（有先寫）", "files": ["項目資料夾入面已存在嘅檔案路徑（有先寫）"] }`。`files` 只可以係創辦人項目資料夾入面已經存在嘅檔。要附上的檔案（例如原逐字稿）不在項目資料夾內時，先徵得創辦人同意，把它複製入項目資料夾（不移動、不改原檔；同名已存在就在檔名後加「（2）」），再把複製後的路徑寫入 `files`。
   2. 執行：`node "<安裝>/ask.mjs" --tell "<草稿>"`
   3. 成功（印「已交給 Zero：…」同網址）：刪走 `<草稿>`，用一兩句講已經交咗乜、Zero 之後會喺 CrewZero 頁面放一兩條確認題，創辦人確認先生效。唔好叫創辦人執行任何檔案。
   4. 失敗（結束碼唔係 0，印出中文原因）：
-     - 輸出有「用法：」、「未有放上」或者其他舊程式字樣：程式太舊，刪走 `<草稿>`，請創辦人先輸入更新指令（Claude Code `/crewzero:update`、Codex `$crewzero:update`、Antigravity `/update`），然後停；絕對唔好改稿再試。
+     - 輸出有「用法：」、「未有放上」或者其他舊程式字樣：程式太舊，刪走 `<草稿>`，照上面「舊版一律唔提議更新」講，然後停；絕對唔好改稿再試。
      - 輸出明確話草稿格式或者附件有問題：改好 `<草稿>` 再行一次，最多一次。
      - 其他原因：照印出嘅原因用白話講，然後停，唔好再試第二種方法，亦唔好改檔。
 - 創辦人答唔使：甚麼都唔寫，繼續傾或者收尾。
@@ -102,4 +104,4 @@ CrewZero 插件入面嘅「和 Zero 討論」指令（只係轉接層，核心�
 
 ## 指令叫法（三種 AI 工具）
 
-叫創辦人「輸入」指令嘅時候，用佢而家用緊嘅工具嘅叫法：和 Zero 討論——Claude Code `/crewzero:discuss`、Codex `$crewzero:discuss`、Antigravity `/discuss`；打開 CrewZero——`/crewzero:dashboard`、`$crewzero:dashboard`、`/dashboard`；更新——`/crewzero:update`、`$crewzero:update`、`/update`；安裝——`/crewzero:install`、`$crewzero:install`、`/install`。
+叫創辦人「輸入」指令嘅時候用 Claude Code 嘅叫法：和 Zero 討論 `/crewzero:discuss`；打開 CrewZero `/crewzero:dashboard`；更新 `/crewzero:update`；安裝 `/crewzero:install`。

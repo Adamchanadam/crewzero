@@ -1,12 +1,16 @@
 import { createRequire } from 'node:module';
 import { applyChange, toItem, sameValue } from './item-ops.mjs';
 import { factKey } from './fact-ops.mjs';
-import { checkAsOf, compareByDate } from './ledger-ops.mjs';
+import { checkAsOf, compareByDate, relativePhraseOf } from './ledger-ops.mjs';
 import { formatMoney } from './money-lib.mjs';
-import { matchActorName } from './people-ops.mjs';
+import { matchActorName, isLive, canOwnTask } from './people-ops.mjs';
 
 const SCHEMA = createRequire(import.meta.url)('./schema.js');
 const list = value => Array.isArray(value) ? value : [];
+// 主線 C（2026-12-02）：改類型時取消、帶到新單的內容；行上照代碼顯示 names.js typeCarryReason… 一句（照實寫會否變回原種類）
+const TYPE_CARRY = ['typeCarry', 'typeCarryTask', 'typeCarryActor', 'typeCarryMoney', 'typeCarryOther'];
+// J1 F6：Zero 寫明由在職同事負責的跟進（by 是該同事的編號），預設負責人是該同事；其他情況是創辦人（確認單上可改）
+const taskOwnerOf = (state, by) => typeof by === 'string' && by !== 'other' && canOwnTask(list(state?.company?.actors).find(a => a?.id === by)) ? by : 'founder';
 const available = (kind, record) => kind === 'nextAction' || !!record && record.status !== 'cancelled' && record.state !== 'cancelled' && record.status !== 'dropped' && record.status !== 'inactive' && !record.archivedAt && record.pathStatus !== 'retired';
 const basis = input => input.eventDate && input.dateAssumed !== true
   ? { basisDate: input.eventDate, basisAssumed: false }
@@ -24,6 +28,14 @@ function eligibleTasks(state, today) {
   });
 }
 
+// 確認單單名（待定清單 2026-12-11）：按類型寫「確認＋類型名」（發生了一件事照舊）；日期屬假定時括號內寫明，與單頭「日期屬假定」同一寫法。
+// 名稱（names.ui）及日期格式由呼叫者傳入（本檔不載入名稱表）。單名在出單時寫定，那時的日期是否屬假定照輸入紀錄。
+export function confirmTitle(input, U, dayText) {
+  const i = input || {}, t = i.formType && i.formType !== 'happened' ? U['sch_form_' + i.formType] : '';
+  // J3 單元 C：每週訪問文字答案的確認單寫明是每週訪問（之前寫「確認發生了一件事」，單內才寫每週訪問）
+  if (i.channel === 'interview' && typeof i.interviewText === 'string' && i.interviewText) return String(U.ivSheetConfirm || '確認每週訪問的答案') + '（' + dayText(i.eventDate) + (i.dateAssumed === true ? '，' + U.u02Assumed : '') + '）';
+  return (t ? String(U.formConfirm || '確認{t}').replace('{t}', t) : U.eventConfirm) + '（' + dayText(i.eventDate) + (i.dateAssumed === true ? '，' + U.u02Assumed : '') + '）';
+}
 export function findSameThing(proposal, state, { today } = {}) {
   const ids = list(proposal.actorIds), candidates = [];
   for (const task of eligibleTasks(state, today)) {
@@ -71,7 +83,8 @@ export function trialRow(state, row, { inputId, now, newestDate } = {}) {
     : result.result === 'staleOnly' ? 'timeline' : how === 'status' ? 'close' : 'update', result };
 }
 
-export function rowsFromItems(items, state, { input, today, now, newestDate, moneyOptions } = {}) {
+// startIndex：同一輸入之後出的確認單由之前各張的最大行號接續（run.mjs priorRowCount），新紀錄編號（輸入＋行號）才不會撞上舊單已建的紀錄
+export function rowsFromItems(items, state, { input, today, now, newestDate, moneyOptions, startIndex = 0 } = {}) {
   if (typeof input?.id !== 'string' || !input.id || typeof now !== 'string' || !now) throw new Error('input.id 及 now 必須提供');
   const sentence = item => {
     const excluded = new Set(['kind', 'target', 'id', 'itemId', 'actors', 'asOf', 'date', 'station', 'milestoneId']);
@@ -88,7 +101,8 @@ export function rowsFromItems(items, state, { input, today, now, newestDate, mon
   });
   return expanded.map((item, index) => {
     item = item && typeof item === 'object' ? item : {};
-    const actorIds = [...(list(item.actors).length ? list(item.actors) : ['followUp', 'taskDone'].includes(item.kind) ? list(input.aboutActorIds) : [])];
+    // Zero 沒有指明對象的跟進及已完成行：創辦人只揀了一人才連上他；揀了多人不猜（J1 F12）
+    const actorIds = [...(list(item.actors).length ? list(item.actors) : ['followUp', 'taskDone'].includes(item.kind) && list(input.aboutActorIds).length === 1 ? list(input.aboutActorIds) : [])];
     const asOf = checkAsOf(item.asOf, { eventDate: input.eventDate, dateAssumed: input.dateAssumed,
       quote: item.sourceQuote || item.sourceLine || item.why, why: item.why });
     const dates = item.dated ? { basisDate: item.dated.basisDate, basisAssumed: item.dated.basisAssumed }
@@ -100,7 +114,7 @@ export function rowsFromItems(items, state, { input, today, now, newestDate, mon
       target = item.sameAsTask; field = item.revisionField || 'dueAt'; to = item.revisionField ? item.revisionValue : item.date; changeKind = 'todo';
       record = list(state.tasks).find(task => task.id === target);
     } else if (item.kind === 'followUp') {
-      to = { action: item.action, date: item.date, owner: 'founder', ...(item.station ? { station: item.station } : {}), ...(item.by === 'other' ? { by: 'other' } : {}), ...(input.minutes?.id && item.sourceLine ? { minutesSource: { id: input.minutes.id, line: item.sourceLine } } : {}) };
+      to = { action: item.action, date: item.date, owner: taskOwnerOf(state, item.by), ...(item.station ? { station: item.station } : {}), ...(item.by === 'other' ? { by: 'other' } : {}), ...(input.minutes?.id && item.sourceLine ? { minutesSource: { id: input.minutes.id, line: item.sourceLine } } : {}) };
     } else if (item.kind === 'assumption') {
       target = item.id; field = 'grade'; to = item.grade; changeKind = 'assumption';
       record = list(state.company?.assumptions).find(a => a.id === target);
@@ -114,7 +128,7 @@ export function rowsFromItems(items, state, { input, today, now, newestDate, mon
       to = Object.fromEntries(keys.filter(key => item[key] !== undefined).map(key => [key, item[key]]));
       const category = item.kind === 'newActor' ? item.actorKind : item.termKind;
       if (category !== undefined) to.kind = category;
-    } else if (item.kind === 'misc') reason = ['noKind', 'unknownRef', 'badShape', 'relativeDate', 'followUpBeforeEvent'].includes(item.reason) ? item.reason : '';
+    } else if (item.kind === 'misc') reason = ['noKind', 'unknownRef', 'badShape', 'relativeDate', 'followUpBeforeEvent', ...TYPE_CARRY].includes(item.reason) ? item.reason : '';
     else if (item.kind !== 'money') reason = 'noKind';
     if (changeKind && !available(changeKind, record)) reason = 'unknownRef';
     if (item.kind === 'followUp' && (!SCHEMA.isDay(item.date) || !item.sameAsTask && (typeof item.action !== 'string' || !item.action.trim()))) reason = 'badShape';
@@ -123,10 +137,17 @@ export function rowsFromItems(items, state, { input, today, now, newestDate, mon
       from: record ? (record[field] ?? null) : null, to, ...(item.kind === 'followUp' ? { action: item.action } : {}),
       sourceQuote: item.sourceQuote || (item.kind === 'misc' ? item.text : '') || '', actorIds, ...dates, dateFrom: asOf ? 'item' : 'input', parent, corrects: item.corrects === true,
       ...(item.kind === 'assumption' && item.against === true ? { against: true } : {}),
-      ...(item.kind === 'nextAction' && input.minutes?.id && item.sourceLine ? { minutesSource: { id: input.minutes.id, line: item.sourceLine } } : {}) };
+      ...(item.kind === 'nextAction' && input.minutes?.id && item.sourceLine ? { minutesSource: { id: input.minutes.id, line: item.sourceLine } } : {}),
+      // 走查一缺口 15：新動作原文寫明的日子（外殼已核對逐字見於原文），確認單列出，確認後寫入
+      ...(item.kind === 'nextAction' && SCHEMA.isDay(item.date) ? { actionDate: item.date } : {}),
+      // 嚴重缺陷 K-04：跟進期限或下一個對外動作的日子由「下星期一」一類相對說法換算，確認單在日子旁寫明原文說法及換算所按的日子，請創辦人核對
+      ...((item.kind === 'followUp' || item.kind === 'nextAction' && SCHEMA.isDay(item.date)) && (relativePhraseOf(item.why) || relativePhraseOf(item.sourceLine)) ? { relativeFrom: relativePhraseOf(item.why) || relativePhraseOf(item.sourceLine) } : {}),
+      // J1 單元 16（R5）：引句對不上原文（或沒有引句）的行：照收、標明，必須創辦人決定；對不上的引句只作顯示
+      ...(item.quoteFound === false ? { quoteFound: false, ...(item.unverifiedQuote ? { unverifiedQuote: item.unverifiedQuote } : {}) } : {}) };
     let conflict = false, sameThing = false;
     if (item.kind === 'newActor') {
-      const match = matchActorName(list(state.company?.actors), item.name);
+      // J1 單元 12（OD-14）：停用、已離開的聯絡人不給「同一人」
+      const match = matchActorName(list(state.company?.actors), item.name, { filter: isLive });
       const actor = match && list(state.company?.actors).find(a => a.id === match.id);
       if (actor) { Object.assign(row, { similarTo: match.id, similarHow: match.how, candidate: match.id, candidateTitle: actor.name }); sameThing = true; }
     }
@@ -166,9 +187,10 @@ export function rowsFromItems(items, state, { input, today, now, newestDate, mon
         to: { text: sentence(item), reason, ...(item.kind === 'misc' && item.moneyIssue ? { moneyIssue: item.moneyIssue } : {}) } });
       if (reason === 'relativeDate') row.reasonKey = 'sheetMiscRelativeDate';
       else if (reason === 'followUpBeforeEvent') row.reasonKey = 'sheetMiscFollowUpBeforeEvent';
+      else if (TYPE_CARRY.includes(reason)) row.reasonKey = 'typeCarryReason' + reason.slice('typeCarry'.length);
       delete row.action;
     }
-    const question = { id: 'r' + (index + 1), priority: index + 1,
+    const question = { id: 'r' + (startIndex + index + 1), priority: startIndex + index + 1,
       ask: row.targetTitle || row.to?.action || row.to?.name || row.to?.text || (row.op === 'misc' ? sentence(item) : '') || item.kind,
       kind: item.kind === 'money' ? 'money' : 'row', effect: 'tentative',
       value: item.kind === 'money' ? list(moneyOptions)[0] : 'accept',
@@ -203,6 +225,25 @@ export function rowsFromNotes(notes, state, { startIndex = 0, input = {} } = {})
       row: { op: 'timeline', kind: note.kind, target, targetTitle, field, from, to, sourceQuote: item.sourceQuote || '', actorIds,
         basisDate: note.basisDate, basisAssumed: false, dateFrom: 'item', parent, ...(note.kind === 'followUp' ? { action: item.action } : {}) } };
   });
+}
+
+// J1 單元 11（SYN-G1-7）：補充重擬時認出「同一件事」已在舊單定案的鍵。收支：方向、金額、貨幣、日期、對方；其他：類別、對象、欄位及內容。
+// 不用每次處理新造的編號（收支編號、雜項位置、字句雜湊）；已套用後同一件事再出（例如跟進變成「多一個來源」）仍認得出。
+export function decidedKey(q) {
+  const row = q && q.row || {}, to = row.to;
+  const norm = value => String(value ?? '').replace(/\s+/g, '').toLowerCase();
+  const text = value => norm(value && typeof value === 'object' ? JSON.stringify(value) : value);
+  if (q?.kind === 'money' || row.kind === 'money') { const m = q.money || {}; return ['money', m.dir, m.amountCents, m.currency, m.date, norm(m.payer)].join('|'); }
+  if (row.kind === 'followUp') {
+    const action = row.action ?? to?.action;
+    if ((!row.field || row.field === 'dueAt') && action) return ['followUp', to && typeof to === 'object' ? to.date : to, norm(action)].join('|');
+    return ['followUp', row.target, row.field, text(to)].join('|');
+  }
+  if (row.kind === 'nextAction') return ['nextAction', norm(to && typeof to === 'object' ? to.text : to)].join('|');
+  if (row.kind === 'newActor' || row.kind === 'newTerm') return [row.kind, norm(to?.name)].join('|');
+  if (row.kind === 'happened') return ['happened', norm(to?.title)].join('|');
+  if (row.kind === 'misc') return ['misc', norm(to?.text)].join('|');
+  return [row.kind, row.target, row.field, text(to), row.against === true ? 'against' : ''].join('|');
 }
 
 export function markElsewhere(rows, openSheets) {
@@ -250,7 +291,7 @@ export function buildSheet({ input, rows, packId, now, fromRun, title, context, 
     next: null, askedBy: 'AI', askedAt: now, fromRun,
     sheet: { inputId: input.id, formType: sheet.formType, formTypeBy: sheet.formTypeBy ?? 'zero',
       actorIds: sheet.actorIds ?? [], basisDate: sheet.basisDate ?? dates.basisDate,
-      basisAssumed: sheet.basisAssumed ?? dates.basisAssumed, parent: sheet.parent ?? 'ops', revisionOf: sheet.revisionOf ?? '' },
+      basisAssumed: sheet.basisAssumed ?? dates.basisAssumed, parent: sheet.parent ?? 'ops', revisionOf: sheet.revisionOf ?? '', ...(sheet.coverage ? { coverage: sheet.coverage } : {}), ...(sheet.docDate ? { docDate: sheet.docDate } : {}) },
     questions: rows };
 }
 
@@ -262,5 +303,6 @@ export function splitFounderRows(rows) {
 
 export function autoConfirmable(pack) {
   const questions = list(pack.questions);
-  return questions.length > 0 && questions.every(q => q.kind !== 'money' && !q.row?.reasonKey && !q.row?.to?.moneyIssue && ['reinforce', 'timeline', 'elsewhere', 'misc'].includes(q.row?.op));
+  // J1 單元 16（R5）：引句對不上原文的行不可由 Zero 自行確認
+  return questions.length > 0 && questions.every(q => q.kind !== 'money' && !q.row?.reasonKey && !q.row?.to?.moneyIssue && (q.row?.op === 'elsewhere' || q.row?.quoteFound !== false) && ['reinforce', 'timeline', 'elsewhere', 'misc'].includes(q.row?.op));
 }

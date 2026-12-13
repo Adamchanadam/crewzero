@@ -16,7 +16,9 @@
   var RETURN_NAMES = {}; KINDS.forEach(function (k) { k.returns.forEach(function (r) { RETURN_NAMES[r] = k.key; }); });
   var common = ['followUp','taskDone','assumption','milestone','nextAction','newActor','newTerm','money','happened','misc'];
   var formRows = [['happened','event',common.concat('actorUpdate'),true],['minutes','event',common.concat('actorUpdate'),true],['receipt','doc',['money','newActor','misc','followUp'],true],['doc','doc',common.concat('actorUpdate'),true],['ask','adhoc',null,true],['plan','order',null,true],['other','event',common,true],['debrief','debrief',common,false],['interview','event',common,false]];
-  var FORM_TYPES = formRows.map(function (r) { return { formType:r[0], via:r[1], returns:r[2], nameKey:'sch_form_'+r[0], pick:r[3] }; });
+  // hidden：第一版收起，創辦人不可揀、Zero 判為此類亦不改道（「請 Zero 做一件事」，創辦人 2026-12-01 20:5x；2026-12-02 補齊改類型選單及 Zero 自行改道）
+  var HIDDEN_TYPES = ['ask'];
+  var FORM_TYPES = formRows.map(function (r) { return { formType:r[0], via:r[1], returns:r[2], nameKey:'sch_form_'+r[0], pick:r[3], hidden:HIDDEN_TYPES.indexOf(r[0]) >= 0 }; });
   var STATUS = ['notStarted','active','waitingOther','done','cancelled'].map(function (k) { return { key:k, nameKey:'sch_st_'+k }; });
   var FLAGS = ['blocked','awaitingFounder','awaitingAcceptance','trial','proposed','pendingReview','merged','unassigned','dateAssumed','overdue','stale'].map(function (k) { return { key:k, nameKey:'sch_flag_'+k, in045:!['awaitingAcceptance','trial','proposed'].includes(k) }; });
   function sm(when,status,flags) { return {when:when,status:status,flags:flags || []}; }
@@ -31,11 +33,12 @@
     money:[sm('status=confirmed','done'),sm('status=void','cancelled')], misc:[sm('status=open','active'),sm('status=sorted','done'),sm('status=dismissed','cancelled')]
   };
   var packRows = [
-    ['help','help','required','handleHelpAnswer'],['ideate','ideate','yes','handleIdeateAnswer'],['interview','rhythm.kind=interview','required','handleInterviewAnswer'],['monthly','rhythm.kind=monthly','required','handleMonthlyAnswer'],['trial','rhythm.kind=trial','yes','handleTrialAnswer'],['second','rhythm.kind=second','yes','handleSecondAnswer'],['debateOffer','rhythm.kind=debate','no','handleDebateOfferAnswer'],['opportunity','rhythm.kind=opportunity','no','handleOpportunityAnswer'],['stop','rhythm.kind=autoStop|paused','yes','handleStopAnswer'],['retire','rhythm.kind=retire','yes','handleRetireAnswer'],['peopleSync','peopleSync','required','handlePeopleSyncAnswer'],['rolesSync','rolesSync','required','handleRolesAnswer'],['event','realEvent','required','handleEventConfirm'],['canvasSug','questions.canvasSug','no','handleCanvasSuggestionAnswer'],['depth','depth','no','handleDepthAnswer'],['acceptance','acceptance','yes','handleAcceptance'],['actionConfirm','actionConfirm','yes','handleActionConfirm'],['debate','debate','grade','handleDebateAnswer'],['adhoc','request.type=adhoc','required','followUp'],['order','request.type=order','yes','followUp'],['general','otherwise','grade','followUp'],['changeList','type only','sheet','handleSheetConfirm'],['whatNext','type only','yes','handleWhatNextAnswer']
+    ['help','help','required','handleHelpAnswer'],['ideate','ideate','yes','handleIdeateAnswer'],['interview','rhythm.kind=interview','required','handleInterviewAnswer'],['monthly','rhythm.kind=monthly','required','handleMonthlyAnswer'],['trial','rhythm.kind=trial','yes','handleTrialAnswer'],['second','rhythm.kind=second','yes','handleSecondAnswer'],['debateOffer','rhythm.kind=debate','no','handleDebateOfferAnswer'],['opportunity','rhythm.kind=opportunity','no','handleOpportunityAnswer'],['stop','rhythm.kind=autoStop|paused','yes','handleStopAnswer'],['retire','rhythm.kind=retire','yes','handleRetireAnswer'],['peopleSync','peopleSync','required','handlePeopleSyncAnswer'],['rolesSync','rolesSync','required',null /* J2 U14：崗位退場，舊崗位確認題包由外殼 handleAsk 收尾、不套用 */],['canvasSug','questions.canvasSug','no','handleCanvasSuggestionAnswer'],['proposal','questions.proposal','yes','handleProposalAnswer'],['depth','depth','no','handleDepthAnswer'],['acceptance','acceptance','yes','handleAcceptance'],['actionConfirm','actionConfirm','yes','handleActionConfirm'],['debate','debate','grade','handleDebateAnswer'],['adhoc','request.type=adhoc','required','followUp'],['order','request.type=order','yes','followUp'],['general','otherwise','grade','followUp'],['changeList','type only','sheet','handleSheetConfirm'],['whatNext','type only','yes','handleWhatNextAnswer']
   ];
   var PACK_TYPES = packRows.map(function(r,i) { return {type:r[0], order:i+1, legacy:r[1], count:r[2], handler:r[3], nameKey:'sch_pack_'+r[0]}; });
   // 操作行的欄位依設計及現有接收點記錄。
   var opRows = [
+    
     ['reschedule','nextAction','date','date','founderRescheduled','redo'],['cancelNext','nextAction','cancelledAt','','founderCancelled','restore'],['setNext','nextAction','text milestoneId date','text date milestoneId','founderSetNext','restore'],
     ['snooze',null,'','until','founderSnoozed','inverse:unsnooze'],['unsnooze',null,'','','founderUnsnoozed','inverse:snooze'],['setTarget','milestone','targetDate','date','founderTargetChanged','redo'],['setTaskDue','todo','dueAt','date','founderTaskDueChanged','redo'],
     ['peopleSync',null,'','','peopleSyncRequested','n/a'],['setRhythm',null,'','runCadence runTime interviewWeekday','rhythmSaved','redo'],['setPace',null,'','pace sprintUntil','founderPaceChanged','redo'],['pauseZero',null,'','','skip_pausedByFounder','inverse:resumeZero'],['resumeZero',null,'','','founderZeroResumed','inverse:pauseZero'],['rolePause',null,'','reason','founderRolePaused','inverse:roleResume'],['roleResume',null,'','','founderRoleResumed','inverse:rolePause'],['rolesSync',null,'','','founderRolesRequested','n/a'],
@@ -47,9 +50,16 @@
   ];
   function words(s) { return s ? s.split(' ') : []; }
   var FOUNDER_OPS = opRows.map(function(r) { return {name:r[0],stage:r[0].indexOf('canvas')===0?'0.44':'0.43',kind:r[1],fields:words(r[2]),valueFields:words(r[3]),titleKey:r[4],undo:r[5]}; }).concat(newOps.map(function(r) { return {name:r[0],stage:r[1],kind:r[2],fields:words(r[3]),valueFields:words(r[3]),titleKey:r[1]==='0.45'?r[0]:null,undo:'restore'}; }));
+  // J10 段二：確認後在公司概覽單項修改目前目標及公司一句（0.50）
+  FOUNDER_OPS.push({name:'setGoal',stage:'0.50',kind:'goal',fields:['text','endsOn'],valueFields:['text','endsOn'],titleKey:'founderGoalSet',undo:'redo'});
+  FOUNDER_OPS.push({name:'setOneLiner',stage:'0.50',kind:'goal',fields:['oneLiner','oneLinerAt'],valueFields:['text'],titleKey:'founderOneLinerSet',undo:'redo'});
+  FOUNDER_OPS.push({name:'setInfo',stage:'0.50',kind:'goal',fields:['info'],valueFields:['text'],titleKey:'founderInfoSet',undo:'redo'});
   FOUNDER_OPS.push({name:'moneyUnvoid',stage:'0.45',kind:'money',fields:['status'],valueFields:['status'],titleKey:'moneyUnvoid',undo:'inverse:moneyVoid'});
   FOUNDER_OPS.push({name:'questionClose',stage:'0.45',kind:null,fields:['closed'],valueFields:['qids','reason'],titleKey:'qcEventClosed',undo:'inverse:questionReopen'});
   FOUNDER_OPS.push({name:'questionReopen',stage:'0.45',kind:null,fields:['closed'],valueFields:['qid'],titleKey:'qcEventReopened',undo:'inverse:questionClose'});
+  FOUNDER_OPS.push({name:'prospectStart',stage:'0.50',kind:null,fields:['tasks'],valueFields:['title'],titleKey:'prospectStarted',undo:'none'});
+  FOUNDER_OPS.push({name:'actorAliasRemove',stage:'0.50',kind:'actor',fields:['aliases'],valueFields:['alias'],titleKey:'actorAliasRemoved',undo:'none'});
+  FOUNDER_OPS.push({name:'suppCancel',stage:'0.50',kind:null,fields:['corrections'],valueFields:['inputId','runId'],titleKey:'suppCancelEvent',undo:'none'});
   FOUNDER_OPS.push({name:'restore',stage:'0.45',kind:null,fields:[],valueFields:['of','opId'],titleKey:'f02Restored',undo:'none'});
   // B1b 的處理函數 handleSheetConfirm 隨確認單一批加入 run.mjs，屆時再加 shell: 路徑
   var entryRows = [
@@ -72,8 +82,9 @@
     var k = p.rhythm && p.rhythm.kind;
     if (['interview','monthly','trial','second','opportunity','retire'].includes(k)) return k;
     if (k === 'debate') return 'debateOffer'; if (k === 'autoStop' || k === 'paused') return 'stop';
-    if (p.peopleSync) return 'peopleSync'; if (p.rolesSync) return 'rolesSync'; if (p.realEvent) return 'event';
+    if (p.peopleSync) return 'peopleSync'; if (p.rolesSync) return 'rolesSync';
     if (Array.isArray(p.questions) && p.questions.some(function(q) { return q && q.canvasSug; })) return 'canvasSug';
+    if (Array.isArray(p.questions) && p.questions.some(function(q) { return q && q.proposal; })) return 'proposal';
     if (p.depth) return 'depth'; if (p.acceptance) return 'acceptance'; if (p.actionConfirm) return 'actionConfirm'; if (p.debate) return 'debate';
     if (p.request && ['adhoc','order'].includes(p.request.type)) return p.request.type; return 'general';
   }
@@ -97,10 +108,27 @@
   // 所有跟進選項均已過期且無關，才可不計。
   function obsoleteFollowUp(q,ctx) { return followUpState(q,ctx) === 'overdueUnrelated'; }
   function isRequired(type,q,ctx) { return !obsoleteFollowUp(q,ctx) && !!(q && typeof q === 'object' && !Array.isArray(q) && (type === 'ideate' || type === 'actionConfirm' || type === 'acceptance' && q.id === 'accept' || type !== 'acceptance' && q.acceptance || q.effect === 'now' || q.conflict || q.bind === 'results' || q.kind === 'money' || q.sameThing)); }
+  // J1 單元 5（規則 R2）：確認單每一行「必須你決定」只在此判斷；伺服器確認、外殼、待決數字及畫面都用這一個。
+  // 未定案的行，屬收支、同一件事、同日衝突或即時生效者才必答；只加紀錄的行（多一個來源、只入時間線、已在另一張單、雜項）不用答，
+  // 唯一例外是「已做」一行被認作同一件事：要你答是不是同一件事。
+  function rowMustAnswer(q) {
+    if (!q || typeof q !== 'object' || q.closed && !q.reopened) return false;
+    var row = q.row || {};
+    // J1 單元 16（R5）：引句對不上原文（或沒有引句）的行必須你決定；雜項另由「其他雜項」處理（單元 17）
+    if (row.quoteFound === false && row.op !== 'misc' && row.op !== 'elsewhere') return true; // 「已在另一張單」的行不會寫入，不計
+    return (q.sameThing && row.kind === 'taskDone' || ['reinforce','timeline','elsewhere','misc'].indexOf(row.op) < 0) && isRequired('changeList', q);
+  }
+  // 確認單哪些行放入「要你決定」組（逐行顯示、有按鈕）：必答的行，及一切會改現況的行（需求 B06：不可藏在預設收起處而照建議寫入）。
+  function rowToDecide(q) {
+    if (!q || typeof q !== 'object' || q.closed && !q.reopened) return false;
+    return rowMustAnswer(q) || ['update','add','close'].indexOf((q.row || {}).op) >= 0;
+  }
   function isKey(pack,q,ctx) {
     if (!q || typeof q !== 'object') return false; ctx = ctx || {}; var type = packTypeOf(pack), items = Array.isArray(ctx.items) ? ctx.items : [];
     if (obsoleteFollowUp(q,ctx)) return false;
     if (isRequired(type,q,ctx) || ['stop','trial','second','retire','whatNext'].includes(type)) return true;
+    // 12-10 真走查三項①：今日一頁的補資料題（daily-packet fillQuestions 的 fill 記號）未答時 Zero 停着等，計入待決，不收在「可再補充」；不是必答（其餘照建議照樣可答）
+    if (q.fill === 'daily') return true;
     var fk = typeof ctx.factKeyOf === 'function' ? ctx.factKeyOf(q,pack) : q.factKey || ''; fk = typeof fk === 'string' ? fk : '';
     if (fk.indexOf('assumption:') === 0) { var aid = fk.slice(11).split(':')[0], a = items.find(function(i) { return i && i.kind === 'assumption' && i.id === aid; }); if (a && Array.isArray(a.milestoneIds) && items.some(function(i) { return i && i.kind === 'milestone' && i.status === 'active' && a.milestoneIds.includes(i.id); })) return true; }
     if (fk === 'nextAction' || fk.indexOf('nextAction:') === 0) return true;
@@ -114,16 +142,18 @@
     answers = answers || {}; ctx = ctx || {};
     var result = { counted:false, requiredLeft:0, optionalIds:[] };
     if (!p || typeof p !== 'object' || !Array.isArray(p.questions)) return result;
+    if (Object.prototype.hasOwnProperty.call(p,'rolesSync')) return result;   // J2 U14：舊崗位確認題包當已完結（崗位退場，不改寫題包檔）
     var a = answers[p.id] && answers[p.id].answers || {}, type = packTypeOf(p), sheet = Object.prototype.hasOwnProperty.call(p,'sheet') || type === 'changeList';
     var until = ctx.snoozes && ctx.snoozes[p.id] && ctx.snoozes[p.id].until;
     var excluded = type === 'help' || realDay(until) && realDay(ctx.today) && until > ctx.today;
     p.questions.forEach(function(q) {
       if (!q || q.closed) return;
-      var exists = Object.prototype.hasOwnProperty.call(a,q.id) && a[q.id] != null, required = isRequired(type,q,ctx), v = exists && a[q.id].value;
+      var exists = Object.prototype.hasOwnProperty.call(a,q.id) && a[q.id] != null, required = type === 'changeList' ? rowMustAnswer(q) : isRequired(type,q,ctx), v = exists && a[q.id].value;
       var empty = v == null || v === '' || Array.isArray(v) && v.length === 0;
       if (required && (!exists || empty)) result.requiredLeft++;
       if (!sheet && !exists && !isKey(p,q,ctx)) result.optionalIds.push(q.id);
-      if (!excluded && (sheet ? !exists : isKey(p,q,ctx) && (!exists || required && empty))) result.counted = true;
+      // 補資料題（fill）空白答案不算答了：Zero 照樣在等（pace-lib freePlan 不計空白），所以照計待決（Sol 12-10 審閱）
+      if (!excluded && (sheet ? !exists : isKey(p,q,ctx) && (!exists || (required || q.fill === 'daily') && empty))) result.counted = true;
     });
     return result;
   }
@@ -167,7 +197,7 @@
     if (isDay(date) && isDay(today) && date < today && status !== 'done' && status !== 'cancelled') flags.push('overdue');
     return { status:status, flags:FLAGS.filter(function(f) { return flags.includes(f.key); }).map(function(f) { return f.key; }) };
   }
-  var SCHEMA = {tableVersion:1,OPS:'ops',SAME_THING_DAYS:7,KINDS:KINDS,RETURN_NAMES:RETURN_NAMES,FORM_TYPES:FORM_TYPES,STATUS:STATUS,FLAGS:FLAGS,STATUS_MAP:STATUS_MAP,PACK_TYPES:PACK_TYPES,FOUNDER_OPS:FOUNDER_OPS,ENTRIES:ENTRIES,LINK_RULES:LINK_RULES,isDay:isDay,realDay:realDay,addDays:addDays,packTypeOf:packTypeOf,isRequired:isRequired,followUpState:followUpState,isKey:isKey,packPending:packPending,countPending:countPending,unifiedStatus:unifiedStatus};
+  var SCHEMA = {tableVersion:1,OPS:'ops',SAME_THING_DAYS:7,KINDS:KINDS,RETURN_NAMES:RETURN_NAMES,FORM_TYPES:FORM_TYPES,STATUS:STATUS,FLAGS:FLAGS,STATUS_MAP:STATUS_MAP,PACK_TYPES:PACK_TYPES,FOUNDER_OPS:FOUNDER_OPS,ENTRIES:ENTRIES,LINK_RULES:LINK_RULES,isDay:isDay,realDay:realDay,addDays:addDays,packTypeOf:packTypeOf,isRequired:isRequired,rowMustAnswer:rowMustAnswer,rowToDecide:rowToDecide,followUpState:followUpState,isKey:isKey,packPending:packPending,countPending:countPending,unifiedStatus:unifiedStatus};
   g.SCHEMA = SCHEMA;
   if (typeof module === 'object' && module.exports) module.exports = SCHEMA;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

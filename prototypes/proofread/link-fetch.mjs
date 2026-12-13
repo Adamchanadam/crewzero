@@ -11,7 +11,8 @@ const HOST = 'docs.google.com';
 const ID_RE = /^[A-Za-z0-9_-]{20,}$/;
 const KEY_RE = /^[A-Za-z0-9_-]{1,100}$/;
 const stdUrl = (seg, id, key) => 'https://' + HOST + '/' + seg + '/d/' + id + '/edit' + (key ? '?resourcekey=' + key : '');
-const MAX_LINKS = 5;
+// 每次讀取 Google 連結的上限（唯一定義處；inbound-lib 的 collectLinks、skippedLinks 同用）
+export const MAX_LINKS = 5;
 const MAX_REDIRECTS = 3;
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const SEG_OF = { doc: 'document', sheet: 'spreadsheets', slides: 'presentation' };
@@ -45,7 +46,8 @@ export function parseGoogleLink(text) {
 // 在一段文字內找出全部合規的 Google 連結（去重，最多 5 條）。
 // 先抓「像網址」的連續字元（遇到中文、空白、引號等即斷開），去掉句尾標點，再逐條交給 parseGoogleLink 把關。
 const URL_TOKEN = /https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/gi;
-export function findGoogleLinks(text) {
+// limit：最多取幾條（預設上限）；J1 單元 14 點算被略過的連結時傳 Infinity
+export function findGoogleLinks(text, { limit = MAX_LINKS } = {}) {
   if (typeof text !== 'string') return [];
   const out = [], seen = new Set();
   for (const m of text.matchAll(URL_TOKEN)) {
@@ -55,7 +57,7 @@ export function findGoogleLinks(text) {
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(link);
-    if (out.length >= MAX_LINKS) break;
+    if (out.length >= limit) break;
   }
   return out;
 }

@@ -6,7 +6,7 @@
 
 `path.milestones` 至少一項，每項有 `id`、`short`、`why`；可改項目 `event`、`actor`、`witness`、`proof`、`deliver`、`owner`、`target` 分別代表事件、決策者、見證人、證明、完成條件、負責人及目標日期；`depth` 可有五個可改項目，依次代表對方同意原因、決策方式和時間、前置條件、失敗原因、日期或數字依據。`watch` 是 `{label,value}` 清單。`beyondGoal` 標示目標以後的里程碑。
 
-`detail` 可包含 `guide`、`tip`（`headline`、`why`）、`missing`（`title`、`how`，以及 `ref` 或可改項目 `edit`）、`reading`（可改項目清單）、`model`（模式組合）、`actors`（`title`、`judge`、`items`）、`lens`（可改項目）、`assumptions`（可改項目清單及 `test`、`cell`、`milestoneIds`）、`rules`（可改項目清單及 `boxes.auto`、`boxes.tellAfter`、`boxes.askFirst`）。各區可有 `title`、`guide` 和 `tip`。
+`detail` 可包含 `guide`、`tip`（`headline`、`why`）、`missing`（`title`、`how`，以及 `ref` 或可改項目 `edit`）、`reading`（可改項目清單）、`model`（模式組合）、`actors`（`title`、`judge`、`items`）、`lens`（可改項目）、`assumptions`（可改項目清單及 `test`、`cell`、`milestoneIds`；每項 `label` 寫假設內容一句，`value` 寫目前驗證情況，例如「尚未驗證」）、`rules`（可改項目清單及 `boxes.auto`、`boxes.tellAfter`、`boxes.askFirst`）。各區可有 `title`、`guide` 和 `tip`。
 
 **`detail.actors.items`（公司以外的決策者，也是「聯絡人」的來源，必須寫）**：文件或創辦人答案明確寫到的每個人或機構各一項，涵蓋五類：客戶、供應或合作方、投資者或資助方、顧問或協助者、團隊成員（共同創辦人、全職、兼職、外判；創辦人本人不寫）。關鍵伙伴、投資者、顧問的名稱也寫在這裏，不要只寫在生意模式圖的文字格。每項除可改項目的 `id`、`label`、`value`（對方的狀態）、`origin` 外，另帶：`actorKind`（`customer`、`partner`、`investor`、`advisor`、`team` 之一；**不可用 `kind`，那是可改項目的欄位類型**）、選填 `org`（機構，最多 40 字）、`role`（角色，最多 40 字；團隊成員必填）；團隊成員另帶 `team: {"type": "cofounder｜fulltime｜parttime｜contractor", "owns": ["負責的里程碑 id"]}`。`label` 的名稱（括號或「·」之前的部分）是聯絡人的稱呼，要和文件寫法一致。**只寫名稱、機構和角色，不寫電話、電郵、地址、社交帳號，也不寫薪酬、合約、表現。** 名字只可來自創辦人的文件或答案，不可憑空補人。
 
@@ -45,7 +45,7 @@
 - **G1–G10 每項都要有值**；冇數字、冇金額、冇日期都要填：寫「對方書面答覆是否合作」一類不需數字的事件，或者「由對方提出」，或者 AI 建議值（加 `tentative`）。
   - `glance.rows` 要有以下可改項目，各帶 `plan`（括號係核對訊息用嘅名）：`G1` 目前目標（期限放 `due`）、`G2`「短期目標」＝下一個檢查期（要帶 `due`：`plan: "G2.endsOn"`、`kind: "date"`；日期預設＝G1 期限與 `preparedAt` 加 28 日中較早的一個，不可遲於 G1 期限）、`G3`「怎樣才算有進展」（付款、簽名、使用紀錄、文件、對方書面答覆一類，唔可以係活動次數）、`G5`「下一個對外動作」、`G6`「負責人」＝已有人負責的事（每項寫「我自己／具名的人／未有」；決策者資料有團隊成員時，G6 的值寫「依團隊成員資料」，具名的人寫進 `detail.actors.items`，G6 之後由團隊成員資料自動整理，不再另寫）、`G9`「產品或服務的要求與特色」。G1、G2 的 `value` 不寫日期，期限只放 `due`；`glance.rows` 任何一項的 `value` 都不要以日期開頭（例如「至 12 月 4 日：」）。其他項目內容中間的事實日期（例如「2026 年 11 月 6 日已答應加入」）可以寫。
   - `G4` 就係 `glance.status.items`（目前去到哪裏）。只有某一項本身就是某個里程碑的 `event` 或 `deliveryCondition`，才加 `"milestone": "里程碑 id"`；通往該里程碑的前置步驟（例如「表示有興趣」）不可加。已實際發生並達「實際行動」或以上，而且文件寫明的項目，成頁確認後該里程碑才當已完成。
-  - `detail.rules` 要有 `plan: "G7"`「Zero 可自行處理的事」（三格權限，連 `boxes`）、`plan: "G8"`「經營節奏」（文件冇寫就 `origin: "default"`，值寫「用預設：每日晚上 9 時工作一次；逢星期一了解近況」）、`plan: "G10"`「業務線數目」（預設「一條業務線」）。
+  - `detail.rules` 要有 `plan: "G7"`「Zero 可自行處理的事」（三格權限，連 `boxes`）、`plan: "G8"`「經營節奏」（文件冇寫就 `origin: "default"`，值寫「用預設：每日晚上 9 時工作一次；逢星期一了解近況」；不寫每次工作的時限，時限由每日開工所選節奏決定）、`plan: "G10"`「業務線數目」（預設「一條業務線」）。
 - **暫定值一定要寫來源同限期**：`tentative: {"by": "ai"|"actor"|"founder", "until": "YYYY-MM-DD", "test": "最低成本的驗證方法"}`；`ai`＝AI 建議、`actor`＝由對方提出、`founder`＝創辦人暫定；限期最遲四星期，且不可遲於 G1 嘅期限。文件冇寫、由你建議嘅 G 欄值一律暫定。
 - **每個里程碑四格都要填**：`event`「里程碑事件」（公司以外真係發生嘅事）、`actor`「決策者」（邊個外部角色要點頭）、`witness`「見證人」（邊個見證，唔可以係 AI 或者創辦人本人）、`proof`「證明方式」（用乜證明：文件、紀錄或收據一類）。文件冇寫就寫建議值、`origin: "ai"`。
 - **每個里程碑五條為甚麼（`depth`）都要有答案**：文件冇寫就寫 AI 推斷（`origin: "ai"`，加 `test` 最低成本嘅驗證方法）；唔好留空。創辦人會逐條確認或者改寫。

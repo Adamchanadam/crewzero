@@ -95,8 +95,9 @@ export function dateOrderIssues(page) {
   return out;
 }
 // 開局答案欄（唯一定義處之一；proofread.html 的 openingIds() 用同一判斷寫法）：
-// 每個 G1–G10 計劃只有一個欄是開局答案——「目標與現況」(glance) 內的欄優先，其次規則區 (detail.rules)，再其次其他位置（按文件次序，先出現的）。
-// 里程碑內同一計劃的欄位（例如各站負責人也用 plan:G6）在概覽已有該欄時不是開局答案，不承諾每週覆核。
+// 每個 G1–G10 計劃只有一個欄是開局答案——「目標與現況」(glance) 內的欄優先，其次規則區 (detail.rules)，再其次里程碑以外的其他位置（按文件次序，先出現的）。
+// 嚴重缺陷 G4-05：里程碑內的同計劃欄（例如各站負責人也用 plan:G6）一律不是開局答案，不承諾每週覆核；概覽沒有整體分工欄時，就缺這一欄（規整會補獨立欄），不拿某站負責人當全公司的答案。就緒檢查用同一判斷。
+const withoutMilestones = page => page && page.path && typeof page.path === 'object' ? { ...page, path: { ...page.path, milestones: [] } } : page;
 export function openingFields(page) {
   const out = {};
   const walk = o => {
@@ -105,7 +106,7 @@ export function openingFields(page) {
     if (typeof o.id === 'string' && 'value' in o && 'label' in o && /^G(?:10|[1-9])$/.test(String(o.plan || '')) && o.kind !== 'grade' && !out[o.plan]) out[o.plan] = o;
     for (const k in o) if (o[k] && typeof o[k] === 'object') walk(o[k]);
   };
-  walk(page && page.glance); walk(page && page.detail && page.detail.rules); walk(page);
+  walk(page && page.glance); walk(page && page.detail && page.detail.rules); walk(withoutMilestones(page));
   return out;
 }
 export const ROW_PLANS = ['G1', 'G2', 'G3', 'G5', 'G6', 'G9'];
@@ -123,7 +124,7 @@ const listOf = x => Array.isArray(x) ? x : x && Array.isArray(x.items) ? x.items
 const filled = f => f && f.kind !== 'grade' && String(f.value ?? '').trim() !== '';
 // 就緒清單：每個 G 欄有冇、有冇值；里程碑四格齊唔齊
 export function readiness(page) {
-  const fs = fieldsOf(page), by = p => fs.find(f => f.plan === p);
+  const open = openingFields(page), by = p => open[p];
   const status = listOf(page && page.glance && page.glance.status && page.glance.status.items);
   const rules = listOf(page && page.detail && page.detail.rules);
   const absent = [], empty = [];
@@ -236,6 +237,16 @@ export function checkCompanyPage(page, options = {}) {
     for (const c of r.cells) { const miss = CELLS.filter((x, i) => !c.have[i]).map(x => NAMES.field[x[1]]); const m = ms.find(x => x.id === c.id); if (miss.length) errors.push('「' + ((m && m.short) || '一個里程碑') + '」缺少：' + miss.join('、') + '（文件沒有寫就寫 Zero 建議值）'); }
   }
   if (!errors.length) warnings.push(...normalizePage(page, options).warnings);
+  // 嚴重缺陷 L1-17：「⚑ 下一步」旗標（flagTo＝所屬里程碑）只屬 G5「下一個對外動作」一欄（各處亦一律照 G5 欄取下一步）；放在別欄的移回 G5
+  // （G5 已有便不蓋；放在補欄之後，草稿缺 G5 時亦有欄可放），別欄拿走。
+  const glanceRows = listOf(page.glance && page.glance.rows), nextRow = glanceRows.find(r => r && r.plan === 'G5');
+  for (const r of glanceRows) if (r && r !== nextRow && r.flagTo) {
+    const moved = !!nextRow && !nextRow.flagTo;
+    if (moved) nextRow.flagTo = r.flagTo;
+    delete r.flagTo;
+    const note = moved ? '「下一步」標記放錯了欄，已改回「下一個對外動作」一欄' : '「下一步」標記放錯了欄，已拿走';
+    if (!warnings.includes(note)) warnings.push(note);
+  }
   return { ok: !errors.length, errors, warnings, page };
 }
 export default checkCompanyPage;

@@ -1,7 +1,7 @@
 // CrewZero 營運監察台：虛構示範資料（月月鮮烘）。只寫示範資料夾，唔會郁創辦人用緊嘅 data/。
 // 用法：node demo-seed.mjs [示範資料夾] [--reset]；ask.mjs --dashboard --demo 會自動叫（未有示範資料先建）。
 // 帳本（ledger/state.json）保留相對時間，監察台讀嘅時候按今日推算；問題包、紀錄、產出喺建立時換成實際日子。
-// AI 設定（只限 ask.mjs 開示範時，copyCert）：如果 data/ 已經認證咗 AI 工具，抄一份認證過去，示範入面試兩個新入口時唔使再認證（認證只關 AI 工具嘅啟動設定，同資料夾無關）。
+// AI 設定（copyCert 選項；J10 單元 3b 起「先看示範」不再用，需求清單 A11）：如果 data/ 已經認證咗 AI 工具，抄一份認證過去，示範入面試兩個新入口時唔使再認證（認證只關 AI 工具嘅啟動設定，同資料夾無關）。
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -17,10 +17,10 @@ export const DEMO_DIR = path.join(ROOT, 'demo-data');
 const write = (f, obj) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2)); };
 
 const ARTIFACTS = {
-  'R-demo-a': { label: '擬好工房合作一頁簡介', summary: '按工房甲會面紀錄擬好一頁簡介，待你驗收。', file: 'roaster-brief.md', title: '工房合作一頁簡介',
-    text: '# 月月鮮烘 · 工房合作簡介\n\n**我們做甚麼**：把本地小型烘焙工房的新鮮咖啡豆，每月配好寄到愛喝咖啡的上班族家中。\n\n| 項目 | 安排 |\n|---|---|\n| 首月供貨安排 | 先試供兩批，按首月訂閱量備貨 |\n| 每週取豆 | 每週一次固定時間上門取豆 |\n| 付款 | 月結，收貨後 30 日內付款 |\n| 寄送 | 烘焙後三日內由我方包裝寄出，附烘焙日期 |\n| 獨家 | 不設獨家 |\n\n## 下一步\n\n- 工房丙確認首份三個月供貨協議\n- 簽供貨協議（**要確認**：首月價格）\n' },
-  'R-demo-b': { label: '擬好工房甲供貨協議草稿', summary: '按會面紀錄擬好協議草稿，已由你接受。', file: 'roaster-a-agreement.md', title: '工房甲供貨協議草稿',
-    text: '# 供貨協議草稿（工房甲）\n\n1. 供應期：首三個月，期滿再議。\n2. 數量：每月按訂閱量供貨，先完成兩批試供。\n3. 價格：按當月生豆價，每月檢討一次。\n4. 付款：月結。\n5. 不設獨家。\n' },
+  'R-demo-a': { label: '整理工房甲合作要點', summary: '按工房甲會面紀錄整理合作要點及出處，待你驗收。', file: 'roaster-brief.md', title: '工房合作要點（工房甲會面）',
+    text: "# 工房合作要點（工房甲會面）\n\n> Zero 只交要點及事實（附出處）；對外簡介由你按需要用其他 AI 工具寫。\n\n| 要點 | 內容 | 出處 |\n|---|---|---|\n| 首月供貨 | 先試供兩批，按首月訂閱量備貨 | 工房甲會面紀錄 |\n| 取豆 | 每週一次固定時間上門取豆 | 工房甲會面紀錄 |\n| 付款 | 月結，收貨後 30 日內付款 | 工房甲會面紀錄 |\n| 寄送 | 烘焙後三日內由我方包裝寄出，附烘焙日期 | 工房甲會面紀錄 |\n| 獨家 | 不設獨家 | 你在待決事項答「不接受」獨家要求 |\n\n## 未定，要問你\n\n- 首月價格（會面未談定）\n\n## 下一步\n\n- 工房丙確認首份三個月供貨協議\n" },
+  'R-demo-b': { label: '整理工房甲供貨條款要點', summary: '按會面紀錄整理供貨條款要點及出處，已由你接受。', file: 'roaster-a-agreement.md', title: '工房甲供貨條款要點',
+    text: "# 工房甲供貨條款要點\n\n> Zero 只交要點及事實（附出處）；協議文本由你或你的顧問寫。\n\n| 條款 | 會面談定的內容 | 出處 |\n|---|---|---|\n| 供應期 | 首三個月，期滿再議 | 工房甲會面紀錄 |\n| 數量 | 每月按訂閱量供貨，先完成兩批試供 | 工房甲會面紀錄 |\n| 價格 | 按當月生豆價，每月檢討一次 | 工房甲會面紀錄 |\n| 付款 | 月結 | 工房甲會面紀錄 |\n| 獨家 | 不設獨家 | 你在待決事項答「不接受」獨家要求 |\n" },
   'R-demo-c': { label: '整理收款及寄送查詢清單', summary: '列出三類開放訂閱前要辦妥的事項及查詢方法；建議先申請收款服務，再開速遞帳戶。', file: 'payment-shipping-checklist.md', title: '收款及寄送查詢清單（初稿）',
     text: '# 收款及寄送查詢清單（初稿）\n\n> 以下由 Zero 整理，**要確認**：以服務商答覆為準。\n\n| 類別 | 要問的問題 | 查詢方法 |\n|---|---|---|\n| 網上收款服務 | 審批需要甚麼文件、需時多久？ | 向兩間收款服務商查詢 |\n| 速遞月結帳戶 | 每月最低寄件量及收費？ | 速遞公司網頁 |\n| 商業登記 | 網店名稱是否需要另行登記？ | 商業登記處網頁 |\n' }
 };
@@ -130,6 +130,33 @@ function assertDemoTarget(dir) {
   if (!state || state.demo !== true) throw new Error('這個資料夾沒有示範標記，不會改動，已停止：' + dir);
 }
 
+// R-1 ⑩（2026-12-03）：示範資料不出現第一版收起、真實用戶做不到的功能（規則 R9）——試行站（其名下工作及確認題歸回它分出的里程碑，「你確認本人行動」的示範照留）、路線分岔（連它建議的里程碑及題包）、能力建設（連其工作）、「請 Zero 做一件事」的臨時工作（連題包及交入紀錄）；示範延伸功能「訂單生產進度」及情景演練場景不再放入。fixtures 原檔照留，建立示範時拿走。撤回：DEMO_RETIRED_EXTRAS 改 false
+const DEMO_RETIRED_EXTRAS = true, DEMO_RETIRED_ASKS = new Set(['ask-demo-route', 'ask-demo-adhoc']);
+// 試行站 → 它分出的里程碑（branchFrom）；題包照同一對照改，並拿走提到試行的一句
+let demoRehome = {};
+function rehomeDemoPack(p) {
+  if (!DEMO_RETIRED_EXTRAS || !demoRehome[p.milestoneId]) return p;
+  const { afterConfirm, ...rest } = p;
+  return { ...rest, milestoneId: demoRehome[p.milestoneId], ...(afterConfirm && !/試行/.test(afterConfirm) ? { afterConfirm } : {}) };
+}
+function dropRetiredDemo(s) {
+  const routeIds = new Set((s.pathOptions || []).map(p => p.id));
+  const trials = s.milestones.filter(m => m.pathStatus === 'trial');
+  demoRehome = Object.fromEntries(trials.filter(m => m.branchFrom).map(m => [m.id, m.branchFrom]));
+  const gone = new Set([...trials.map(m => m.id), ...(s.pathOptions || []).flatMap(p => p.milestoneIds || [])]);
+  const home = t => demoRehome[t.milestoneId] ? { ...t, milestoneId: demoRehome[t.milestoneId] } : t;
+  const keepTask = t => !gone.has(t.milestoneId) && !t.capabilityId && !t.adhoc && !DEMO_RETIRED_ASKS.has(t.packId);
+  const goneTasks = new Set(s.tasks.map(home).filter(t => !keepTask(t)).map(t => t.id));
+  s.milestones = s.milestones.filter(m => !gone.has(m.id)).map(m => gone.has(m.supersededBy) ? (({ supersededBy, ...rest }) => rest)(m) : m);
+  s.tasks = s.tasks.map(home).filter(keepTask);
+  s.pathOptions = [];
+  s.capabilities = [];
+  s.decisions = (s.decisions || []).filter(d => !DEMO_RETIRED_ASKS.has(d.packId)).map(d => demoRehome[d.milestoneId] ? { ...d, milestoneId: demoRehome[d.milestoneId] } : d);
+  s.events = (s.events || []).filter(e => !(e.relatedIds || []).some(id => routeIds.has(id) || goneTasks.has(id) || gone.has(id)));
+  for (const a of s.company?.actors || []) if (Array.isArray(a.fromMilestoneIds)) a.fromMilestoneIds = a.fromMilestoneIds.filter(id => !gone.has(id));
+  return s;
+}
+
 export function seedDemo(dir = DEMO_DIR, { reset = false, now = new Date(), copyCert = false } = {}) {
   assertDemoPlace(dir);
   const cert = path.join(ROOT, 'data', 'ledger', 'adapter-cert.json');
@@ -153,6 +180,7 @@ export function seedDemo(dir = DEMO_DIR, { reset = false, now = new Date(), copy
   for (const d of ['founder/inbox', 'founder/replies', 'founder/desk', 'company', 'archive', 'ledger/answers', 'asks', 'sandbox', 'work']) fs.mkdirSync(path.join(dir, d), { recursive: true });
   // 帳本：保留相對時間
   const demoState = JSON.parse(fs.readFileSync(path.join(FIX, 'state.json'), 'utf8'));
+  if (DEMO_RETIRED_EXTRAS) dropRetiredDemo(demoState);
   demoState.company.assumptions = [
     { id: 'H1', text: '上班族表示願意為新鮮烘焙付較高月費。', grade: 'said', cell: 'value' },
     { id: 'H2', text: '已付工房首月供貨成本。', grade: 'paid', cell: 'partners' },
@@ -166,7 +194,7 @@ export function seedDemo(dir = DEMO_DIR, { reset = false, now = new Date(), copy
   ];
   write(path.join(dir, 'ledger', 'state.json'), demoState);
   write(path.join(dir, 'ledger', 'money.json'), demoMoney());
-  seedDemoExtension(dir, now);
+  if (!DEMO_RETIRED_EXTRAS) seedDemoExtension(dir, now);
   // 公司概覽同成頁確認（次序照附錄 C 更正句：工房、收款寄送、試訂、續訂、連續兩個月）
   const page = JSON.parse(fs.readFileSync(path.join(ROOT, 'fixtures', 'example-company-page.json'), 'utf8'));
   page.page.preparedAt = resolveTimes('@-26d', now);
@@ -183,7 +211,7 @@ export function seedDemo(dir = DEMO_DIR, { reset = false, now = new Date(), copy
   const canvasAt = resolveTimes('@-25d 22:10', now), oldCells = JSON.parse(JSON.stringify(cells)); oldCells.revenue.text = '訂戶按月付訂閱費。';
   write(path.join(dir, 'ledger', 'canvas.json'), { pageId: page.page.id, rev: 1, at: canvasAt, cells, history: [{ rev: 0, at: resolveTimes('@-25d 21:40', now), cells: oldCells, why: '示範上一版' }], suggestions: [{ id: 'canvas-demo-revenue', cell: 'revenue', now: oldCells.revenue.text, text: '訂戶按月付訂閱費；另設三個月預付。', why: '可分辨誰願意長期訂閱。', from: 'checkup', at: canvasAt, state: 'open', packId: '' }] });
   // 問題包
-  for (const p of resolveTimes(JSON.parse(fs.readFileSync(path.join(FIX, 'asks.json'), 'utf8')), now)) write(path.join(dir, 'asks', p.id + '.json'), p);
+  for (const p of resolveTimes(JSON.parse(fs.readFileSync(path.join(FIX, 'asks.json'), 'utf8')), now)) if (!(DEMO_RETIRED_EXTRAS && DEMO_RETIRED_ASKS.has(p.id))) write(path.join(dir, 'asks', p.id + '.json'), rehomeDemoPack(p));
   // 生意大腦（六項）：紅藍對打用同真實試驗一樣嘅三個檔；reveal.json 令示範由建立嗰刻起按秒數逐步出現
   fs.cpSync(path.join(FIX, 'brain'), path.join(dir, 'brain'), { recursive: true });
   write(path.join(dir, 'brain', 'brain.json'), resolveTimes(JSON.parse(fs.readFileSync(path.join(FIX, 'brain', 'brain.json'), 'utf8')), now));
@@ -193,14 +221,14 @@ export function seedDemo(dir = DEMO_DIR, { reset = false, now = new Date(), copy
   const d1 = loadMatch({ data: dir }, { kind: 'demo', dir: path.join(dir, 'brain') }, 'D1', { now });
   for (const [i, p] of adoptionPacks(d1).entries()) write(path.join(dir, 'asks', 'ask-demo-strengthen' + (i ? '-' + (i + 1) : '') + '.json'), { ...p, id: 'ask-demo-strengthen' + (i ? '-' + (i + 1) : ''), askedBy: 'AI', askedAt: resolveTimes('@-1d 21:20', now), fromRun: null, todoType: 'decision', questions: p.questions.map((q, k) => ({ ...q, kind: q.kind || 'choice', effect: q.effect || 'tentative', priority: q.priority || k + 1 })) });
   // 情景演練場景（兩個虛構對象，證明換對象都用得）
-  for (const f of fs.readdirSync(path.join(FIX, 'practice'))) write(path.join(dir, 'practice', 'scenarios', f), resolveTimes(JSON.parse(fs.readFileSync(path.join(FIX, 'practice', f), 'utf8')), now));
+  if (!DEMO_RETIRED_EXTRAS) for (const f of fs.readdirSync(path.join(FIX, 'practice'))) write(path.join(dir, 'practice', 'scenarios', f), resolveTimes(JSON.parse(fs.readFileSync(path.join(FIX, 'practice', f), 'utf8')), now));
   // 產出（監察台「產出物件」可以打開睇）
   for (const [id, a] of Object.entries(ARTIFACTS)) {
     write(path.join(dir, 'work', id, a.file), a.text);
     write(path.join(dir, 'work', id, 'receipt.json'), { summary: a.summary, artifacts: [{ file: a.file, title: a.title }], founderNext: [] });
     write(path.join(dir, 'work', id, 'run.json'), { id, kind: 'demo', label: a.label });
   }
-  // 崗位啟用任務的交付草稿（R-demo-e）：與其他產出一樣可以打開閱讀全文
+  // 第三份交付（R-demo-e，博主乙合作推介跟進要點）：與其他產出一樣可以打開閱讀全文
   const roleArt = JSON.parse(fs.readFileSync(path.join(FIX, 'roles-artifact.json'), 'utf8'));
   write(path.join(dir, 'work', roleArt.runId, roleArt.file), roleArt.text);
   write(path.join(dir, 'work', roleArt.runId, 'receipt.json'), { summary: roleArt.summary, artifacts: [{ file: roleArt.file, title: roleArt.title }], founderNext: [] });
@@ -211,10 +239,12 @@ export function seedDemo(dir = DEMO_DIR, { reset = false, now = new Date(), copy
     { at: at('@-25d 22:10'), source: 'proofread', packId: page.page.id, packTitle: '公司概覽', qid: 'order', question: '里程碑路線次序', ai: '工房簽約 → 訂戶試訂 → 首批續訂 → 收款寄送 → 連續兩個月', answer: '工房簽約 → 收款寄送 → 訂戶試訂 → 首批續訂 → 連續兩個月', changed: true, effect: 'now' },
     { at: at('@-25d 22:10'), source: 'proofread', packId: page.page.id, packTitle: '公司概覽', qid: 'rest', question: 'Zero 已擬好的其他內容', ai: '', answer: '採用建議（暫定，到期再問）', changed: false, effect: 'tentative' },
     { at: at('@-18d 20:40'), source: 'ask', packId: 'ask-demo-exclusive', packTitle: '工房甲的獨家要求', qid: 'exclusive', question: '工房甲要求獨家供應，接受嗎？', ai: '不接受', answer: '不接受', changed: false, effect: 'now' },
-    { at: at('@-18d 20:41'), source: 'ask', packId: 'ask-demo-accept-a', packTitle: '驗收：工房甲供貨協議草稿', qid: 'accept', question: '協議草稿可以用嗎？', ai: '接受', answer: '接受', changed: false, effect: 'now' },
+    { at: at('@-18d 20:41'), source: 'ask', packId: 'ask-demo-accept-a', packTitle: '驗收：工房甲供貨條款要點', qid: 'accept', question: '供貨條款要點可以用嗎？', ai: '接受', answer: '接受', changed: false, effect: 'now' },
     { at: at('@-10d 09:15'), source: 'ask', packId: 'ask-demo-route0', packTitle: '工房乙退出後的路線', qid: 'route', question: '工房乙退出，先以兩間工房試做兩批嗎？', ai: '採用', answer: '採用', changed: false, effect: 'now' }
   ];
-  write(path.join(dir, 'ledger', 'decisions.jsonl'), log.map(e => JSON.stringify(e)).join('\n') + '\n');
+  // R-1 ⑩：「工房乙退出後的路線」一題屬路線分岔（所採用的試行站已拿走），示範不列
+  const shownLog = DEMO_RETIRED_EXTRAS ? log.filter(e => e.packId !== 'ask-demo-route0') : log;
+  write(path.join(dir, 'ledger', 'decisions.jsonl'), shownLog.map(e => JSON.stringify(e)).join('\n') + '\n');
   if (copyCert && fs.existsSync(cert)) fs.copyFileSync(cert, path.join(dir, 'ledger', 'adapter-cert.json'));
   return { created: true, dir };
 }

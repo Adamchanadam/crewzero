@@ -7,9 +7,10 @@ import osLib from 'node:os';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { rhythmOf, nextRunAt } from '../../rhythm-lib.mjs';
+import { rhythmOf, nextRunAt, runUnfinished, isSlotRun } from '../../rhythm-lib.mjs';
 import { PACE_KEYS, timeoutOf } from '../../pace-lib.mjs';
 import { rootId, BASE_PORT } from '../../ask-lib.mjs';
+import { overviewIsCurrent } from '../../dash-lib.mjs';
 
 const PROTO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const argv = process.argv.slice(2), has = k => argv.includes('--' + k);
@@ -94,7 +95,8 @@ function removeAutostart() {
   fs.rmSync(desktop, { force: true }); return { ok: !fs.existsSync(desktop) };
 }
 function lastRun() {
-  return (state.runs || []).filter(x => x && x.trigger === 'schedule').sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt))).pop() || null;
+  // 嚴重缺陷 GAP-03：只處理收件的排程工作（type inbox）不是每日工作，不當「上次實際結果」（與 rhythm-lib isSlotRun 同一判斷）
+  return (state.runs || []).filter(x => x && x.trigger === 'schedule' && x.type !== 'inbox').sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt))).pop() || null;
 }
 const lastJson = last => last ? { at: last.startedAt || '', state: last.state || '', skipReason: last.skipReason || '', ending: last.ending || '', rejected: !!last.rejected, rejectReason: last.rejectReason || '' } : null;
 function skipText(reason) {
@@ -103,7 +105,7 @@ function skipText(reason) {
 function statusLine(last) {
   if (!last) return '未有';
   if (last.state === 'skipped') return '跳過：' + skipText(last.skipReason);
-  if (last.state === 'ended') return last.rejected || last.ending === 'blocked' ? '未完成，請打開 CrewZero 查看' : '完成';
+  if (last.state === 'ended') return runUnfinished(last) ? '未完成，請打開 CrewZero 查看' : '完成';
   return last.state === 'running' ? '進行中' : last.state || '未有';
 }
 function serverMark(autostart) {
@@ -115,7 +117,7 @@ async function serverOpen() {
 }
 
 if (has('status')) {
-  const mark = readJSON(MARK), last = lastRun(), now = new Date(), ranToday = (state.runs || []).some(x => x && x.trigger === 'schedule' && x.slot === `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`), next = nextRunAt(r, now, { ranToday });
+  const mark = readJSON(MARK), last = lastRun(), now = new Date(), ranToday = (state.runs || []).some(x => isSlotRun(x, `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`)), next = nextRunAt(r, now, { ranToday });
   if (mark && mark.mode === 'stopped') {
     console.log(JSON.stringify({ ok: true, mode: 'stopped', cleanupPending: true, autostart: { enabled: false, registered: null }, lastRun: lastJson(last), next: '' }));
     say('每日自動開工已停用；登入啟動尚未完全移除，請再說一次「移除排程」。');
@@ -126,11 +128,13 @@ if (has('status')) {
     const j = { ok: !!x.ok, mode: 'os', registered: !!(x.json && x.json.registered), autostart: { enabled: false, registered: false }, lastRun: lastJson(last), next: '' };
     console.log(JSON.stringify(j)); say(!x.ok ? '暫時未能讀取舊式排程的狀態，請稍後再試。' : j.registered ? '舊式排程仍運作中；請在 AI 對話說「重新登記排程」。' : '舊式排程已失效，電腦上找不到這項設定；請在 AI 對話說「重新登記排程」。'); process.exit(x.ok ? 0 : 1);
   }
-  const auto = autostartStatus(mark), j = { ok: auto.ok !== false, mode: mark && mark.mode || 'none', autostart: auto, lastRun: lastJson(last), next: mark && mark.mode === 'server' && next ? next.toISOString() : '' };
+  // 嚴重缺陷 GAP-02：每日自動開工由開着的 CrewZero 伺服器負責；沒有開着（例如重開電腦後）便不報下次時間，講明要先打開
+  const live = !!(mark && mark.mode === 'server') && await serverOpen();
+  const auto = autostartStatus(mark), j = { ok: auto.ok !== false, mode: mark && mark.mode || 'none', autostart: auto, lastRun: lastJson(last), serverOpen: live, next: mark && mark.mode === 'server' && live && next ? next.toISOString() : '' };
   console.log(JSON.stringify(j));
   if (!j.ok) say('暫時未能讀取登入啟動的狀態，請稍後再試。');
   else if (j.mode !== 'server') say('每日自動開工未開啟。');
-  else say(`每日自動開工已開啟：下次 ${local(next)}；上次實際結果：${statusLine(last)}。${auto.enabled ? (auto.registered ? '登入啟動已開啟。' : '登入啟動尚未成功。') : '登入啟動未開啟。'}`);
+  else say(`${live ? `每日自動開工已開啟：下次 ${local(next)}` : '每日自動開工已批准，但 CrewZero 現在沒有開着：打開一次 CrewZero 才會按時開工'}；上次實際結果：${statusLine(last)}。${auto.enabled ? (auto.registered ? '登入啟動已開啟。' : '登入啟動尚未成功。') : '登入啟動未開啟。'}`);
   process.exit(j.ok ? 0 : 1);
 }
 if (has('remove')) {
@@ -147,6 +151,12 @@ if (has('remove')) {
   process.exit(1);
 }
 if (has('register')) {
+  // 嚴重缺陷 GAP-01：與系統頁入口（server.mjs scheduleSetup）同一條件：已有經營節奏（確認公司概覽時寫入）而現行公司概覽已確認；不合即不寫標記、不碰系統
+  const page = readJSON(path.join(data, 'company', 'page.json')), confirmed = readJSON(path.join(data, 'ledger', 'confirmed.json'));
+  if (!(state.company && state.company.rhythm) || !overviewIsCurrent(page, confirmed)) {
+    say('公司概覽未確認：請先在 CrewZero 確認公司概覽（每日開工時間在確認時定下），之後再批准每日自動開工。今次沒有改動任何設定。');
+    process.exit(3);
+  }
   // 舊式每日工作同登入工作共用登記名：要先確認移走；移唔走就保留原設定，唔留兩套同時開工。全新安裝唔使碰系統。
   if (markNow && (markNow.mode !== 'server' || (markNow.autostart && markNow.autostart.enabled))) {
     const old = removeAutostart();
@@ -168,5 +178,5 @@ if (has('register')) {
 }
 
 say('每日自動開工尚未開啟。');
-say(`批准後，CrewZero 伺服器會於${CADENCE[r.runCadence] || '每日'} ${r.runTime}開工；伺服器必須開着，錯過後只會在 6 小時內補做一次。`);
+say(`批准後，CrewZero 伺服器會於${CADENCE[r.runCadence] || '每日'} ${r.runTime}開工；伺服器必須開着，錯過後會在 24 小時內補做一次（只補最近一次；當日已開過工就不補）。`);
 say('電腦重開後，要打開一次 CrewZero 才會恢復；登入時自動打開的選項仍在驗證，目前不會設定。');

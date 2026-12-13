@@ -7,8 +7,8 @@
 <script src="/names.js"></script>
 <style>
 :root {
-  --bg: #060608; --stage: #0d1426; --line: rgba(255,255,255,.095);
-  --text: #f2f4f8; --muted: #a4abba; --amber: #e88d4f; --amber-soft: #ffc18e; --ember: #ffb066;
+  --bg: #110f0d; --stage: #161411; --line: rgba(255,255,255,.095);
+  --text: #f4eee5; --muted: #c2b6a5; --amber: #e88d4f; --amber-soft: #ffc18e; --ember: #ffb066;
   --ui: Inter, "Segoe UI", "Microsoft JhengHei", "PingFang TC", sans-serif;
   --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
   color-scheme: dark;
@@ -23,7 +23,7 @@ code { font-family: var(--mono); font-size: .92em; color: var(--amber-soft); bac
 /* 第一屏：循環 */
 .hero { position: relative; min-height: 100vh; min-height: 100svh; display: grid; grid-template-columns: minmax(340px, 400px) minmax(0, 1fr); align-items: center; gap: 8px;
   padding-block: 28px; padding-left: max(48px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); overflow: hidden;
-  background: radial-gradient(900px 620px at 70% 52%, #15203a 0%, rgba(13,20,38,.55) 46%, transparent 74%), var(--bg); }
+  background: radial-gradient(900px 620px at 70% 52%, #221f1c 0%, rgba(22,20,17,.55) 46%, transparent 74%), var(--bg); }
 .copy { position: relative; z-index: 2; min-width: 0; }
 .eyebrow { display: inline-flex; align-items: center; gap: 9px; margin: 0 0 14px; font-size: 13px; font-weight: 600; letter-spacing: .14em; color: var(--amber-soft); }
 .eyebrow i { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 12px var(--amber); }
@@ -47,7 +47,7 @@ h1 em { font-style: normal; color: var(--amber-soft); }
 @keyframes arcOn { 0%, 8% { opacity: 0; stroke-dashoffset: 1; } 12% { opacity: 1; stroke-dashoffset: 1; } 24% { opacity: 1; stroke-dashoffset: 0; } 28%, 100% { opacity: 0; stroke-dashoffset: 0; } }
 .chev { fill: none; stroke: #ffd9b0; stroke-width: 11; stroke-linecap: round; stroke-linejoin: round; filter: url(#glow); }
 .pin { position: absolute; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; padding: 5px 13px 5px 5px; border-radius: 999px; font-size: clamp(13px, 1.05vw, 15px); font-weight: 650;
-  background: rgba(10,12,18,.84); border: 1px solid rgba(255,193,142,.4); box-shadow: 0 6px 22px rgba(0,0,0,.5); animation: pinOn 12s infinite; animation-delay: calc(var(--i) * 3s); }
+  background: rgba(14,12,10,.84); border: 1px solid rgba(255,193,142,.4); box-shadow: 0 6px 22px rgba(0,0,0,.5); animation: pinOn 12s infinite; animation-delay: calc(var(--i) * 3s); }
 .pin .num { width: 24px; height: 24px; font-size: 13px; }
 @keyframes pinOn { 0%, 22% { border-color: var(--amber-soft); box-shadow: 0 0 0 4px rgba(232,141,79,.2), 0 0 26px rgba(232,141,79,.55); } 27%, 100% { border-color: rgba(255,193,142,.4); box-shadow: 0 6px 22px rgba(0,0,0,.5); } }
 
@@ -56,7 +56,7 @@ h1 em { font-style: normal; color: var(--amber-soft); }
 
 /* 第二屏：四件事，一次只放一幅圖 */
 .tips { min-height: 100vh; min-height: 100svh; display: grid; grid-template-columns: minmax(340px, 470px) minmax(0, 1fr); gap: clamp(24px, 4vw, 64px); align-items: center;
-  padding-block: 56px; padding-left: max(48px, env(safe-area-inset-left, 0px)); padding-right: max(48px, env(safe-area-inset-right, 0px)); background: linear-gradient(180deg, var(--bg), #0a0e1a 40%, var(--bg)); }
+  padding-block: 56px; padding-left: max(48px, env(safe-area-inset-left, 0px)); padding-right: max(48px, env(safe-area-inset-right, 0px)); background: linear-gradient(180deg, var(--bg), #100e0c 40%, var(--bg)); }
 .tips h2 { margin: 0 0 20px; font-size: clamp(28px, 2.7vw, 38px); line-height: 1.2; font-weight: 700; }
 .tablist { display: grid; gap: 8px; min-width: 0; }
 .tab { position: relative; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; padding: 15px 18px 15px 20px; border-radius: 14px; background: transparent; border: 1px solid var(--line); transition: background .25s, border-color .25s; }
@@ -84,9 +84,9 @@ h1 em { font-style: normal; color: var(--amber-soft); }
 .hero-go .btn { padding: 11px 20px; font-size: 15px; }
 .demo-note { display: none; margin: 10px 0 0; color: var(--muted); font-size: 14px; }
 .demo-note:not(:empty) { display: block; }
-.no-pass { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 24px 16px; background: radial-gradient(900px 640px at 50% 38%, #0c0e14 0%, #060608 72%); }
+.no-pass { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 24px 16px; background: radial-gradient(900px 640px at 50% 38%, #100e0c 0%, #110f0d 72%); }
 .no-pass[hidden] { display: none; }
-.no-pass-card { width: min(600px, 100%); padding: 22px 26px; border: 1px solid var(--line); border-radius: 14px; background: rgba(14,15,19,.96); box-shadow: 0 18px 40px -24px rgba(0,0,0,.8); }
+.no-pass-card { width: min(600px, 100%); padding: 22px 26px; border: 1px solid var(--line); border-radius: 14px; background: rgba(35,31,28,.96); box-shadow: 0 18px 40px -24px rgba(0,0,0,.8); }
 .no-pass-card h2 { margin: 4px 0 10px; font-size: clamp(25px, 4vw, 30px); line-height: 1.3; }
 .no-pass-card p { margin: 0 0 10px; }
 .no-pass-card .small { color: var(--muted); font-size: 14px; }
@@ -127,7 +127,7 @@ h1 em { font-style: normal; color: var(--amber-soft); }
       <p class="lead">創業起步常常孤軍作戰。Zero 是你的 AI 隊員，在背後陪你由構思開始一起打拚。</p>
       <ol class="steps">
         <li style="--i:0"><span class="num">1</span><div><b>告訴 Zero 或答題</b><span class="t">有文件就交；沒有文件，回答幾條問題也可以。</span></div></li>
-        <li style="--i:1"><span class="num">2</span><div><b>Zero 團隊去做</b><span class="t">整理資料、找出弱點、擬文件。只做準備，不對外。</span></div></li>
+        <li style="--i:1"><span class="num">2</span><div><b>Zero 團隊去做</b><span class="t">整理資料、找出弱點、寫好要點及建議。只做準備，不對外。</span></div></li>
         <li style="--i:2"><span class="num">3</span><div><b>做好的交到你面前</b><span class="t">每項都附建議和理由。要發出去的，由你親自發。</span></div></li>
         <li style="--i:3"><span class="num">4</span><div><b>你來決定</b><span class="t">接受、退回或改寫。你的決定，就是下一輪的方向。</span></div></li>
       </ol>
@@ -151,10 +151,10 @@ h1 em { font-style: normal; color: var(--amber-soft); }
     <div>
       <h2 id="t2">只要記住四件事</h2>
       <div class="tablist" role="tablist" aria-label="四件要記住的事">
-        <button class="tab" role="tab" aria-selected="true" data-i="0"><img class="card-img" src="/assets/crew-welcome-door.webp" alt=""><b>只有一個入口</b><p>每天在 AI 對話輸入 <code>/crewzero:dashboard</code>，打開 CrewZero。想先和 Zero 傾一傾，輸入 <code>/crewzero:discuss</code> 或說「和 Zero 討論」。</p><small>Codex 用 <code>$crewzero:dashboard</code> 和 <code>$crewzero:discuss</code>，Antigravity 用 <code>/dashboard</code> 和 <code>/discuss</code>。</small></button>
-        <button class="tab" role="tab" aria-selected="false" data-i="1"><img class="card-img" src="/assets/crew-welcome-questions.webp" alt=""><b>每次只答最重要的 3 條</b><p>每條都附 Zero 的建議和理由；其餘先照建議計住，之後隨時可改。</p></button>
+        <button class="tab" role="tab" aria-selected="true" data-i="0"><img class="card-img" src="/assets/crew-welcome-door.webp" alt=""><b>只有一個入口</b><p>每天在 Claude Code 對話輸入 <code>/crewzero:dashboard</code>，打開 CrewZero。想先和 Zero 傾一傾，輸入 <code>/crewzero:discuss</code> 或說「和 Zero 討論」。</p><small>第一版只支援 Claude Code。</small></button>
+        <button class="tab" role="tab" aria-selected="false" data-i="1"><img class="card-img" src="/assets/crew-welcome-questions.webp" alt=""><b>校對公司概覽，只先答最重要的 3 條</b><p>每條都附 Zero 的建議和理由；未答的先照建議，之後想改，在公司概覽改。</p></button>
         <button class="tab" role="tab" aria-selected="false" data-i="2"><img class="card-img" src="/assets/crew-welcome-boundary.webp" alt=""><b>對外的事由你做</b><p>Zero 不會發送任何內容，也不會代你答應、簽署或付款。</p></button>
-        <button class="tab" role="tab" aria-selected="false" data-i="3"><img class="card-img" src="/assets/crew-welcome-unstuck.webp" alt=""><b>卡住就按「需要幫助」</b><p>在頁頂問 Zero，答案會留在紀錄。不用自己查原因。</p></button>
+        <button class="tab" role="tab" aria-selected="false" data-i="3"><img class="card-img" src="/assets/crew-welcome-unstuck.webp" alt=""><b>卡住就按「需要幫助」</b><p>在頁頂看這一頁做甚麼、下一步做甚麼，或請 Zero 幫你；生意上的問題，可以「和 Zero 討論」。</p></button>
       </div>
     </div>
     <div class="frame" id="frame" role="tabpanel" aria-live="off">

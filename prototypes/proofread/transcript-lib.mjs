@@ -7,8 +7,11 @@ const GENERIC_FINDER = new RegExp(
   String.raw`(?:^|[^\p{L}\p{N}_])(${GENERIC_SOURCE})(?![\p{L}\p{N}_])`,
   'giu',
 );
-const PAGE_LINE = /^\s*[（(]第\s*\d+\s*頁[）)]\s*$/u;
+// J1 單元 14：PDF 文字版讀不到的一頁寫「（第 N 頁：未能讀出文字，文字版沒有這一頁的內容）」，同樣是頁碼行（不可混入對話內容）
+const PAGE_LINE = /^\s*[（(]第\s*\d+\s*頁(?:[：:][^（）()]*)?[）)]\s*$/u;
 const COMMENT_LINE = /^\s*<!--.*-->\s*$/u;
+// J1 單元 16：頁碼行規則共用（quote-lib.mjs 剔走附件文字版的頁碼行），只在這裏定義
+export function isPageLine(line) { return PAGE_LINE.test(String(line || '')); }
 
 function limitedText(value) {
   return typeof value === 'string' ? value.slice(0, LIMIT) : '';
@@ -114,14 +117,10 @@ export function parseTurns(text) {
   let current = null;
 
   for (const line of limitedText(text).split(/\r\n|\n|\r/u)) {
-    if (line.trim() === '') {
-      if (current) {
-        turns.push({ ...current, text: current.lines.join(' ').trim() });
-        current = null;
-      }
-      continue;
-    }
+    // 嚴重缺陷 G6-04：空行及頁碼行不結束段落；同一講者的話一直算到下一個講者標頭（後半句可能是交代身分或聲明在轉述別人）
     if (ignored(line)) continue;
+    // Markdown 標題行（例如 Word 轉出的「## 註腳」「## 頁首及頁尾」）不是講者的話：結束當前段落
+    if (/^#{1,6}\s/u.test(line.trim())) { if (current) turns.push({ ...current, text: current.lines.join(' ').trim() }); current = null; continue; }
 
     const found = header(line);
     if (found) {
@@ -173,6 +172,11 @@ export function formatMap(map) {
   }
   return `講者對照：${pairs.join('；')}`;
 }
+// 2026-12-03 第 3 日（J7-2 走查找到）：交給 Zero 時要照填的一行，由這裏按講者標籤產生（ask.mjs --read 印出），格式與 formatMap、parseMap 同源；
+// 未填的 <姓名> 不算已對照（parseMap 略過），範本原樣貼回不可過關（R5：每位講者要經創辦人確認）
+export const MAP_NAME_SLOT = '<姓名>';
+const isNameSlot = name => /^[<＜〈].*[>＞〉]$/u.test(name);
+export const mapTemplate = labels => formatMap(Object.fromEntries((Array.isArray(labels) ? labels : []).map(label => [label, MAP_NAME_SLOT])));
 
 export function parseMap(text) {
   const map = {};
@@ -184,7 +188,7 @@ export function parseMap(text) {
       if (divider < 0) continue;
       const label = pair.slice(0, divider).trim();
       const name = pair.slice(divider + 1).trim();
-      if (label && name) map[label] = name;
+      if (label && name && !isNameSlot(name)) map[label] = name;
     }
   }
   return map;

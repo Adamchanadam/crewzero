@@ -11,10 +11,35 @@ const PROTO = path.resolve(HERE, '..', '..');
 const OUT = path.join(HERE, 'crewzero', 'program');
 const { programFiles, pluginVersion } = await import(new URL('../../bundle-rules.mjs', import.meta.url).href);
 
-// 生成物：先清走舊嘅 program/（只限呢個資料夾）
-if (path.basename(OUT) !== 'program' || !OUT.startsWith(path.join(HERE, 'crewzero'))) throw new Error('輸出位置不正確');
-fs.rmSync(OUT, { recursive: true, force: true });
-const files = programFiles(PROTO);
+// 生成物：只照舊清單逐檔更新（R-2，2026-12-03；不用遞迴強制刪除，dev/rules/coding.md 專案附錄第 5 條）。
+// program/ 內每個檔都要列在舊的 MANIFEST.sha256（或是清單本身），否則停下、不改任何檔；新清單沒有的舊檔逐個刪除，之後由深至淺刪已清空的資料夾。
+function listFiles(dir) {
+  const out = [];
+  (function walk(d, rel) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const r = rel ? rel + '/' + e.name : e.name, p = path.join(d, e.name);
+      if (e.isSymbolicLink()) throw new Error('program/ 內有連結，沒有改動任何檔案，已停止：' + r);
+      if (e.isDirectory()) walk(p, r); else out.push(r);
+    }
+  })(dir, '');
+  return out;
+}
+function listDirs(dir) {
+  const out = [];
+  (function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) { const p = path.join(d, e.name); walk(p); out.push(p); } })(dir);
+  return out; // 先深後淺
+}
+if (path.basename(OUT) !== 'program' || !OUT.startsWith(path.join(HERE, 'crewzero') + path.sep)) throw new Error('輸出位置不正確');
+const files = programFiles(PROTO), want = new Set(files);
+if (fs.existsSync(OUT)) {
+  if (fs.lstatSync(OUT).isSymbolicLink()) throw new Error('program/ 是連結，已停止');
+  const manifestPath = path.join(OUT, 'MANIFEST.sha256');
+  const listed = new Set(fs.existsSync(manifestPath) ? fs.readFileSync(manifestPath, 'utf8').split('\n').map(l => l.slice(66).trim()).filter(Boolean) : []);
+  const unknown = listFiles(OUT).filter(f => f !== 'MANIFEST.sha256' && !listed.has(f));
+  if (unknown.length) { console.error('program/ 有清單以外的檔，沒有改動任何檔案，已停止：' + unknown.slice(0, 5).join('、') + (unknown.length > 5 ? ` 等 ${unknown.length} 個` : '')); process.exit(1); }
+  for (const f of listed) if (!want.has(f)) { const p = path.join(OUT, ...f.split('/')); if (fs.existsSync(p)) fs.unlinkSync(p); }
+  for (const d of listDirs(OUT)) if (!fs.readdirSync(d).length) fs.rmdirSync(d);
+}
 const lines = [];
 for (const f of files) {
   const src = path.join(PROTO, ...f.split('/')), dst = path.join(OUT, ...f.split('/'));

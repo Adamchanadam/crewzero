@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { readJSON, localIso } from './ask-lib.mjs';
+import { oneLinerOf, currentCompanyView } from './dash-lib.mjs';
 
 const NAMES = createRequire(import.meta.url)('./names.js');
 
@@ -59,11 +60,13 @@ function cleanOverviewValue(value) {
 }
 
 // 只可用確認屬於目前 pageId 的整頁內容；頁面改版而未重新確認時，所有名稱及用詞都不可帶入草稿。
-export function overviewLines(page, confirmed, canvas = null) {
+export function overviewLines(page, confirmed, canvas = null, state = null) {
   try {
     if (!page || typeof page !== 'object' || !page.page || !page.page.id || !confirmed || typeof confirmed !== 'object' || confirmed.pageId !== page.page.id || !confirmed.values || typeof confirmed.values !== 'object' || Array.isArray(confirmed.values)) return [];
     const stringValue = value => typeof value === 'string' ? cleanOverviewValue(value) : '';
-    const values = confirmed.values;
+    // J2-8（R6，2026-12-02）：有帳本時目標、下一個對外動作及里程碑目標日改讀現行值（與交給 Zero 的公司概覽同一個讀取 currentCompanyView）；
+    // 之前一律讀確認當日的值，I02「轉會議紀錄」第 1 步（ask.mjs --read）會把已改過的目標及下一步交給 AI
+    const values = state && typeof state === 'object' ? currentCompanyView(page, confirmed, state, { today: new Date() }).values : confirmed.values;
     const confirmedValue = field => {
       if (!field || typeof field.id !== 'string' || !Object.prototype.hasOwnProperty.call(values, field.id)) return '';
       const value = cleanOverviewValue(values[field.id]);
@@ -71,7 +74,7 @@ export function overviewLines(page, confirmed, canvas = null) {
     };
     const lines = [];
     const company = page.company || {};
-    const name = stringValue(company.name), oneLiner = stringValue(company.oneLiner);
+    const name = stringValue(company.name), oneLiner = stringValue(oneLinerOf(page, state));
     if (name && name !== '待你補充' && name !== '不適用') lines.push('公司：' + name);
     if (oneLiner && oneLiner !== '待你補充' && oneLiner !== '不適用') lines.push('一句話：' + oneLiner);
 
@@ -256,6 +259,10 @@ export function listOpen(DIR) {
     .map(r => ({ id: r.id, state: r.state, title: r.title || '', updatedAt: r.updatedAt || r.createdAt || '' }))
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
 }
+// R-1（2026-12-03，需求 I01 第一版收起）：會議紀錄頁面收起——伺服器不收 /api/minutes 寫入，舊版未交出的會議不列、不計入待決數（頁面打不開）。
+// AI 對話轉會議紀錄（I02）經 ask.mjs --read／--tell，不用這裏。撤回：改為 false。
+export const MINUTES_PAGE_RETIRED = true;
+export function listShown(DIR) { return MINUTES_PAGE_RETIRED ? [] : listOpen(DIR); }
 // 草稿或定稿檔的實際位置：所有讀、寫、改名、打開都要經這裏。
 // 只接受單一檔名（.md）；「會議紀錄」資料夾本身及檔案都不可以是連結（junction／捷徑），實際位置必須就在「會議紀錄」內。
 // 不合就拋錯；create：資料夾未有就建立。回傳絕對路徑（檔案可以未存在）

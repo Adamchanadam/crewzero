@@ -244,6 +244,11 @@ export async function checkLinks(urls, opts) {
       }
     };
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, todo.length) }, worker));
+    // J2 U12（SYN-G6-10）、嚴重缺陷 G5-24：查不到網域可以只是電腦一時連不上網。同一批沒有任何一條連結真正連到網站（有狀態碼）作旁證時，
+    // 查不到網域一律改作未能核對，不標「連結未能開啟」；只查一個網域亦然。同批有網站連得上，才照舊算失效。
+    const results = [...done.values()];
+    const netShown = results.some(r => r && Number.isFinite(r.code));
+    if (!netShown) for (const [u, r] of done) if (r && r.state === 'broken' && r.reason === 'dns') done.set(u, { ...r, state: 'unknown', reason: 'dns-outage' });
     return new Map(list.map(u => [u, done.get(u) || { url: u, state: 'unknown', reason: 'over-limit' }]));
   } catch {
     return new Map();

@@ -184,7 +184,7 @@
         "lastAt": "@-3d",
         "next": "請工房甲向熟客推介訂閱",
         "material": {
-          "title": "工房合作一頁簡介",
+          "title": "工房合作要點（工房甲會面）",
           "runId": "R-demo-a"
         },
         "kindCode": "partner",
@@ -204,7 +204,7 @@
         "lastAt": "@-5d",
         "next": "邀約博主甲做第一次合作推介，並報兩個合作方案",
         "material": {
-          "title": "工房合作一頁簡介",
+          "title": "工房合作要點（工房甲會面）",
           "runId": "R-demo-a"
         },
         "practiceId": "blogger-a",
@@ -239,9 +239,9 @@
         "stage": 1,
           "lastReal": "已答應先試供兩批",
         "lastAt": "@-3d",
-        "next": "會面前準備問題清單及協議草稿",
+        "next": "會面前準備問題清單及供貨條款要點",
         "material": {
-          "title": "工房甲供貨協議草稿",
+          "title": "工房甲供貨條款要點",
           "runId": "R-demo-b"
         },
         "practiceId": "roaster-c",

@@ -102,7 +102,8 @@ function transcriptHasDate(transcript, month, day) {
     return m2 && d2 ? `${m2}月${d2}${tail}` : all;
   });
   const m = String(month), d = String(day);
-  return new RegExp(`${escape(m)}月${escape(d)}(?:日|號|(?=[^\d]))|${escape(d)}/${escape(m)}(?:$|[^\d])`, 'u').test(source);
+  // 嚴重缺陷 G6-02：月份及日數前後不可緊接數字（「1月18日」不可配到「11月18日」裏面）。範本字串內要寫 \\d，否則變成字母 d
+  return new RegExp(`(?<!\\d)${escape(m)}月${escape(d)}(?:日|號|(?!\\d))|(?<!\\d)${escape(d)}/${escape(m)}(?!\\d)`, 'u').test(source);
 }
 
 function participantRows(block) {
@@ -143,9 +144,14 @@ export function isMinutesFileName(name) {
 }
 
 // 核對新舊會議紀錄，回傳可展示的錯誤及可由程式補上的修正項目。
-export function checkMinutes(text, { transcript = '', speakers = 0, map = {} } = {}) {
+// expect：'v2' 時（和 Zero 討論後新寫的紀錄）不接受舊七節寫法（嚴重缺陷 G6-01）；不給則新舊兩種都接受（外殼核對舊紀錄）
+export function checkMinutes(text, { transcript = '', speakers = 0, map = {}, expect = '' } = {}) {
   const errors = [], fixes = [], value = cleanText(text), format = minutesFormat(value);
   if (!value.trim()) errors.push('會議紀錄沒有內容。');
+  if (format === 'v1' && expect === 'v2' && value.trim()) {
+    errors.push('會議紀錄須用新版十個段落（' + MINUTES_HEADINGS_V2.join('、') + '）；這份沒有「會議資料」「議題及討論要點」「下次會議」，請照新版範本重寫。');
+    return { ok: false, format, errors, fixes };
+  }
   if (format === 'v1') {
     if (value.length > 60000) errors.push('草稿內容不完整或過長。');
     v1Check(value, map, errors);
@@ -199,7 +205,9 @@ export function checkMinutes(text, { transcript = '', speakers = 0, map = {} } =
   }
 
   const promiseRows = sectionRows(blocks.get('對方的說法及承諾')).filter(row => !EMPTY.test(row.value));
-  if (transcript && promiseRows.length) {
+  // 嚴重缺陷 G6-03：沒有逐字稿時引句無從核對，不可當合格；未加標示的說法照樣要求標示，並指出要附逐字稿
+  if (!transcript && promiseRows.some(row => !row.value.includes(QUOTE_WARNING))) errors.push('未附逐字稿，「對方的說法及承諾」的引句未能核對：核對時請以 --transcript 附上逐字稿檔，或在每項末尾加未能核對的標示。');
+  if (promiseRows.length) {
     const source = normQuote(transcript);
     for (const row of promiseRows) {
       const quotes = [...row.value.matchAll(/「([^」]+)」/gu)].map(found => found[1]);
@@ -224,6 +232,11 @@ export function checkMinutes(text, { transcript = '', speakers = 0, map = {} } =
   if (changes && !sectionRows(changes).length) errors.push('改動清單沒有內容。');
   const missing = unmappedIn(value, map || {});
   if (missing.length) errors.push(`仍有未對照講者：${missing.join('、')}。`);
+  // 嚴重缺陷 R2-05：外殼只把已登記或有這一行的附件當會議紀錄；和 Zero 討論新寫的紀錄缺這一行，交入後會被當普通附件
+  if (expect === 'v2' && !/^>\s*⚠️?\s*不肯定，請核對（共\s*\d+\s*處）/mu.test(value)) {
+    errors.push('標題下缺少「> ⚠️ 不肯定，請核對（共 N 處）」一行。');
+    fixes.push('在標題下補上「> ⚠️ 不肯定，請核對（共 N 處）」一行。');
+  }
   return { ok: !errors.length, format, errors, fixes: [...new Set(fixes)] };
 }
 
@@ -283,7 +296,7 @@ function fixSections(lines, transcript, speakers) {
     const heading = headingOf(lines[index]);
     if (heading) { active = heading; continue; }
     if (active === '待辦' && /^-\s*待辦\s+\d+/u.test(lines[index].trim())) lines[index] = fixTodoLine(lines[index], transcript);
-    if (active === '對方的說法及承諾' && transcript && lines[index].trim() && !EMPTY.test(lines[index].trim()) && !lines[index].includes(QUOTE_WARNING)) {
+    if (active === '對方的說法及承諾' && lines[index].trim() && !EMPTY.test(lines[index].trim()) && !lines[index].includes(QUOTE_WARNING)) {
       const quotes = [...lines[index].matchAll(/「([^」]+)」/gu)].map(found => found[1]);
       const found = quotes.length && quotes.every(quote => normQuote(transcript).includes(normQuote(quote)));
       if (!found) lines[index] = lines[index].replace(/\s*$/u, '') + QUOTE_WARNING;

@@ -2,6 +2,7 @@
 import { createRequire } from 'node:module';
 import { addDays } from './pace-lib.mjs';
 import { applyChange } from './item-ops.mjs';
+import { writeNextAction } from './next-action-lib.mjs';
 import { validateAskReply } from './ask-lib.mjs';
 import { NAMES } from './ask-lib.mjs';
 import { applyPeopleAnswer, applyActorOp, removeAlias, resolveActorId, nextActorId, norm } from './people-ops.mjs';
@@ -222,7 +223,7 @@ export function amendAnswer(state, pack, store, { qid, value, at, today, runId, 
           let text = nextOpt?.text || val, milestoneId = nextOpt?.milestoneId || action.milestoneId || '', fields = {};
           if (q.bind === 'newDate') { const ad = helpers.nextActionDay(action, today); if (!isDay(val) || !ad) { fail('nextAction', 'next-action', q.about); text = null; } else { text = isDay(action.date) ? action.text : helpers.withDay(action.text, ad, val); if (isDay(action.date)) fields.date = val; } }
           else if (q.bind === 'next2' && !nextOpt) milestoneId = active?.id || '';
-          if (text !== null) { const field = Object.hasOwn(fields, 'date') ? 'date' : 'text'; correct('nextAction', 'next-action', field, field === 'date' ? fields.date : helpers.clip(text, 120)); s.company.nextExternalAction = { text: helpers.clip(text, 120), milestoneId, basisDate: today, basisFrom: 'founder', ...fields, history: s.company.nextExternalAction.history }; }
+          if (text !== null) { const field = Object.hasOwn(fields, 'date') ? 'date' : 'text'; correct('nextAction', 'next-action', field, field === 'date' ? fields.date : helpers.clip(text, 120)); s.company.nextExternalAction = writeNextAction(s.company.nextExternalAction, { text: helpers.clip(text, 120), milestoneId, basisDate: today, basisFrom: 'founder', ...fields }, { mode: 'rebuild' }); }
         }
       }
     } else if (q.bind === 'contact') {

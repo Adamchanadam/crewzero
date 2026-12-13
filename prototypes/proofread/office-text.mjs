@@ -263,6 +263,12 @@ function docxText(zip, bud) {
     });
     if (notes.length) blocks.push('## 註腳\n\n' + notes.join('\n'));
   }
+  // 嚴重缺陷 G6-05：頁首、頁尾可能有關鍵資料（有效期、對象、機密標示），照錄一節；同一句只出一次
+  const hf = [];
+  for (const name of zip.names().filter(n => /^word\/(?:header|footer)\d*\.xml$/.test(n)).sort()) {
+    for (const s of docxBlocks(zip.text(name) || '', styles, bud)) if (s.trim() && !hf.includes(s.trim())) hf.push(s.trim());
+  }
+  if (hf.length) blocks.push('## 頁首及頁尾\n\n' + hf.join('\n'));
   return blocks.join('\n\n');
 }
 
@@ -303,9 +309,16 @@ function slideLines(xml, bud) {
 }
 
 function pptxText(zip, lim, bud) {
-  const slides = zip.names().map(n => /^ppt\/slides\/slide(\d+)\.xml$/.exec(n)).filter(Boolean).map(m => ({ n: +m[1], name: m[0] })).sort((a, b) => a.n - b.n);
-  if (!slides.length) throw fail('corrupt');
-  if (slides.length > lim.maxSlides) throw fail('too-big');
+  const files = zip.names().map(n => /^ppt\/slides\/slide(\d+)\.xml$/.exec(n)).filter(Boolean).map(m => ({ n: +m[1], name: m[0] })).sort((a, b) => a.n - b.n);
+  if (!files.length) throw fail('corrupt');
+  if (files.length > lim.maxSlides) throw fail('too-big');
+  // 嚴重缺陷 G6-06：按 presentation.xml 的播放次序（sldIdLst）排列及編號；投影片調過次序後檔名編號不作準。讀不到播放次序才照檔名編號，播放次序沒列的檔排在後面
+  const rels = new Map(relationships(zip.text('ppt/_rels/presentation.xml.rels')).map(r => [r.id, r]));
+  const order = [];
+  const pres = zip.text('ppt/presentation.xml');
+  if (pres) walk(pres, t => { if (t.name === 'sldId' && !t.close) { const r = rels.get(relId(t.body)); const name = r && resolveTarget('ppt', r.target); if (name && files.some(f => f.name === name) && !order.includes(name)) order.push(name); } });
+  // 播放次序沒有列的投影片檔不屬簡報（已刪去但檔仍在），不轉出，免得張數比創辦人看到的多
+  const slides = order.length ? order.map((name, i) => ({ ...files.find(f => f.name === name), shown: i + 1 })) : files.map(f => ({ ...f, shown: f.n }));
   const blocks = [];
   for (const s of slides) {
     const xml = zip.text(s.name);
@@ -318,7 +331,7 @@ function pptxText(zip, lim, bud) {
     const notesXml = zip.has(notesName) ? zip.text(notesName) : null;
     const notes = notesXml ? slideLines(notesXml, bud).join('\n') : '';
     if (!lines.length && !notes) continue;
-    blocks.push(`## 第 ${s.n} 張投影片` + (lines.length ? '\n\n' + lines.join('\n') : '') + (notes ? '\n\n備註：' + notes : ''));
+    blocks.push(`## 第 ${s.shown} 張投影片` +(lines.length ? '\n\n' + lines.join('\n') : '') + (notes ? '\n\n備註：' + notes : ''));
   }
   return blocks.join('\n\n');
 }
@@ -341,8 +354,44 @@ function sharedStrings(xml) {
   return list;
 }
 
-// 一張工作表 → { rows: Map(列號 → Map(欄號 → 文字)), maxCol }
-function sheetCells(xml, sst) {
+// J1 單元 14（SYN-G6-3）：日期格。儲存格的 s 是 cellXfs（不是 cellStyleXfs）的序號，對到 numFmtId；
+// 內建 14–22、45–47 及東亞語系 27–36、50–58 屬日期或時間（ECMA-376 第 1 部 18.8.30；東亞語系一段只核對到微軟對照表的 27、57、58，其餘未逐項核對規格）；自訂格式先剔走引號內文字、方括號（顏色、語系）、
+// 跳脫字元及填位字元，才找 y／m／d／h／s；有經過時間（[h]、[m]、[s]）的是時長，不換。沒有 styles.xml 時一律照原值。
+const DATE_BUILTIN = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 50, 51, 52, 53, 54, 55, 56, 57, 58]);
+function customIsDate(code) {
+  if (/\[(?:h+|m+|s+)\]/i.test(code)) return false;
+  const bare = String(code).split(';')[0].replace(/"[^"]*"/g, '').replace(/\[[^\]]*\]/g, '').replace(/\\./g, '').replace(/[_*]./g, '');
+  return /[ymdhs]/i.test(bare);
+}
+function dateStyles(xml) {
+  if (!xml) return [];
+  const custom = new Map(), xfs = [];
+  let inXfs = false;
+  walk(xml, t => {
+    if (t.name === 'numFmt' && !t.close) { const id = parseInt(attr(t.body, 'numFmtId'), 10), code = attr(t.body, 'formatCode'); if (Number.isInteger(id) && code != null) custom.set(id, code); }
+    else if (t.name === 'cellXfs') inXfs = !t.close && !t.self;
+    else if (t.name === 'xf' && inXfs && !t.close) { const id = parseInt(attr(t.body, 'numFmtId') || '0', 10); xfs.push(custom.has(id) ? customIsDate(custom.get(id)) : DATE_BUILTIN.has(id)); }
+  });
+  return xfs;
+}
+// 序號 → 日期（UTC 計，免時區差一日）：整數部分是日、小數部分是時間；只有時間的出時間；不合理的序號回 null（照原值）
+function serialText(raw, date1904) {
+  const s = String(raw ?? '').trim();
+  if (!/^\d+(?:\.\d+)?(?:E[+-]?\d+)?$/i.test(s)) return null;
+  const n = Number(s);
+  if (!Number.isFinite(n) || n >= 2958466) return null;
+  const secs = Math.round(n * 86400), days = Math.floor(secs / 86400), rest = secs - days * 86400;
+  const pad = x => String(x).padStart(2, '0');
+  const time = rest ? pad(Math.floor(rest / 3600)) + ':' + pad(Math.floor(rest % 3600 / 60)) + (rest % 60 ? ':' + pad(rest % 60) : '') : '';
+  if (!days) return time || null;
+  const base = date1904 ? Date.UTC(1904, 0, 1) : days < 61 ? Date.UTC(1899, 11, 31) : Date.UTC(1899, 11, 30);
+  const d = new Date(base + days * 86400000);
+  const date = d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
+  return time ? date + ' ' + time : date;
+}
+
+// 一張工作表 → { rows: Map(列號 → Map(欄號 → 文字)), maxCol }；dateOf(樣式序號, 原值) 交回日期字或 null
+function sheetCells(xml, sst, dateOf = null) {
   const rows = new Map();
   let maxCol = -1, rowNo = 0, lastCol = -1, cell = null, inIs = false, inPh = false;
   walk(xml, (t, i) => {
@@ -355,8 +404,10 @@ function sheetCells(xml, sst) {
             if (cell.t === 's') s = sst[parseInt(cell.v, 10)] ?? '';
             else if (cell.t === 'inlineStr') s = cell.is ?? cell.v ?? '';
             else if (cell.t === 'b') s = cell.v === '1' ? 'TRUE' : cell.v === '0' ? 'FALSE' : '';
-            else s = cell.v ?? '';
+            else { s = cell.v ?? ''; if (dateOf && cell.t === 'n' && cell.st != null) { const d = dateOf(cell.st, s); if (d != null) s = d; } }
             s = clean(s).trim();
+            // 嚴重缺陷 G6-05：公式沒有快取的計算結果，文字版不可靜靜留空；標明要打開原檔
+            if (!s && cell.f != null && cell.v == null) s =cell.f ? `（公式，沒有計算結果：=${clean(cell.f).trim()}；請打開原檔查看）` : '（公式，沒有計算結果；請打開原檔查看）';
             if (s && cell.col >= 0 && cell.col < 16384 && rowNo > 0 && rowNo <= 1048576) {
               if (!rows.has(rowNo)) rows.set(rowNo, new Map());
               rows.get(rowNo).set(cell.col, s);
@@ -369,13 +420,15 @@ function sheetCells(xml, sst) {
           let col;
           if (ref) { col = colIndex(ref[1].toUpperCase()); const r = parseInt(ref[2], 10); if (r > 0) rowNo = r; } else col = lastCol + 1;
           lastCol = col;
-          cell = { col, t: attr(t.body, 't') || 'n', v: null, is: null };
+          const st = parseInt(attr(t.body, 's') || '', 10);
+          cell = { col, t: attr(t.body, 't') || 'n', v: null, is: null, f: null, st: Number.isInteger(st) ? st : null };
         } else { // 空儲存格（自閉合）：只推進欄位位置
           const ref = /^([A-Za-z]{1,3})[0-9]+$/.exec(attr(t.body, 'r') || '');
           lastCol = ref ? colIndex(ref[1].toUpperCase()) : lastCol + 1;
         }
         break;
-      case 'v': if (cell && !t.close && !t.self) { const [s, next] = textAt(xml, t.qname, i); cell.v = s; return next; } break; // 公式只取快取值
+      case 'v': if (cell && !t.close) { if (t.self) { cell.v = ''; break; } const [s, next] = textAt(xml, t.qname, i); cell.v = s; return next; } break; // 公式只取快取值；有 <v> 即使空白亦算已算出（例如 IF 交回空字）
+      case 'f': if (cell && !t.close) { if (t.self) { if (cell.f == null) cell.f = ''; } else { const [s, next] = textAt(xml, t.qname, i); cell.f = s; return next; } } break; // 記下公式：沒有快取值時用來標明
       case 'is': if (cell && !t.self) { inIs = !t.close; if (inIs && cell.is === null) cell.is = ''; } break;
       case 'rPh': if (!t.self) inPh = !t.close; break;
       case 't': if (cell && inIs && !inPh && !t.close && !t.self) { const [s, next] = textAt(xml, t.qname, i); cell.is += s; return next; } break;
@@ -394,6 +447,12 @@ function xlsxText(zip, lim, bud) {
   const relXml = zip.text('xl/_rels/workbook.xml.rels');
   const rels = new Map(relationships(relXml).map(r => [r.id, r]));
   const sst = sharedStrings(zip.text('xl/sharedStrings.xml'));
+  // J1 單元 14：日期格（styles.xml 按關係檔找，找不到用預設位置）；1904 年制看 workbookPr
+  let date1904 = false;
+  walk(wb, t => { if (t.name === 'workbookPr' && !t.close) date1904 = ['1', 'true'].includes(String(attr(t.body, 'date1904') || '').toLowerCase()); });
+  const styleRel = [...rels.values()].find(r => /\/styles$/.test(r.type || ''));
+  const isDate = dateStyles(zip.text(styleRel ? resolveTarget('xl', styleRel.target) : 'xl/styles.xml'));
+  const dateOf = (st, v) => isDate[st] ? serialText(v, date1904) : null;
   const blocks = [];
   let any = false, read = 0;
   sheets.forEach((sh, idx) => {
@@ -402,7 +461,7 @@ function xlsxText(zip, lim, bud) {
     else { const r = rels.get(sh.rid); if (r && /\/worksheet$/.test(r.type)) file = resolveTarget('xl', r.target); }
     if (!file || !zip.has(file)) return; // 圖表工作表等唔係儲存格資料，略過
     read++;
-    const { rows, maxCol } = sheetCells(zip.text(file), sst);
+    const { rows, maxCol } = sheetCells(zip.text(file), sst, dateOf);
     let body = '（沒有內容）';
     if (rows.size) {
       any = true;

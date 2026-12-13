@@ -1,31 +1,42 @@
 // CrewZero 安裝命令（MVP 規格 2026-10-29 第 2 節第 1 項；規劃書附錄 B `sos install` 嘅最小版）
 // 用法：node install.mjs <項目根>
 // 將呢個程式資料夾複製去 <項目根>/crewzero/（排除清單見 bundle-rules.mjs），建空 data/，寫 VERSION、START-HERE.md、相容排程啟動檔同登入啟動檔。
-// 目標已經有 crewzero/，或者有改名前裝嘅舊版 startup-os/，就拒絕，一個檔都唔改（結束碼 2）；舊版資料夾一律指去更新命令（update.mjs 會喺 startup-os/ 原位更新），唔另建 crewzero/。
+// 目標已經有安裝就拒絕，一個檔都唔改（結束碼 2）：0.50.0 之前嘅舊版（包括改名前嘅 startup-os/）只講「這份是舊版…請在新的資料夾安裝」，唔提議更新（J8-15；需求第五節第 1、6 點）。
+// 上層資料夾已有安裝（舊版或新版）就停（結束碼 3），一個檔都唔建：技能會向上找到上層安裝，打開及更新都會作用喺佢身上（需求第五節第 3 點）。
 // 排程登記另外一步（adapters/scheduler/install-schedule.mjs --register），要創辦人批准。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { programFiles, pluginVersion, INSTALL_SKIP, compareVersions, writeGenerated, INSTALL_DIR, LEGACY_INSTALL_DIR, findInstall } from './bundle-rules.mjs';
+import { programFiles, pluginVersion, INSTALL_SKIP, compareVersions, writeGenerated, INSTALL_DIR, findInstall, oldInstall, oldInstallText, notInstallText } from './bundle-rules.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const say = s => console.log('[CrewZero] ' + s);
-const UPDATE_CMD = 'Claude Code：/crewzero:update；Codex：$crewzero:update；Antigravity：/update';
+// 第一版只支援 Claude Code（2026-12-02 收起 Codex 及 Antigravity）
+const UPDATE_CMD = '/crewzero:update';
 const arg = process.argv[2];
 if (!arg) { say('用法：node install.mjs <項目根>'); process.exit(1); }
 const proj = path.resolve(arg);
 let isDir = false; try { isDir = fs.statSync(proj).isDirectory(); } catch { }
 if (!isDir) { say('找不到項目資料夾：' + proj); process.exit(1); }
 const existing = findInstall(proj, '');
+if (existing && !fs.existsSync(path.join(existing, 'ask.mjs'))) { let dir = false; try { dir = fs.statSync(existing).isDirectory(); } catch { } say(notInstallText(path.basename(existing), dir)); process.exit(2); }
 if (existing) {
-  let v = ''; try { v = fs.readFileSync(path.join(existing, 'VERSION'), 'utf8').trim(); } catch { }
+  const { old, version: v } = oldInstall(existing);
+  if (old) { say(oldInstallText(v)); process.exit(2); }
   const nv = pluginVersion(ROOT), older = compareVersions(v, nv) < 0;
-  if (path.basename(existing) === LEGACY_INSTALL_DIR) {
-    say(`這個項目已有舊版安裝：${existing}${v ? '（版本 ' + v + '）' : ''}。CrewZero 會沿用這個資料夾，不會另建 ${INSTALL_DIR}/；今次沒有改動任何檔案。要換成新版程式，請在對話輸入更新指令（${UPDATE_CMD}），公司資料不會改動。`);
-    process.exit(2);
-  }
   say(`已安裝：${existing}${v ? '（版本 ' + v + '）' : ''}。今次沒有改動任何檔案。${older ? '插件已有新版本 ' + nv + '，要更新程式請在對話輸入更新指令（' + UPDATE_CMD + '）。' : '要登記或移除排程，請在對話輸入「安裝排程」或「移除排程」。'}`);
   process.exit(2);
+}
+// 由上一層逐層向上，直至磁碟根目錄
+for (let dir = path.dirname(proj); ; dir = path.dirname(dir)) {
+  const up = findInstall(dir);
+  if (up) {
+    const { old, version } = oldInstall(up);
+    say(`上層資料夾已有 CrewZero 安裝（${old ? '舊版' : '版本 ' + version}，在「${path.basename(dir) || dir}」資料夾內），今次沒有改動任何檔案。請揀一個不在這個資料夾之內的新資料夾再安裝。`);
+    console.error('（技術細節，只供 AI 排查，毋須交給創辦人）上層安裝位置：' + up);
+    process.exit(3);
+  }
+  if (path.dirname(dir) === dir) break;
 }
 const target = path.join(proj, INSTALL_DIR);
 if (path.resolve(ROOT).toLowerCase().startsWith(path.resolve(target).toLowerCase() + path.sep)) { say('不可以裝入程式自己的資料夾'); process.exit(1); }

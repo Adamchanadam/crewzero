@@ -92,6 +92,8 @@ export function validateAskReply(parsed, pack, answerStore = {}) {
       ('basisDate' in s && s.basisDate !== '' && !createRequire(import.meta.url)('./schema.js').isDay(s.basisDate)) ||
       ('basisAssumed' in s && typeof s.basisAssumed !== 'boolean') ||
       ('parent' in s && (typeof s.parent !== 'string' || s.parent.length > 80))) return { ok: false, reason: 'invalid-sheet' };
+    // J1 單元 13：類型要按頁頂「類型　改」更改（Zero 會重擬）；確認時表頭帶不同類型不收（原本只存入沒有讀取處的 sheetHeader，改了等於沒改）
+    if ('formType' in s && s.formType !== (pack.sheet?.formType ?? s.formType)) return { ok: false, reason: 'sheet-type-use-menu' };
   }
   for (const a of parsed.machine.answers) {
     if (!a || !['string', 'number'].includes(typeof a.id) || !ids.has(String(a.id)) || seen.has(String(a.id))) return { ok: false, reason: 'unknown-or-duplicate-question' };
@@ -110,7 +112,7 @@ export function validateAskReply(parsed, pack, answerStore = {}) {
       (!['accept', 'skip'].includes(a.value) || ('choice' in a && a.choice !== a.value) ||
        ('resent' in a && (a.resent !== true || a.choice !== 'skip')))) return { ok: false, reason: 'invalid-sheet-answer' };
     if (sheetPack) {
-      if (Object.keys(a).some(k => !['id', 'value', 'choice', 'to', 'target', 'resent'].includes(k)) || !Object.hasOwn(a, 'value') ||
+      if (Object.keys(a).some(k => !['id', 'value', 'choice', 'to', 'target', 'resent', 'edit'].includes(k)) || !Object.hasOwn(a, 'value') ||
         ('choice' in a && !['accept', 'skip', 'edit', 'retarget'].includes(a.choice)) ||
         ('target' in a && (typeof a.target !== 'string' || !/^[\w-]{1,80}$/.test(a.target))) ||
         ('resent' in a && (a.resent !== true || q.row?.op !== 'misc' || a.choice !== 'skip'))) return { ok: false, reason: 'invalid-sheet-answer' };
@@ -118,7 +120,12 @@ export function validateAskReply(parsed, pack, answerStore = {}) {
         let value; try { value = JSON.stringify(a.to); } catch { return { ok: false, reason: 'invalid-sheet-answer' }; }
         if (value === undefined || Buffer.byteLength(value, 'utf8') > 4096) return { ok: false, reason: 'invalid-sheet-answer' };
       }
-      if (q.kind === 'money' && (![NAMES.ui.mnyConfirm, NAMES.ui.mnyReject].includes(a.value) || ('choice' in a && !((a.choice === 'accept' && a.value === NAMES.ui.mnyConfirm) || (a.choice === 'skip' && a.value === NAMES.ui.mnyReject))))) return { ok: false, reason: 'invalid-money-answer' };
+      // J1 單元 9（SYN-G3-5、SYN-C-223）：確認單收支行可「修改後入帳」，修改值放 edit（欄位與舊收據題相同）；收支行不收 to、target、resent
+      if (q.kind === 'money') {
+        const edited = a.value === NAMES.ui.mnyConfirmEdit;
+        if (![NAMES.ui.mnyConfirm, NAMES.ui.mnyReject, NAMES.ui.mnyConfirmEdit].includes(a.value) || ['to', 'target', 'resent'].some(k => k in a) || ('choice' in a && !((a.choice === 'accept' && a.value !== NAMES.ui.mnyReject) || (a.choice === 'skip' && a.value === NAMES.ui.mnyReject)))) return { ok: false, reason: 'invalid-money-answer' };
+        if (Object.hasOwn(a, 'edit') !== edited || edited && (!a.edit || typeof a.edit !== 'object' || Array.isArray(a.edit) || !Object.keys(a.edit).length || Object.keys(a.edit).some(k => !['amount', 'date', 'category', 'what', 'payer'].includes(k)))) return { ok: false, reason: 'invalid-money-edit' };
+      } else if ('edit' in a) return { ok: false, reason: 'invalid-sheet-answer' };
       if (q.kind !== 'money' && (!['accept', 'skip', 'edit', 'retarget'].includes(a.value) || ('choice' in a && a.choice !== a.value))) return { ok: false, reason: 'invalid-sheet-answer' };
     } else if (q && q.kind === 'money') {
       const allowed = [NAMES.ui.mnyConfirm, NAMES.ui.mnyConfirmEdit, NAMES.ui.mnyReject];
@@ -162,6 +169,8 @@ export function proofreadHash(page) {
 // 0.42.0：minutes-speakers（建議講者）、minutes-draft（整理會議紀錄草稿）由伺服器寫入收件匣，外殼 run.mjs handleNote 處理
 const NOTE_TYPES_RE = 'order|adhoc|help|feedback|brain-decide|practice-prep|debrief|debate-start|debate-action|event|doc|ideate|minutes-speakers|minutes-draft|ext-draft|inputfix';
 export const isInboxAttachment = f => /-note-(?:order|adhoc|event|doc)-file-\d+-/.test(String(f)) || /-(?:intake|prefill)-\d+-/.test(String(f));
+// J2 試用回饋 F1：Zero 交出的產出檔名（收據 artifacts[].file）：只可是同一資料夾內的 .md 檔名；中文照收，不可有路徑符號、Windows 不准的字元或控制字元、不可以點開頭
+export const isOutputMd = f => { const n = String(f == null ? '' : f); return n.length > 3 && n.length <= 120 && n.endsWith('.md') && !n.startsWith('.') && !/[\\/:*?"<>|\x00-\x1f]/.test(n); };
 export const isInboxNote = f => !isInboxAttachment(f) && (new RegExp('-note-(?:' + NOTE_TYPES_RE + ')\\.md$').test(String(f)) || /-feedback-[a-z]+\.md$/.test(String(f)));
 export const isInboxNoteOf = (f, type) => !isInboxAttachment(f) && String(f).endsWith('-note-' + type + '.md');
 export const isInboxIntake = f => !isInboxAttachment(f) && String(f).endsWith('-intake.md');
@@ -231,7 +240,8 @@ export function serverOwnership(port, reportedPid, programRoot) {
     owners = new Set(netstat.split(/\r?\n/).map(s => s.trim().split(/\s+/)).filter(c => c[0] === 'TCP' && c[1] === `127.0.0.1:${Number(port)}`).map(c => Number(c[c.length - 1])));
     if (!owners.size) return 'unknown';
     if (!owners.has(pid)) return 'other';
-    command = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = ${pid}").CommandLine`], 10000);
+    // 2026-12-03 J8-2：Windows PowerShell 預設以主控台代碼頁輸出，中文資料夾名（例如「我的生意」）讀回變亂碼而判為別的程序，更新及關閉都拒絕；先設 UTF-8 輸出
+    command = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; (Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = ${pid}").CommandLine`], 10000);
   } else {
     const lsof = run('lsof', ['-nP', `-iTCP@127.0.0.1:${Number(port)}`, '-sTCP:LISTEN', '-Fp'], 5000);
     if (lsof === null) return 'unknown';
@@ -244,9 +254,45 @@ export function serverOwnership(port, reportedPid, programRoot) {
   const norm = s => process.platform === 'win32' ? String(s).replaceAll('/', '\\').toLocaleLowerCase('en-US') : String(s);
   return norm(command).includes(norm(path.join(programRoot, 'server.mjs'))) ? 'same' : 'other';
 }
-export const ownsServerPort = (port, reportedPid, programRoot) => serverOwnership(port, reportedPid, programRoot) === 'same';export const SERVER_VERSION = 'proofread-chain-0.45.0';
-// 預設由 4380 開始；SOS_PORT 可以改（測試用，唔會撞到創辦人開緊嘅伺服器）
-export const BASE_PORT = Number(process.env.SOS_PORT) || 4380;
+export const ownsServerPort = (port, reportedPid, programRoot) => serverOwnership(port, reportedPid, programRoot) === 'same';export const SERVER_VERSION = 'proofread-chain-0.50.0';
+// 新版預設由 4400 開始（需求第五節第 4 點：避開 0.45.0 的 4380–4389，兩份可同時開）；SOS_PORT 可以改（測試用）
+export const BASE_PORT = Number(process.env.SOS_PORT) || 4400;
+// 正實例的通行證檔（需求第五節第 5 點：放 crewzero，不與 0.45.0 的 startup-os 混在一起）
+export function passFilePath(rootIdValue, { platform = process.platform, localAppData = process.env.LOCALAPPDATA || '', home = '' } = {}) {
+  const base = platform === 'win32' ? (localAppData || path.join(home, 'AppData', 'Local')) : path.join(home, '.config');
+  return path.join(base, 'crewzero', rootIdValue, 'passes.json');
+}
+// 這份安裝（target＝安裝資料夾，data、demo＝其資料及示範資料夾）開着的伺服器：BASE_PORT 起十個端口，/api/health（舊版只有 /api/status）回報的 root
+// 對得上本安裝；舊式識別碼要再由作業系統核對不屬別份安裝。update.mjs 換版前關閉、stop.mjs 關閉共用這一個判斷（2026-12-03 J8-2 由 update.mjs 原樣移來）。
+// 關閉後核對（停止命令用；嚴重缺陷 G5-25）：每個已發出關閉的服務最多等 tries × pauseMs，/api/health 仍有回應的列入 up，不可報已關閉
+export async function waitServersDown(list, { probe = port => fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(500) }).then(() => true, () => false), tries = 20, pauseMs = 250 } = {}) {
+  const down = [], up = [];
+  for (const s of list) {
+    let answering = true;
+    for (let i = 0; i < tries; i++) { if (!(await probe(s.port))) { answering = false; break; } await new Promise(r => setTimeout(r, pauseMs)); }
+    (answering ? up : down).push(s);
+  }
+  return { down, up };
+}
+export async function ourServers(data, demo, target) {
+  const found = [];
+  const isDemo = root => root === rootId(demo) || root === legacyRootId(demo);
+  const ours = (j, p) => j.root === rootId(data) || j.root === rootId(demo) || (j.root === legacyRootId(data) || j.root === legacyRootId(demo)) && serverOwnership(p, Number(j.pid), target) !== 'other';
+  for (let p = BASE_PORT; p < BASE_PORT + 10; p++) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${p}/api/health`, { signal: AbortSignal.timeout(800) });
+      const j = response.ok ? await response.json() : null;
+      if (j && ours(j, p)) { found.push({ demo: isDemo(j.root), port: p, pid: Number(j.pid) || 0, busy: !!j.busy, version: String(j.version || ''), legacy: false }); continue; }
+    } catch { }
+    // 舊版只公開 /api/status；必須同樣列入忙碌判斷及關閉名單，不能遺留無通行證入口。
+    try {
+      const response = await fetch(`http://127.0.0.1:${p}/api/status`, { signal: AbortSignal.timeout(800) });
+      const j = response.ok ? await response.json() : null;
+      if (j && Number(j.pid) > 0 && ours(j, p)) found.push({ demo: isDemo(j.root), port: p, pid: Number(j.pid), busy: !!j.busy, version: String(j.version || 'legacy-no-pass'), legacy: true });
+    } catch { }
+  }
+  return found;
+}
 
 export const BIZ_TYPES = Object.assign(Object.create(null), {
   service: { label: '服務', example: '上門照顧、顧問、維修' },
@@ -302,11 +348,29 @@ export function appendLog(dirs, entries) {
   if (!entries.length) return;
   fs.appendFileSync(logFile(dirs), entries.map(e => JSON.stringify(e)).join('\n') + '\n');
 }
-export function readLog(dirs, limit = 500) {
+function logEntries(dirs) {
   let t = '';
   try { t = fs.readFileSync(logFile(dirs), 'utf8'); } catch { return []; }
-  return t.split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean).reverse().slice(0, limit);
+  return t.split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
 }
+export function readLog(dirs, limit = 500) { return logEntries(dirs).reverse().slice(0, limit); }
+// 創辦人答過的業務答案（2026-12-03 顧問根修「核對只看 15 條答覆」）：先讀齊全部紀錄、篩好，才限長（最新先）。
+// 不算業務答案：驗收題（-acc 或 todoType acceptance）、Zero 提議題、確認單逐行的接受／不採用（題包 type 為 changeList：改動已寫入紀錄）。
+// 舊做法先截最近 200 筆原始紀錄再篩、再取 15 條，確認單逐行佔去大半，十多日前的答覆便交不到 Zero 及核對（走查八：IG 追隨者 11-24 已答）。
+export function isBusinessAnswer(e, pack) {
+  if (!e || e.source !== 'ask' || !e.question || !e.answer) return false;
+  if (/-acc$/.test(String(e.packId || ''))) return false;
+  if (pack && (pack.todoType === 'acceptance' || pack.acceptance || pack.type === 'changeList')) return false;
+  const q = pack && (pack.questions || []).find(x => x && x.id === e.qid);
+  return !(q ? q.proposal : /^proposal-\d+$/.test(String(e.qid || '')));
+}
+export function businessAnswers(dirs, limit = 40) {
+  const out = [], packs = new Map(), packOf = id => { if (!packs.has(id)) packs.set(id, loadPack(dirs, id)); return packs.get(id); };
+  for (const e of readLog(dirs, Infinity)) { if (out.length >= limit) break; if (isBusinessAnswer(e, e && e.packId ? packOf(e.packId) : null)) out.push(e); }
+  return out;
+}
+// 決定紀錄全部條數（與 readLog 同一計法）；畫面只列最近 500 條時用來寫明另有幾項較早的（J1 單元 19，N-085）
+export function logTotal(dirs) { return logEntries(dirs).length; }
 const norm = s => String(s || '').replace(/[\s，。、？?！!：:；;「」『』（）()\-—…·.,]/g, '').toLowerCase();
 function askedBefore(dirs) {
   const seen = new Set();
@@ -333,15 +397,18 @@ export function sameThing(a, b) {
   return 2 * n / (x.size + y.size) >= 0.45;
 }
 // AI 建議係提示句（「要你提供」「請填寫……」）：改為「不知道／稍後提供」選項並作建議；原句留作自訂答案框嘅提示
-function unknownOption(q) {
+export function unknownOption(q) {
   const kind = q.kind || 'choice';
   if (kind !== 'choice' && kind !== 'text') return q;
   const all = Array.isArray(q.options) ? q.options : [], opts = all.filter(o => o && !NAMES.isPlaceholder(o.text));
   const bad = NAMES.isPlaceholder(q.value), U = NAMES.ui.unknownLater;
-  if (!bad && opts.length === all.length) return q;
+  // 待定清單第 17 項：原有選項已有「不知道／稍後提供」時不再加一個；沒有佔位選項而重複時只去重、不截斷
+  const isU = o => !!o && String(o.text).trim() === U, firstU = all.findIndex(isU);
+  if (!bad && opts.length === all.length) return all.filter(isU).length < 2 ? q : { ...q, options: all.filter((o, k) => !isU(o) || k === firstU) };
   // 建議本身係真答案、只係有個選項係「我自己填」：建議照用，嗰個選項換成「不知道／稍後提供」
-  if (!bad) return { ...q, options: opts.slice(0, 2).concat([{ text: U }]) };
-  return { ...q, kind: 'choice', hint: String(q.value), value: U, options: opts.map(o => ({ ...o, rec: false })).slice(0, 2).concat([{ text: U, rec: true }]) };
+  const real = opts.filter(o => !isU(o));
+  if (!bad) return { ...q, options: real.slice(0, 2).concat([{ text: U }]) };
+  return { ...q, kind: 'choice', hint: String(q.value), value: U, options: real.map(o => ({ ...o, rec: false })).slice(0, 2).concat([{ text: U, rec: true }]) };
 }
 
 /* ---------- 問題包：核對、答過唔再問、按優先拆包 ---------- */
@@ -409,7 +476,8 @@ export function preparePacks(raw, { dirs, askedBy = 'AI', fromRun = null, strict
   const dropped = [], keep = [];
   qs.forEach((q, i) => {
     if (!noDedupe && seen.has(norm(q.ask))) { dropped.push(q.ask); return; }
-    if (q.effect !== 'now' && unknowns.some(u => sameThing(q, u))) { dropped.push(q.ask); warnings.push('你已答「' + NAMES.ui.unknownLater + '」的事項，到期前不再詢問：' + q.ask); return; }
+    // J2 根修 P1：已研究、請創辦人在候選中揀的題（basis.kind researched）不受「答過不知道」的相近題過濾：他之前不知道，Zero 現在查到了
+    if (q.effect !== 'now' && !(q.basis && q.basis.kind === 'researched') && unknowns.some(u => sameThing(q, u))) { dropped.push(q.ask); warnings.push('你已答「' + NAMES.ui.unknownLater + '」的事項，到期前不再詢問：' + q.ask); return; }
     const fixed = q.effect === 'now' ? q : unknownOption(q);
     if (fixed !== q) warnings.push('Zero 建議只是提示句，已改為「' + NAMES.ui.unknownLater + '」：' + q.ask);
     keep.push({ ...fixed, kind: fixed.kind || 'choice', effect: q.effect || 'tentative', priority: Number(q.priority) || i + 1 });
@@ -457,8 +525,9 @@ export function listPacks(dirs) {
     const p = readJSON(path.join(dirs.asks, f), null);
     if (!p || !Array.isArray(p.questions)) return null;
     const a = loadAnswers(dirs, p.id).answers;
-    const merge = factMergeOn(), visible = q => !a[q.id] && (!merge || !q.closed);
-    const answered = p.questions.filter(q => a[q.id]).length;
+    const legacyRoles = Object.hasOwn(p, 'rolesSync');
+    const merge = factMergeOn(), visible = q => !legacyRoles && !a[q.id] && (!merge || !q.closed);
+    const answered = legacyRoles ? p.questions.length : p.questions.filter(q => a[q.id]).length;
     const closed = merge ? p.questions.filter(q => q && q.closed && !q.revisedBy).map(q => ({ ...q,
       closedBy: q.closed.by?.from === 'founder' ? 'founder' : 'zero',
       closeReason: q.closed.by?.from === 'founder' ? (q.closed.reasonKey === 'founderDone' ? 'handled' : q.closed.reasonKey === 'founderStale' ? 'stale' : q.closed.reasonKey || q.closed.status) : q.closed.reasonKey || q.closed.status

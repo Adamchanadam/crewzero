@@ -113,6 +113,9 @@ export function rewriteOk(a, b, ctx = null) {
   const na = new Set(NUMS(a).concat(NUMS(base)));
   if (NUMS(b).some(n => !na.has(n))) return false;
   if (NAMES.CLAIM_WORDS.some(w => b.includes(w) && !a.includes(w) && !base.includes(w))) return false;
+  // 嚴重缺陷 G4-10：改寫不可把「AI 建議／推斷…」（可能指其他 AI）改成 Zero 的：原文的 AI 歸屬變少而 Zero 歸屬變多，就不收這次改寫
+  const AI_ATTR = /\bAI (建議|解讀|推斷|估計|判斷)/g, ZERO_ATTR = /Zero (建議|解讀|推斷|估計|判斷)/g, count = (s, re) => (s.match(re) || []).length;
+  if (count(b, AI_ATTR) < count(a, AI_ATTR) && count(b, ZERO_ATTR) > count(a, ZERO_ATTR)) return false;
   return true;
 }
 // JSON：以原檔結構為準逐個文字欄位核對——機器欄位、鍵、陣列長度一律用原檔（AI 改咗都唔收），
@@ -156,7 +159,7 @@ const OLD_EV = /(未有人講過|有人講過|有人做過|有人付出代價|�
 // ctx.trace（陣列）有就逐處記低「原文 → 替換後」同前後文，供人手覆核有冇改錯意思
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function transform(t, ctx) {
-  t = NAMES.zeroLabels(t);
+  if (!ctx.keepAi) t = NAMES.zeroLabels(t);   // 嚴重缺陷 G4-10：真實事件摘要及理由保留其他 AI 的歸屬
   const look = (map, id) => map && map[id];
   const R = (cat, re, fn) => {
     t = t.replace(re, (...a) => {
@@ -180,10 +183,12 @@ function transform(t, ctx) {
   R('編號', /\b[tm]\d{1,3}\b/g, m => look(ctx.tasks, m) ? '工作' + q(ctx.tasks[m]) : look(ctx.milestones, m) ? '里程碑' + q(ctx.milestones[m]) : m);
   R('編號', /\bD\d{1,3}\b/g, m => look(ctx.decisions, m) ? '決定' + q(ctx.decisions[m]) : m);
   // 級數只喺證據級語境換：「同一級別」「採購級別」嘅「級別」唔係證據級（主線 2026-10-28 真機核對）
-  R('級數', /([零一二三四])[級级](?!方程|別)/g, (m, d) => '「' + EV[LV[d]] + '」');
-  R('級數', /\b([0-4])\s*級(?!別)/g, (m, d) => '「' + EV[Number(d)] + '」');
+  // 嚴重缺陷 G4-12：後面緊接其他漢字的（「一級市場」「三級跳」）是行業複合詞，照原文（規則 NAMES.LEVEL_TAIL，與 styleIssues 偵測共用）
+  R('級數', new RegExp('([零一二三四])[級级]' + NAMES.LEVEL_TAIL, 'g'), (m, d) => '「' + EV[LV[d]] + '」');
+  R('級數', new RegExp('\\b([0-4])\\s*級' + NAMES.LEVEL_TAIL, 'g'), (m, d) => '「' + EV[Number(d)] + '」');
   R('級數', /\b(guess|said|did|paid|stuck)\b/g, m => '「' + NAMES.evName(m) + '」');
-  R('日期', /(?<![\d\/-])(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?![\d-])/g, (m, a, b) => Number(a) + ' 月 ' + Number(b) + ' 日');
+  // J4-1：「10-15 個客戶」一類範圍（後面緊接數量單位）照原文，不換成日期（排除式樣與 names.js styleIssues 共用）
+  R('日期', new RegExp('(?<![\\d\\/-])(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(?![\\d-])(?!' + NAMES.QTY_AFTER + ')', 'g'), (m, a, b) => Number(a) + ' 月 ' + Number(b) + ' 日');
   for (const [a, b] of NAMES.COLLOQUIAL_ALIAS) R('口語字代稱', new RegExp(esc(a), 'g'), () => b);
   R('口語字代稱', /(?<![關聯維])係/g, () => '是');
   return t;

@@ -65,12 +65,13 @@ export function newKindRows(items, state, { input, today, now, newestDate, start
   const seen = new Set();
   return selected.map((item, index) => {
     const taskPool = { ...state, tasks: list(state.tasks).filter(t => t && !['done', 'cancelled'].includes(t.status)) };
-    const actorIds = list(item.actors).length ? [...item.actors] : item.kind === 'taskDone' ? [...list(input?.aboutActorIds)] : [];
+    const actorIds = list(item.actors).length ? [...item.actors] : item.kind === 'taskDone' && list(input?.aboutActorIds).length === 1 ? [...list(input?.aboutActorIds)] : [];
     const match = item.kind === 'happened' ? findSameThing({ action: item.title || item.action || item.text, date: item.date || input?.eventDate, actorIds, parent: item.parent || input?.parent || 'ops' }, taskPool, { today }) : '';
     const kind = match ? 'taskDone' : item.kind;
     const target = match || item.target;
     const record = kind === 'taskDone' ? list(state.tasks).find(t => t?.id === target) : kind === 'actorUpdate' ? list(state.company?.actors).find(a => a?.id === target) : null;
-    const template = rowsFromItems([{ ...item, kind: 'misc', actors: actorIds }], state, { input, today, now, newestDate })[0];
+    // J1 F2：「已做」一項的日子當作該行依據日期（rowsFromItems 經 checkAsOf：創辦人沒有選日期時，只在引句逐字寫明才用）
+    const template = rowsFromItems([{ ...item, kind: 'misc', actors: actorIds, ...(item.kind === 'happened' && item.date && !item.asOf ? { asOf: item.date } : {}) }], state, { input, today, now, newestDate })[0];
     const row = { ...template.row, kind, op: 'timeline', target: 'new', targetTitle: '', field: '', from: null, to: { title: item.title || item.action || item.text || '' } };
     let conflict = false;
     if (kind !== 'happened') {

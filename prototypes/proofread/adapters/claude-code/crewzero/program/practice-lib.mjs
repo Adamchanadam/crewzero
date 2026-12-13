@@ -7,7 +7,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readJSON, writeJSON, localIso, stamp } from './ask-lib.mjs';
+import { readJSON, writeJSON, localIso, stamp, NAMES } from './ask-lib.mjs';
+import { recordAiStart } from './store-lib.mjs';
+import { fuseOf, startsOnDay } from './pace-lib.mjs';
+// J2 U3（R10）：情景演練每句及覆盤都是一次 AI 啟動：先查當日保險絲（用完不開），再寫啟動紀錄（寫不入不開）
+function practiceGate(DIR, name) {
+  const LG = DIR.ledger || path.join(DIR.data, 'ledger');   // 只有 data、sandbox 的 DIR（例如單元測試）亦可用
+  const state = readJSON(path.join(LG, 'state.json'), {}) || {};
+  let lines = []; try { lines = fs.readFileSync(path.join(LG, 'ai-starts.log'), 'utf8').split('\n'); } catch { }
+  if (fuseOf(state) - startsOnDay(lines, state, localIso().slice(0, 10)).total <= 0) return { ok: false, reason: NAMES.ui.skip_budgetExhausted };
+  const r = recordAiStart(LG, 'practice', name);
+  return r.ok ? { ok: true } : { ok: false, reason: NAMES.ui.aiStartLogFailed };
+}
 import { adapterValue, chatRestrictions, cleanEnv, clearCliTrust, preparedAdapter, resolveCommand, validModel } from './host-lib.mjs';
 
 export const LEVELS = { easy: '友善', normal: '一般', hard: '難搞' };
@@ -166,6 +177,7 @@ export async function say(DIR, host, session, sc, text) {
   const line = String(text || '').trim().slice(0, 600);
   if (!line) return { error: '請先輸入發言內容。' };
   if (session.endedAt) return { error: '此次練習已結束。' };
+  { const gate = practiceGate(DIR, session.id); if (!gate.ok) return { error: gate.reason }; }
   session.turns.push({ who: 'you', text: line, at: localIso() });
   const e = engineFor(DIR, host, session, sc);
   e.lastUsed = Date.now();
@@ -220,6 +232,8 @@ export function undo(DIR, session) {
 }
 export async function finish(DIR, host, session, sc) {
   if (session.review) return { session };
+  // 未能開 AI 覆盤（次數用完、啟動紀錄寫不入）：照覆盤失敗的做法，練習記為完結、寫明原因，可按「重試」
+  { const gate = practiceGate(DIR, session.id + '-review'); if (!gate.ok) { session.endedAt = session.endedAt || localIso(); session.reviewError = gate.reason; session.review = null; saveSession(DIR, session); return { session }; } }
   stop(session.id);
   session.endedAt = localIso();
   const cwd = path.join(dirs(DIR).run, session.id + '-review');

@@ -3,15 +3,16 @@
 // 兩者用同一個巡查（visitOutput），所以檢查範圍同替換範圍一樣；日期題、證據級題嘅值、id、bind、src 唔掃。
 import fs from 'node:fs';
 import path from 'node:path';
-import { NAMES, readJSON } from './ask-lib.mjs';
+import { NAMES, readJSON, isOutputMd } from './ask-lib.mjs';
 import { deCodeInfo, issuesOf, zeroLabels } from './plain-lib.mjs';
 
 // fn(value, file, where) 回傳新值（唔改就回原值）；有改嘅檔寫返落去
 function visitOutput(out, fn) {
   const touched = new Set();
-  function check(o, k, file, where) {
+  // keepAi：真實事件的摘要及理由記述創辦人交入的資料，「AI 建議」可能指其他 AI，不改寫成 Zero（嚴重缺陷 G4-10）
+  function check(o, k, file, where, keepAi = false) {
     if (!o || typeof o[k] !== 'string') return;
-    const v = fn(zeroLabels(o[k]), file, where);
+    const v = fn(keepAi ? o[k] : zeroLabels(o[k]), file, where, { keepAi });
     if (v !== o[k]) { o[k] = v; touched.add(file); }
   }
   const receipt = readJSON(path.join(out, 'receipt.json'), null);
@@ -21,7 +22,7 @@ function visitOutput(out, fn) {
     if (Array.isArray(receipt.founderNext)) receipt.founderNext.forEach((x, i) => check(receipt.founderNext, i, 'receipt.json', '你的下一步'));
     (Array.isArray(receipt.artifacts) ? receipt.artifacts : []).forEach(a => {
       check(a, 'title', 'receipt.json', '產出標題');
-      if (/^[\w.-]+\.md$/.test(String(a?.file || ''))) mds[a.file] = a.title || '文件內容';
+      if (isOutputMd(a?.file)) mds[a.file] = a.title || '文件內容';
     });
   }
   // Markdown 即使未列入收據都檢查。
@@ -77,7 +78,7 @@ function visitOutput(out, fn) {
   }
   // 真實事件建議：AI 只寫摘要同每項理由（問題文字、選項由外殼按名稱表生成；級別機器值唔掃）
   const ev = readJSON(path.join(out, 'event.json'), null);
-  if (ev) { check(ev, 'summary', 'event.json', '真實事件'); (Array.isArray(ev.items) ? ev.items : []).forEach((it, i) => check(it, 'why', 'event.json', `第 ${i + 1} 項理由`)); }
+  if (ev) { check(ev, 'summary', 'event.json', '真實事件', true); (Array.isArray(ev.items) ? ev.items : []).forEach((it, i) => check(it, 'why', 'event.json', `第 ${i + 1} 項理由`, true)); }
   // 旅程輸出中的選卡、來源及標籤是機器欄位；其餘字串均會在畫面顯示，包括未定格的 suggest。
   const journeyFiles = { 'who.json': readJSON(path.join(out, 'who.json'), null), 'models.json': readJSON(path.join(out, 'models.json'), null), 'canvas.json': readJSON(path.join(out, 'canvas.json'), null) };
   const journeyMachine = new Set(['card', 'quote', 'src', 'zero', 'tag', 'rec']);
@@ -98,10 +99,11 @@ function visitOutput(out, fn) {
   for (const f of touched) if (objs[f]) fs.writeFileSync(path.join(out, f), JSON.stringify(objs[f], null, 2));
 }
 
-export function scanOutput(out) {
+export function scanOutput(out, { ignore = () => false } = {}) {
   const hits = [];
   visitOutput(out, (value, file, where) => {
     for (const issue of issuesOf(value)) {
+      if (ignore(value, issue)) continue;
       const pos = value.indexOf(issue.term);
       hits.push({ file, where, kind: issue.kind, term: issue.term, context: value.slice(Math.max(0, pos - 20), pos + issue.term.length + 20) });
     }
@@ -112,9 +114,9 @@ export function scanOutput(out) {
 // 機械步（4.10 (2)(3)）：回 { marked: [{file, where}], colloquial: 數目 }
 export function fixOutput(out, ctx = {}) {
   const marked = [];
-  visitOutput(out, (value, file, where) => {
+  visitOutput(out, (value, file, where, opts = {}) => {
     if (!issuesOf(value).length) return value;
-    const d = deCodeInfo(value, ctx);
+    const d = deCodeInfo(value, opts.keepAi ? { ...ctx, keepAi: true } : ctx);
     if (d.marked) marked.push({ file, where });
     return d.text;
   });

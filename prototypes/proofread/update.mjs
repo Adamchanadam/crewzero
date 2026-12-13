@@ -1,6 +1,6 @@
 // CrewZero 更新命令：將項目入面已安裝嘅程式檔換成插件附帶嘅新版；data/ 一個檔都唔郁。
-// 安裝資料夾：新安裝係 crewzero/；改名前裝嘅舊版係 startup-os/，就喺 startup-os/ 原位更新（唔搬、唔改名，data/ 唔郁）。兩個都有就用 crewzero/。
-// 用法：node update.mjs <項目根>                  檢查（唔寫任何嘢）：已是最新 → 結束碼 0；有新版 → 印一句固定說明，結束碼 3；未安裝 → 2；AI 工作進行中 → 4
+// 安裝資料夾：crewzero/。0.50.0 之前嘅舊版（包括改名前嘅 startup-os/，及版本讀唔到嘅）一律唔更新、唔還原：印一句「這份是舊版…」，結束碼 5，一個檔都唔改（J8-15；需求第五節第 1、6 點：新版唔讀舊資料）。
+// 用法：node update.mjs <項目根>                  檢查（唔寫任何嘢）：已是最新 → 結束碼 0；有新版 → 印一句固定說明，結束碼 3；未安裝 → 2；AI 工作進行中 → 4；舊版 → 5
 //       node update.mjs <項目根> --apply          更新：新版先放入暫存資料夾核對，舊版備份到 <安裝資料夾>/.backup-<舊版本>/，再逐檔換入；中途失敗就由備份還原，唔留半套
 //       node update.mjs <項目根> --rollback       檢查還原（唔寫）：有備份 → 印一句固定說明，結束碼 3；冇 → 1
 //       node update.mjs <項目根> --rollback --apply   還原到最近一次備份嘅版本；data/ 一樣唔郁
@@ -12,8 +12,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { programFiles, pluginVersion, INSTALL_SKIP, GENERATED, compareVersions, writeGenerated, manifestOf, parseManifest, manifestEntryProblem, sha256, INSTALL_DIR, findInstall } from './bundle-rules.mjs';
-import { rootId, legacyRootId, ownsServerPort as ownsPort, serverOwnership, BASE_PORT } from './ask-lib.mjs';
+import { programFiles, pluginVersion, INSTALL_SKIP, GENERATED, compareVersions, writeGenerated, manifestOf, parseManifest, manifestEntryProblem, sha256, INSTALL_DIR, findInstall, oldInstall, oldInstallText } from './bundle-rules.mjs';
+import { shellLockAlive, takeShellLock } from './store-lib.mjs';
+import { rootId, legacyRootId, ownsServerPort as ownsPort, serverOwnership, BASE_PORT, ourServers } from './ask-lib.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const say = s => console.log('[CrewZero] ' + s);
@@ -26,8 +27,8 @@ function plainCause(e) {
   if (/^更新後核對不符/.test(m)) return '更新後的檔案核對不一致。請再更新一次；仍然失敗，請重新開機後再試。';
   return '電腦未能完成檔案更換。請重新開機後，再更新一次。';
 }
-// 指令叫法按宿主唔同（同一份插件）：命令本身唔知創辦人用邊種工具，所以三種都印
-const CMD = n => `Claude Code：/crewzero:${n}；Codex：$crewzero:${n}；Antigravity：/${n}`;
+// 指令叫法：第一版只支援 Claude Code（2026-12-02 收起 Codex 及 Antigravity）
+const CMD = n => `/crewzero:${n}`;
 const argv = process.argv.slice(2), has = k => argv.includes('--' + k);
 const arg = argv.find(a => !a.startsWith('--'));
 if (!arg) { say('未有提供項目資料夾，今次沒有改動任何檔案。請從項目內的 AI 對話再次更新。'); tech('用法：node update.mjs <項目根> [--apply] [--rollback]'); process.exit(1); }
@@ -36,6 +37,9 @@ let isDir = false; try { isDir = fs.statSync(proj).isDirectory(); } catch { }
 if (!isDir) { say('找不到項目資料夾，今次沒有改動任何檔案。請在正確項目內再次更新。'); tech('找不到項目資料夾：' + proj); process.exit(1); }
 const target = findInstall(proj), DATA = path.join(target || proj, 'data');
 if (!target) { say(`這個項目未安裝 CrewZero。要安裝請在對話輸入安裝指令（${CMD('install')}）。`); tech('找不到安裝資料夾：' + path.join(proj, INSTALL_DIR)); process.exit(2); }
+// 舊版（0.50.0 之前、startup-os/、版本讀唔到）：檢查、更新、還原都喺呢度停，唔探伺服器、唔讀清單、唔寫任何嘢
+const old = oldInstall(target);
+if (old.old) { say(oldInstallText(old.version)); tech(`安裝資料夾：${target}；版本：${old.version || '讀不到'}；0.50.0 之前的安裝不會被更新或還原。`); process.exit(5); }
 if (path.resolve(ROOT).toLowerCase().startsWith(path.resolve(target).toLowerCase() + path.sep) || path.resolve(ROOT).toLowerCase() === path.resolve(target).toLowerCase()) { say(`不可以用安裝資料夾自己更新自己；請經插件的更新指令執行（${CMD('update')}）。`); process.exit(1); }
 const APPLY = has('apply'), ROLLBACK = has('rollback');
 const FAIL_AFTER = Number(process.env.SOS_UPDATE_FAIL_AFTER) || 0;
@@ -94,36 +98,19 @@ function restoreFrom(backup, dir, known) {
 /* ---------- 開緊嘅伺服器、進行中嘅 AI 工作 ---------- */
 // 示範頁面（--demo）由同一份程式運行，只是資料夾不同；不一併關閉，舊程式便會讀到新頁面而失常
 const DEMO = path.join(target, 'demo-data');
-const isDemo = root => root === rootId(DEMO) || root === legacyRootId(DEMO);
 const openName = list => list.every(s => s.demo) ? '示範頁面' : list.some(s => s.demo) ? 'CrewZero 及示範頁面' : 'CrewZero';
 const spaced = s => s.replace(/([\u4e00-\u9fff])([A-Za-z])/g, '$1 $2').replace(/([A-Za-z])([\u4e00-\u9fff])/g, '$1 $2');
-async function runningServers() {
-  const found = [];
-  const ours = (j, p) => j.root === rootId(DATA) || j.root === rootId(DEMO) || (j.root === legacyRootId(DATA) || j.root === legacyRootId(DEMO)) && serverOwnership(p, Number(j.pid), target) !== 'other';
-  for (let p = BASE_PORT; p < BASE_PORT + 10; p++) {
-    try {
-      const response = await fetch(`http://127.0.0.1:${p}/api/health`, { signal: AbortSignal.timeout(800) });
-      const j = response.ok ? await response.json() : null;
-      if (j && ours(j, p)) { found.push({ demo: isDemo(j.root), port: p, pid: Number(j.pid) || 0, busy: !!j.busy, version: String(j.version || ''), legacy: false }); continue; }
-    } catch { }
-    // 舊版只公開 /api/status；必須同樣列入忙碌判斷及關閉名單，不能遺留無通行證入口。
-    try {
-      const response = await fetch(`http://127.0.0.1:${p}/api/status`, { signal: AbortSignal.timeout(800) });
-      const j = response.ok ? await response.json() : null;
-      if (j && Number(j.pid) > 0 && ours(j, p)) found.push({ demo: isDemo(j.root), port: p, pid: Number(j.pid), busy: !!j.busy, version: String(j.version || 'legacy-no-pass'), legacy: true });
-    } catch { }
-  }
-  return found;
-}
+// 找這份安裝開着的伺服器：與 stop.mjs 共用 ask-lib ourServers（2026-12-03 J8-2 由這裏原樣移去）
+const runningServers = () => ourServers(DATA, DEMO, target);
 // 由作業系統核對該埠擁有者同命令列（共用 ask-lib.mjs；Windows、macOS、Linux 都支援）
 const ownsServerPort = (port, pid) => ownsPort(port, pid, target);
 const RUN_LOCK = path.join(DATA, 'ledger', '.lock');
-// 同 run.mjs 同一個鎖、同一個 20 分鐘過期規則
-const runLockHeld = () => { try { return Date.now() - fs.statSync(RUN_LOCK).mtimeMs <= 20 * 60 * 1000; } catch { return false; } };
+// 與外殼、停止命令同一個鎖及同一個判斷（store-lib：程序仍在才算持鎖；取鎖只回收已結束或過期的鎖）。
+// 嚴重缺陷 G5-01：上次工作意外結束留下的鎖不再叫創辦人等最長 20 分鐘
+const runLockHeld = () => shellLockAlive(path.dirname(RUN_LOCK));
 function takeRunLock() {
   if (!fs.existsSync(path.dirname(RUN_LOCK))) return () => { };
-  try { fs.writeFileSync(RUN_LOCK, String(process.pid), { flag: 'wx' }); }
-  catch { if (runLockHeld()) return null; fs.rmSync(RUN_LOCK, { force: true }); return takeRunLock(); }
+  if (!takeShellLock(path.dirname(RUN_LOCK))) return null;
   return () => { try { if (fs.readFileSync(RUN_LOCK, 'utf8') === String(process.pid)) fs.rmSync(RUN_LOCK, { force: true }); } catch { } };
 }
 const servers = await runningServers();

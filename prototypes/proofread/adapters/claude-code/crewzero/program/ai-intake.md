@@ -33,6 +33,7 @@
 ## 生意模式圖及模式組合
 
 - 先完整讀 `model-cards.md`。沒有 `journey.json` 的直接填路線，`detail.model` 必須有三個面向的選卡、`trap`、`firstTest`、`altCharge`（原定收費不適合時）及剛好 16 項 `diagnosis`；每張卡逐字引用適合信號，所有畫面文字不可有卡號。資料不足的面向寫 `undecided`，不虛構。
+- 有 `journey.json` 的（和 Zero 一起想的路線）：`test.text` 是創辦人已採用的第一個驗證，畫面已向創辦人說明「採用後，會成為業務路徑第一個里程碑的試法」。整個第一個里程碑（`path.milestones` 第一項：`short`、`why`、`event`、`actor`、`witness`、`proof`、`deliver` 及五條為甚麼）都要以這個驗證為本，寫的是這個驗證本身發生了甚麼；G5 的 ★（`rec: true`）選項文字照抄 `test.text`，`flagTo` 指第一個里程碑。你認為要先做的準備（例如先問供應商）寫成 G5 另一個選項或之後的里程碑，在 `why` 說明理由。`glance.status.prepared` 寫創辦人的一句構思及一起想的選擇（有附件就列出），不要寫「八條答案」。
 - 假設由已選卡的陷阱及不適合信號產生；每條必寫 `cell`（九格或 `problem`／`alternatives`）及 `milestoneIds`（路線里程碑 id 陣列），試法取自第一個驗證。收入類假設必須寫明付款的一方。
 - 照 `company-page-format.md`「一定要齊」列出 `detail.reading` 十三項，每格一句；只放詳細資料，唔好列入 `decide.items`。
 - `canvas.resources`：創辦人或文件寫明創辦人自己的經驗、做過的事或人脈時，加一句「創辦人能親自做到的事：……」，用 `origin: "doc"` 並按來源規則附 `src`。沒有寫明就不要提，不可由生意類型或文字語氣推斷。這一句不是生意證據，不可用來支持 `canvas.customer`、`canvas.problem`、`canvas.revenue` 或任何證據級。

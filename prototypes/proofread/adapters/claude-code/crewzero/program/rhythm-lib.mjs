@@ -4,7 +4,7 @@ import { pad } from './ask-lib.mjs';
 
 // 時區：原型按本機牆鐘計時，所以預設記低本機時區（唔係另一個時區）
 const LOCAL_TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Hong_Kong'; } catch { return 'Asia/Hong_Kong'; } })();
-export const RHYTHM_DEFAULT = { runCadence: 'daily', runTime: '21:00', timezone: LOCAL_TZ, interviewWeekday: 1, runCapMinutes: 30, triggeredRunsPerHour: 6, aiStartsPerDay: 40 };
+export const RHYTHM_DEFAULT = { runCadence: 'daily', runTime: '21:00', timezone: LOCAL_TZ, interviewWeekday: 1, runCapMinutes: 30, aiStartsPerDay: 40 };   // J2 U3（N-207）：刪去從未執行的「每小時最多 6 次」
 export const rhythmOf = s => ({ ...RHYTHM_DEFAULT, ...((s && s.company && s.company.rhythm) || {}) });
 export const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const jsDay = wd => (Number(wd) || 1) % 7;
@@ -35,26 +35,47 @@ export function nextRunAt(r, now, { ranToday = false } = {}) {
   }
   return null;
 }
-// 到咗時間、未過 6 小時嘅排程（漏跑不補，只在 6 小時內補跑一次）；回該次排程時間
+export const CATCH_UP_MS = 24 * 3600000;
+export const MISSED_AFTER_MS = 10 * 60000;
+export const isMissed = (slot, now) => now - slot > MISSED_AFTER_MS;
+// J2 U2b（N-188）：該時段的排程每日工作紀錄（唯一定義）。排程叫起時剛好有新交入，外殼先處理交入並記成 type inbox、trigger schedule、同一 slot；那筆不算每日工作
+export const isSlotRun = (r, day) => !!r && r.trigger === 'schedule' && r.slot === day && r.type !== 'inbox';
+// J9-11（2026-12-03 第 3 日）：一次工作怎樣收尾、算不算「未完成」，只在這裏判斷（頁面工作紀錄、月曆、排程狀態共用）。
+// 收件工作（type inbox）做完而沒有成品、沒有出題，之前的外殼記作 ending 'blocked'（卡住），其實已處理完：照實讀作 'done'；失敗的有 rejected，照舊。
+export const runEnding = r => r && r.type === 'inbox' && r.ending === 'blocked' && !r.rejected ? 'done' : String((r && r.ending) || '');
+export const runUnfinished = r => !!r && !!(r.rejected || r.state === 'failed' || r.state === 'interrupted' || (r.state === 'ended' && runEnding(r) === 'blocked'));
+export function slotDone(runs, slot, now) {
+  return (runs || []).some(r => r && r.state !== 'skipped' && (isSlotRun(r, ymd(slot)) || (isMissed(slot, now) && r.trigger === 'manual' && ['on-demand', 'rhythm', 'interview'].includes(r.type) && r.workDay === ymd(now))));
+}
+// J2 U2c：只被跳過的時段，原因由創辦人或環境解除後才重做；「今日次數用完」「當日已做」不重做（次數午夜歸零後不應自動開工）
+export const NO_RETRY_SKIPS = Object.freeze(['budgetExhausted', 'alreadyRan']);
+export const slotRetryAllowed = (runs, day) => !(runs || []).some(r => isSlotRun(r, day) && r.state === 'skipped' && NO_RETRY_SKIPS.includes(r.skipReason));
+// 時段已了結（伺服器排程及系統頁、日程共用，唯一定義）：已做，或只被跳過而原因不可重做
+export const slotClosed = (runs, slot, now) => slotDone(runs, slot, now) || (slotSkippedOnly(runs, ymd(slot)) && !slotRetryAllowed(runs, ymd(slot)));
+export function slotSkippedOnly(runs, day) {
+  const scheduled = (runs || []).filter(r => isSlotRun(r, day));
+  return scheduled.length > 0 && scheduled.every(r => r.state === 'skipped');
+}
+// 到咗時間、未過 24 小時的最近一次排程；回該次排程時間。
 export function dueSlot(r, now) {
   for (const back of [0, 1]) {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
     if (!isRunDay(r, d)) continue;
     const t = slotOf(r, d);
-    if (now >= t && now - t <= 6 * 3600000) return t;
+    if (now >= t && now - t <= CATCH_UP_MS) return t;
   }
   return null;
 }
 // 排程同面板共用：只回傳真正可開工嘅時段；補做另要 AI 已設定及未暫停。
 export function scheduleEligibility(r, now, { approvedAt = '', updatedAt = '', recorded = () => false, enabled = true, sample = false, aiReady = true, paused = false } = {}) {
   const slot = dueSlot(r, now);
-  if (!slot || !enabled || sample || recorded(ymd(slot))) return { slot: null, catchUp: false };
+  if (!slot || !enabled || sample || recorded(ymd(slot), slot)) return { slot: null, catchUp: false };
   const approved = approvedAt ? new Date(approvedAt) : null;
   const updated = updatedAt ? new Date(updatedAt) : null;
   if (approved && Number.isFinite(approved.getTime()) && slot < approved) return { slot: null, catchUp: false };
   // 時間只記到秒；相同一秒仍屬改動前，不能倒灌開工。
   if (updated && Number.isFinite(updated.getTime()) && slot <= updated) return { slot: null, catchUp: false };
-  const late = slot < now && now.getTime() - slot.getTime() <= 6 * 3600000;
+  const late = slot < now && now.getTime() - slot.getTime() <= CATCH_UP_MS;
   const approvedEarly = !approved || !Number.isFinite(approved.getTime()) || approved < slot;
   const updatedEarly = !updated || !Number.isFinite(updated.getTime()) || updated < slot;
   return { slot, catchUp: !!(late && approvedEarly && updatedEarly && aiReady && !paused) };

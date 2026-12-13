@@ -89,7 +89,9 @@
     var result = {};
     cellKeys.forEach(function (key) {
       var item = best[key], raw = item.raw;
+      // 嚴重缺陷 G8-20：收入格仍要對方付款（付出成本）才升級；已有口頭表示或實際行動時另帶 pending，畫面寫明已知證據及尚欠甚麼
       result[key] = { level: key === 'revenue' && raw < 3 ? 0 : Math.max(0, raw), why: raw < 0 ? '' : short(item.text) };
+      if (key === 'revenue' && raw > 0 && raw < 3) result[key].pending = raw;
     });
     return result;
   }

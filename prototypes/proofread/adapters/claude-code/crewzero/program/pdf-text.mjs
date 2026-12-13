@@ -205,6 +205,7 @@ function headerAt(s, p) {
 function objectKey(ref) { return String(ref.num) + ' ' + String(ref.gen); }
 
 // 線性讀取物件：當 xref 偏移壞咗仍然可定位；stream 內容會整段跳過，避免誤認其內字樣。
+// J1 單元 14（SYN-G6-2）：同一編號出現多於一次（改過再儲存的增量修訂），取檔內位置較後的定義；pos 供物件串流比較先後。
 function scanObjects(buf, lim) {
   const s = buf.toString('latin1');
   if (s.indexOf('%PDF-') < 0 || s.indexOf('%PDF-') > 1024) throw fail('corrupt');
@@ -248,9 +249,9 @@ function scanObjects(buf, lim) {
     }
     if (endObj < 0) endObj = findKeyword(s, 'endobj', afterDict);
     if (endObj < 0) throw fail('corrupt');
-    const obj = { ...h, dict, stream, decoded: undefined, decoding: false };
+    const obj = { ...h, dict, stream, decoded: undefined, decoding: false, pos: p };
     const key = objectKey(h);
-    if (!objects.has(key)) objects.set(key, obj);
+    objects.set(key, obj);
     p = endObj + 6;
   }
   if (!objects.size) throw fail('corrupt');
@@ -382,8 +383,9 @@ function materializeObjectStreams(objects, lim, state) {
       const parsed = parseValue(body, 0, body.length);
       if (parsed.value.type !== 'dict' || skip(body, parsed.pos, body.length) !== body.length) throw fail('corrupt');
       if (objects.size >= lim.maxObjects) throw fail('too-big');
-      const key = String(entries[i].num) + ' 0';
-      if (!objects.has(key)) objects.set(key, { num: entries[i].num, gen: 0, dict: parsed.value, stream: null, decoded: undefined, decoding: false });
+      const key = String(entries[i].num) + ' 0', existing = objects.get(key);
+      // J1 單元 14（SYN-G6-2）：串流內的物件，位置以所在串流計；較後的定義取代較早的（直接物件或另一個串流內的都一樣）
+      if (!existing || (existing.pos ?? -1) < (obj.pos ?? -1)) objects.set(key, { num: entries[i].num, gen: 0, dict: parsed.value, stream: null, decoded: undefined, decoding: false, pos: obj.pos ?? -1 });
     }
   }
 }
@@ -732,7 +734,7 @@ export function pdfToText(buf, name, opts = {}) {
     const root = findRoot(source, objects);
     validateXrefStreams(objects, lim, state);
     materializeObjectStreams(objects, lim, state);
-    const pages = pageTree(objects, root, lim), fontCache = new Map(), blocks = [];
+    const pages = pageTree(objects, root, lim), fontCache = new Map(), blocks = [], unreadPages = [];
     let any = false;
     for (let i = 0; i < pages.length; i++) {
       let text = '';
@@ -742,8 +744,9 @@ export function pdfToText(buf, name, opts = {}) {
         // 頁面內容或其資源壞咗，只放棄該頁；檔頭、物件表、頁樹仍在上方驗證。
         text = '';
       }
-      if (text) any = true;
-      blocks.push('（第 ' + String(i + 1) + ' 頁）' + (text ? '\n' + text : ''));
+      if (text) any = true; else unreadPages.push(i + 1);
+      // J1 單元 14（SYN-G6-1）：讀不到文字的一頁（只有圖片、內容壞了）不可當作已讀：頁碼行寫明，並回傳 unreadPages 沿收件說明、帳本傳到交給 Zero 的資料及回饋卡
+      blocks.push('（第 ' + String(i + 1) + ' 頁' + (text ? '）\n' + text : '：未能讀出文字，文字版沒有這一頁的內容）'));
     }
     if (!any) return { ok: false, kind, reason: 'empty' };
     const label = path.basename(String(name)).replace(/--+/g, '-').replace(/>/g, '＞');
@@ -753,7 +756,7 @@ export function pdfToText(buf, name, opts = {}) {
     const fixGlyphs = s => s.replace(/[⺀-⿟豈-﫿｡-､]/g, c => RADICAL_SUPPLEMENT[c.codePointAt(0)] ? String.fromCodePoint(RADICAL_SUPPLEMENT[c.codePointAt(0)]) : c.normalize('NFKC'));
     const text = '<!-- 由 CrewZero 從 ' + label + ' 轉出的文字版；圖片及版面未包括 -->\n\n' + fixGlyphs(blocks.join('\n\n')) + '\n';
     if (text.length > lim.maxOutputChars) return { ok: false, kind, reason: 'too-big' };
-    return { ok: true, kind, text };
+    return { ok: true, kind, text, ...(unreadPages.length ? { unreadPages } : {}) };
   } catch (e) {
     if (e instanceof Fail) return { ok: false, kind, reason: e.reason };
     return { ok: false, kind, reason: e instanceof RangeError ? 'too-big' : 'corrupt' };

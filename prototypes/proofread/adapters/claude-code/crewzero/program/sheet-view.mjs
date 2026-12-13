@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { voicesFor } from './evidence-ops.mjs';
 import { itemList } from './item-ops.mjs';
 import { needsDateRow, sheetDateGate } from './sheet-date.mjs';
+import { canOwnTask } from './people-ops.mjs';
 
 const SCHEMA = createRequire(import.meta.url)('./schema.js');
 const list = value => Array.isArray(value) ? value : [];
@@ -12,6 +13,8 @@ export function sheetView(pack, answerStore, state, ctx, { today, opsName, packT
   const refs = { actors: {}, milestones: {}, items: {}, sheets: {}, terms: {} };
   const choices = {
     actors: actors.filter(a => a && !a.mergedInto && a.status !== 'inactive').map(a => ({ id: a.id, name: a.name || '', org: a.org || '', kind: a.kind || '' })),
+    // J1 F6：跟進負責人選單（你以外的在職同事）
+    owners: actors.filter(canOwnTask).map(a => ({ id: a.id, name: a.name || '' })),
     milestones: [{ id: 'ops', name: opsName }, ...milestones.filter(m => m && !m.archivedAt && m.pathStatus !== 'retired').map(m => ({ id: m.id, name: m.short || m.title || '' }))],
     terms: terms.filter(term => term && term.id && term.name).map(term => ({ id: term.id, name: term.name, kind: term.kind })),
     items: items.filter(item => {
@@ -42,7 +45,7 @@ export function sheetView(pack, answerStore, state, ctx, { today, opsName, packT
     if (term) refs.terms[id] = { name: term.name || '', kind: term.kind || '' };
   };
   list(pack?.sheet?.actorIds).forEach(addRef); addRef(pack?.sheet?.parent);
-  const mustDecide = {}, needsDate = {};
+  const mustDecide = {}, mustAnswer = {}, needsDate = {};
   for (const q of list(pack?.questions)) {
     if (!q) continue;
     const row = q.row || {};
@@ -54,9 +57,11 @@ export function sheetView(pack, answerStore, state, ctx, { today, opsName, packT
       [q.target, row.target, q.candidate, row.candidate].forEach(addRef);
     }
     if (pack.type === 'changeList') {
-      mustDecide[q.id] = !!(!q.closed && ['update', 'add', 'close'].includes(row.op) && SCHEMA.isKey(pack, q, ctx));
+      // J1 單元 5：「要你決定」組及「必須你決定」由 schema.js 一處判斷，畫面照用
+      mustDecide[q.id] = SCHEMA.rowToDecide(q);
+      mustAnswer[q.id] = SCHEMA.rowMustAnswer(q);
       needsDate[q.id] = needsDateRow(q);
     }
   }
-  return { mustDecide, needsDate, dateGate: sheetDateGate(pack, answerStore?.sheet), refs, choices };
+  return { mustDecide, mustAnswer, needsDate, dateGate: sheetDateGate(pack, answerStore?.sheet), refs, choices };
 }

@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { sameValue } from './item-ops.mjs';
 import { trialRow, assumptionActorId } from './sheet-build.mjs';
-import { KINDS, TEAM_TYPES, nextActorId, matchActorName, resolveActorId } from './people-ops.mjs';
+import { KINDS, TEAM_TYPES, nextActorId, matchActorName, resolveActorId, isLive, canOwnTask } from './people-ops.mjs';
 import { followUpTaskId } from './ledger-ops.mjs';
 
 const SCHEMA = createRequire(import.meta.url)('./schema.js');
@@ -17,6 +17,8 @@ const recordOf = (state, kind, id) => kind === 'todo' ? list(state.tasks).find(x
   : kind === 'nextAction' && id === 'next-action' ? (state.company?.nextExternalAction || {}) : undefined;
 const available = record => !!record && record.status !== 'cancelled' && record.state !== 'cancelled' && record.status !== 'dropped' && record.status !== 'inactive' && !record.cancelledAt && !record.archivedAt && record.pathStatus !== 'retired';
 const allowedKeys = (value, keys) => Object.keys(value).every(k => keys.includes(k));
+// J1 F6：跟進的負責人是你或在職同事
+const ownerOk = (state, owner) => owner === 'founder' || canOwnTask(list(state?.company?.actors).find(a => a?.id === owner));
 
 function validEdit(row, value, state) {
   if (row.field === 'status' || row.field === 'state') return false;
@@ -31,7 +33,7 @@ function validEdit(row, value, state) {
   if (row.field === 'milestoneId') return value === 'ops' || typeof value === 'string' && list(state.milestones).some(m => m.id === value && available(m));
   if (row.field || row.op !== 'add' || !object(value)) return false;
   if (row.kind === 'followUp') return allowedKeys(value, ['action', 'date', 'owner', 'station', 'by']) && text(value.action) && SCHEMA.isDay(value.date)
-    && (!Object.hasOwn(value, 'owner') || value.owner === 'founder') && (!Object.hasOwn(value, 'station') || typeof value.station === 'string')
+    && (!Object.hasOwn(value, 'owner') || ownerOk(state, value.owner)) && (!Object.hasOwn(value, 'station') || typeof value.station === 'string')
     && (!Object.hasOwn(value, 'by') || value.by === 'other');
   if (row.kind === 'newActor') return allowedKeys(value, ['name', 'kind', 'org', 'role', 'teamType']) && text(value.name) && KINDS.includes(value.kind)
     && (!Object.hasOwn(value, 'teamType') || TEAM_TYPES.includes(value.teamType)) && (value.kind !== 'team' || TEAM_TYPES.includes(value.teamType))
@@ -42,9 +44,18 @@ function validEdit(row, value, state) {
   return false;
 }
 
+// 嚴重缺陷 R3-20：已定案的行之中，這次回覆的答案與答案檔較早的答案不同的行數（兩個分頁先後送出）。比較選擇、值、目標、修改內容（to）、
+// 收支修改值（edit）；物件按鍵名排序比較；同一答案重送不算。呼叫者先把不適用的 edit 拿走（與答案檔寫法一致）。
+const sameKeys = x => x && typeof x === 'object' ? (Array.isArray(x) ? x.map(sameKeys) : Object.fromEntries(Object.keys(x).sort().map(k => [k, sameKeys(x[k])]))) : x;
+const answerKey = x => JSON.stringify(sameKeys([x?.choice ?? null, x?.value ?? null, x?.target ?? null, x?.to ?? null, x?.edit ?? null]));
+export function sheetEarlierCount(doneIds, storeAnswers, replyAnswers) {
+  const done = doneIds instanceof Set ? doneIds : new Set(Array.isArray(doneIds) ? doneIds : []), store = storeAnswers && typeof storeAnswers === 'object' ? storeAnswers : {};
+  return (Array.isArray(replyAnswers) ? replyAnswers : []).filter(a => a && done.has(a.id) && store[a.id] && answerKey(store[a.id]) !== answerKey(a)).length;
+}
 export function sheetPlan(pack, answerStore, state, opts = {}) {
   if (pack?.type !== 'changeList') throw new Error('pack.type 必須為 changeList');
-  if (!Array.isArray(opts.moneyOptions) || opts.moneyOptions.length !== 2) throw new Error('moneyOptions 必須有兩項');
+  // moneyOptions：[確認入帳, 不入帳, 修改後入帳]；第三項可省（J1 單元 9 起確認單收支行可修改後入帳）
+  if (!Array.isArray(opts.moneyOptions) || ![2, 3].includes(opts.moneyOptions.length)) throw new Error('moneyOptions 必須有兩或三項');
   const inputId = pack.sheet.inputId, header = { ...pack.sheet };
   const steps = [], skipped = [], changed = [], missingRequired = [], invalid = [], droppedLinks = [];
   const overrides = object(answerStore?.sheet) ? answerStore.sheet : {};
@@ -62,11 +73,13 @@ export function sheetPlan(pack, answerStore, state, opts = {}) {
   else if (overrides.basisAssumed === true) header.basisDate = '';
   const answers = object(answerStore?.answers) ? answerStore.answers : {}, questions = list(pack.questions), prepared = [];
   const applied = new Set(list(opts.applied)), deferredActors = new Set();
+  // J1 單元 10（OD-27）：已「不採用」定案的行與已套用的一樣不再處理
+  const finalSkipped = new Set(list(opts.skipped));
   const trialOpts = { inputId, now: opts.now, newestDate: opts.newestDate };
   for (const q of questions) {
-    if (applied.has(q.id) || q.closed && !q.reopened) continue;
+    if (applied.has(q.id) || finalSkipped.has(q.id) || q.closed && !q.reopened) continue;
     const answer = answers[q.id], original = q.row;
-    const required = (q.sameThing && original?.kind === 'taskDone' || !['reinforce', 'timeline', 'elsewhere', 'misc'].includes(original?.op)) && SCHEMA.isRequired('changeList', q);
+    const required = SCHEMA.rowMustAnswer(q);
     let choice = answer?.choice || (['accept', 'skip', 'edit', 'retarget'].includes(answer?.value) ? answer.value : undefined);
     if (q.kind === 'money') {
       const explicitChoice = answer?.choice;
@@ -82,12 +95,12 @@ export function sheetPlan(pack, answerStore, state, opts = {}) {
     }
     if (choice === 'skip') { skipped.push(q.id); continue; }
     if (!['accept', 'edit', 'retarget'].includes(choice)) { invalid.push({ rowId: q.id, reason: '選擇不正確' }); continue; }
-    if (q.kind === 'money') { prepared.push({ q, choice }); continue; }
+    if (q.kind === 'money') { prepared.push({ q, choice, edit: opts.moneyOptions[2] && answer?.value === opts.moneyOptions[2] ? answer.edit : null }); continue; }
     if (!object(original)) { invalid.push({ rowId: q.id, reason: '行資料不正確' }); continue; }
     const row = { ...original, actorIds: [...list(original.actorIds)] }, kind = kindOf(row.kind);
     if (choice === 'retarget' && answer.target === row.target && !(['newActor', 'newTerm'].includes(row.kind) && row.op === 'add')) choice = 'accept';
     if (row.kind === 'newActor' && row.op === 'add' && choice === 'accept' && !row.similarTo) {
-      const match = matchActorName(list(state.company?.actors), row.to?.name);
+      const match = matchActorName(list(state.company?.actors), row.to?.name, { filter: isLive });
       const actor = match && list(state.company?.actors).find(a => a.id === match.id);
       if (actor) { deferredActors.add(q.id); changed.push({ rowId: q.id, reason: 'similar', now: { op: 'similar', similarTo: match.id, similarName: actor.name } }); continue; }
     }
@@ -184,9 +197,9 @@ export function sheetPlan(pack, answerStore, state, opts = {}) {
     actorNames.set(actorIds.get(q.id), preparedActor?.row.to?.name ?? answers[q.id]?.to?.name ?? q.row.to?.name ?? '');
   }
   const ordered = [...prepared.filter(x => x.row?.kind === 'newActor'), ...prepared.filter(x => x.row?.kind !== 'newActor')];
-  for (const { q, row, choice } of ordered) {
+  for (const { q, row, choice, edit } of ordered) {
     if (deferredRows.has(q.id)) { changed.push({ rowId: q.id, reason: 'linkedSimilar', now: { op: 'similar', ofRow: deferredRows.get(q.id) } }); continue; }
-    if (q.kind === 'money') { steps.push({ rowId: q.id, kind: 'money', op: 'add', money: q.money }); continue; }
+    if (q.kind === 'money') { steps.push({ rowId: q.id, kind: 'money', op: 'add', money: q.money, ...(edit ? { edit } : {}) }); continue; }
     const actors = [];
     for (const id of row.actorIds) {
       if (typeof id === 'string' && id.startsWith('row:')) {
@@ -216,7 +229,7 @@ export function sheetPlan(pack, answerStore, state, opts = {}) {
       if (how === 'add' && row.kind === 'followUp') {
         const label = row.to.action.replace(/\s+/g, ' ').trim();
         const parent = row.to.station || row.parent;
-        change.record = { id: target, title: label.length > 40 ? label.slice(0, 39) + '…' : label, owner: 'founder', status: 'planned', dueAt: row.to.date,
+        change.record = { id: target, title: label.length > 40 ? label.slice(0, 39) + '…' : label, owner: row.to.owner && ownerOk(state, row.to.owner) ? row.to.owner : 'founder', status: 'planned', dueAt: row.to.date,
           ...(parent && parent !== 'ops' && list(state.milestones).some(m => m.id === parent) ? { milestoneId: parent } : {}),
           fromInput: inputId, ...(row.to.minutesSource ? { minutesSource: row.to.minutesSource } : {}), ...(SCHEMA.isDay(row.basisDate) ? { basisDate: row.basisDate } : {}), actorIds: actors,
           ...(row.to.by === 'other' ? { waitFor: { kind: 'external', who: (actorNames.get(actors[0]) || '').trim(), ...(actors.length ? { actorId: actors[0] } : {}) } } : {}) };
@@ -224,6 +237,7 @@ export function sheetPlan(pack, answerStore, state, opts = {}) {
     }
     steps.push({ rowId: q.id, kind: row.kind, op: row.op, how, target, field: row.field, from: row.from, to: row.to,
       actorIds: actors, basisDate: row.basisDate, basisAssumed: row.basisAssumed, parent: row.kind === 'followUp' && row.op === 'add' ? row.to.station || row.parent : row.parent,
+      ...(row.kind === 'nextAction' && SCHEMA.isDay(row.actionDate) ? { actionDate: row.actionDate } : {}),
       founderEdited: choice === 'edit' || choice === 'retarget', change });
   }
   return { header, steps, skipped, changed, missingRequired, invalid, droppedLinks };

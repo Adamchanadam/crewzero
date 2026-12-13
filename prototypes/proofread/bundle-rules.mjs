@@ -5,7 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
-export const EXCLUDE_PATHS = ['adapters/claude-code/crewzero', 'adapters/claude-code/.claude-plugin'];
+// adapters/claude-code/retired-skills：第一版收起的技能（R-1 ⑤ 2026-12-03 延伸功能），留在原型作撤回用，不隨插件程式及安裝發出
+// adapters/hosts/codex.json、agy.json：第一版只支援 Claude Code（收起決定稿第 11 項），留在原型待根修讀出界後再開放，不隨插件程式及安裝發出（R-2 2026-12-03）
+export const EXCLUDE_PATHS = ['adapters/claude-code/crewzero', 'adapters/claude-code/.claude-plugin', 'adapters/claude-code/retired-skills', 'adapters/hosts/codex.json', 'adapters/hosts/agy.json'];
 
 // 項目入面嘅安裝資料夾：新安裝叫 crewzero/；改名前（startup-os 年代）裝嘅叫 startup-os/，原位沿用，兩個名都要認得。
 export const INSTALL_DIR = 'crewzero', LEGACY_INSTALL_DIR = 'startup-os';
@@ -14,7 +16,18 @@ export function findInstall(proj, mark = 'ask.mjs') {
   for (const n of [INSTALL_DIR, LEGACY_INSTALL_DIR]) { const d = path.join(proj, n); if (fs.existsSync(mark ? path.join(d, mark) : d)) return d; }
   return '';
 }
-export const EXCLUDE_TOP = ['data', 'demo-data', 'mockups', 'screenshots', 'PROTOTYPE-HANDOFF.md', 'node_modules', '.git'];
+// J8-15（2026-12-02；需求第五節第 1、3、6 點）：0.50.0 之前的安裝（包括改名前的 startup-os/）屬舊版：新版不更新、不還原、不在其項目之內再裝；
+// 版本讀不到或格式不對同樣當舊版。只按版本判斷，不按資料夾名（0.45.0 的安裝資料夾已叫 crewzero/）。
+export const FIRST_NEW_VERSION = '0.50.0';
+export function oldInstall(dir) {
+  let v = ''; try { v = fs.readFileSync(path.join(dir, 'VERSION'), 'utf8').trim(); } catch { }
+  const old = path.basename(dir) === LEGACY_INSTALL_DIR || !/^\d+\.\d+\.\d+/.test(v) || compareVersions(v, FIRST_NEW_VERSION) < 0;
+  return { old, version: v };
+}
+// 嚴重缺陷 G5-06：項目已有同名資料夾（或檔案）而裏面沒有 CrewZero 程式檔：不是舊版，不可說照舊運作
+export const notInstallText = (name, isDir = true) => `這個項目已有名為 ${name} 的${isDir ? '資料夾' : '檔案'}，但看不出是 CrewZero（${isDir ? '裏面沒有 CrewZero 的程式檔' : '不是資料夾'}）。為免覆寫，今次沒有安裝，一個檔都沒有改。請把它改名或移走，或改在另一個項目資料夾安裝。`;
+export const oldInstallText =(version, dir = '') => `這份是舊版 CrewZero${dir ? '（' + dir + '）' : ''}${version ? '，版本 ' + version : ''}，照舊運作；新版不讀舊資料，要用新版請在新的資料夾安裝（不可放在這個項目資料夾之內）。今次沒有改動任何檔案。`;
+export const EXCLUDE_TOP =['data', 'demo-data', 'mockups', 'screenshots', 'PROTOTYPE-HANDOFF.md', 'node_modules', '.git'];
 // 安裝時另外唔帶嘅開發用檔（安裝後由安裝命令自己生成或者用唔着）
 export const INSTALL_SKIP = ['VERSION', 'START-HERE.md', 'run-schedule.cmd', 'run-schedule.sh', 'start-crewzero.cmd', 'start-crewzero.sh', '開始.cmd', 'start-here-template.md'];
 

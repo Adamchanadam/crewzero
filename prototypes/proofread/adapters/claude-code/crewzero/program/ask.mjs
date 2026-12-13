@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { dataDirs, preparePacks, listPacks, readJSON, rootId, legacyRootId, SERVER_VERSION, BASE_PORT, NAMES } from './ask-lib.mjs';
 import { placePack } from './store-lib.mjs';
 import { rhythmOf } from './rhythm-lib.mjs';
+import { fuseOf, startsOnDay } from './pace-lib.mjs';
 import { pipelineOf } from './brain-lib.mjs';
 import { peopleView, resolveActorId } from './people-ops.mjs';
 import { seedDemo, DEMO_DIR } from './demo-seed.mjs';
@@ -24,7 +25,8 @@ import { folderHash } from './folder-hash.mjs';
 import { dashboardState, guideCard } from './dash-lib.mjs';
 import { officeKind, officeToText } from './office-text.mjs';
 import { isPdf, pdfToText } from './pdf-text.mjs';
-import { detect, samples } from './transcript-lib.mjs';
+import { detect, samples, mapTemplate } from './transcript-lib.mjs';
+import { oneLinerOf, readFounderOpsSnapshot, applyFounderOps } from './dash-lib.mjs';
 import { overviewLines, termLines } from './minutes-lib.mjs';
 import { checkMinutes, fixMinutes } from './minutes-check.mjs';
 import { readMoney } from './money-store.mjs';
@@ -33,6 +35,14 @@ import { FILE_MAX_BYTES, FILE_MAX_MB } from './limits.mjs';
 import { validate as validateExtension } from './ext-lib.mjs';
 import { listExtensions, readExtensionRows } from './ext-store.mjs';
 import { readCanvas } from './canvas-store.mjs';
+import { companyPage, stripPrivate } from './company-page.mjs';
+// 讀背景及轉會議紀錄用的公司資料，與畫面相同：帳本疊加創辦人已存好、外殼未合併的修改（示範資料不疊加，與 dash-lib 一致）。
+function effectiveState() {
+  const raw = readJSON(path.join(DIR.ledger, 'state.json'), null);
+  if (!raw || raw.demo === true) return raw;
+  const snap = readFounderOpsSnapshot(DIR);
+  return applyFounderOps(snap.state, snap.pending) || snap.state;
+}
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -117,7 +127,7 @@ if (CHECK_MINUTES_AT >= 0) {
   }
   const detected = transcript ? detect(transcript) : null;
   const speakers = detected ? detected.generic.concat(detected.named).length : 0;
-  const checked = checkMinutes(minutes.text, { transcript, speakers });
+  const checked = checkMinutes(minutes.text, { transcript, speakers, expect: 'v2' });   // 對話路徑新寫的紀錄要新版十節（嚴重缺陷 G6-01）
   console.log(checked.ok ? '會議紀錄檢查：合格' : `會議紀錄檢查：有 ${checked.errors.length} 項要修正`);
   for (const error of checked.errors) console.log('- ' + error);
   if (args.includes('--print-fixed')) {
@@ -139,13 +149,15 @@ if (READ_AT >= 0) {
     samples(text, label, 3).forEach(function (line) { console.log('- ' + line); });
   });
   console.log(NAMES.t('minReadWords', { n: [...text.replace(/\s/g, '')].length }));
-  const state = readJSON(path.join(DIR.ledger, 'state.json'), null);
+  // 2026-12-03 第 3 日（J7-2 走查找到）：交給 Zero 時內容第二行要照填的講者對照，格式只由 transcript-lib 定一處（核對只要求 Speaker N 一類標籤有對照）
+  if (found.transcript && found.generic.length) { console.log(NAMES.ui.minReadMap); console.log(mapTemplate(found.generic)); }
+  const state = effectiveState();
   const terms = termLines(((state && state.company) || {}).terms || []);
   if (terms.length) {
     console.log(NAMES.ui.minReadTerms);
     terms.forEach(line => console.log(line));
   }
-  const companyNames = overviewLines(readJSON(path.join(DIR.company, 'page.json'), null), readJSON(path.join(DIR.ledger, 'confirmed.json'), null), readCanvas(DIR, { proto: ROOT }));
+  const companyNames = overviewLines(readJSON(path.join(DIR.company, 'page.json'), null), readJSON(path.join(DIR.ledger, 'confirmed.json'), null), readCanvas(DIR, { proto: ROOT }), state);
   if (companyNames.length) {
     console.log(NAMES.ui.minReadOverview);
     companyNames.forEach(line => console.log(line));
@@ -182,14 +194,15 @@ if (CHECK_EXTENSION_AT >= 0) {
 }
 // --brief：只讀，印一段白話背景給 AI 對話討論前閱讀。不印檔案路徑、編號、秘密、通行證；沒有資料就印一句中文並以非零結束。
 if (BRIEF) {
-  const state = readJSON(path.join(DIR.ledger, 'state.json'), null), page = readJSON(path.join(DIR.company, 'page.json'), null);
+  const state = effectiveState(), page = readJSON(path.join(DIR.company, 'page.json'), null);
   if (!state || !page || !page.company) { console.log(NAMES.ui.briefNone); process.exit(1); }
   const clip = (t, n) => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
   const day = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? `${+m[2]} 月 ${+m[3]} 日` : ''; };
-  const safe = t => clip(t, 120).replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '').replace(/\+?\d[\d\s.．·()-]{6,}\d/g, m => /^\d{4}-\d{2}-\d{2}$/.test(m) || m.replace(/[\s.．·()-]/g, '').length < 8 ? m : '').replace(/\b[A-Za-z]:[\/][^\s，。；）)]*/g, '').replace(/\b(?:sk|pk|rk|ghp|gho|xox[abp])[-_][A-Za-z0-9_-]{12,}|\b[A-Za-z0-9+/_-]{32,}={0,2}/g, '').replace(/\s{2,}/g, ' ').trim();
+  const safe = t => stripPrivate(clip(t, 120));   // 去除做法與一頁公司資料共用（company-page.mjs）
   let ds = {}; try { ds = dashboardState(DIR, {}) || {}; } catch { }
   const out = [];
-  out.push('公司：' + safe(page.company.name) + (page.company.oneLiner ? '。' + safe(page.company.oneLiner) : ''));
+  const sentence = oneLinerOf(page, state);
+  out.push('公司：' + safe(page.company.name) + (sentence ? '。' + safe(sentence) : ''));
   const q = ds.goals && ds.goals.quarter;
   if (q && q.text) out.push('目前目標：' + safe(q.text) + (q.endsOn ? '（目標日：' + day(q.endsOn) + '）' : ''));
   const na = ds.nextAction;
@@ -237,13 +250,18 @@ if (BRIEF) {
   if (inputs.length) out.push('最近交給 Zero 的事：' + inputs.map(i => safe(i.title) + '（' + (ST[i.status] || '已處理') + '）').join('；'));
   const runs = (state.runs || []).filter(r => r.state === 'ended' && r.summary).slice(-3).reverse();
   if (runs.length) out.push('最近三次 Zero 工作：' + runs.map(r => day(r.startedAt) + ' ' + safe(r.summary)).join('；'));
-  let used = 0; try { const d = new Date(), p2 = n => String(n).padStart(2, '0'), today = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; used = fs.readFileSync(path.join(DIR.ledger, 'ai-starts.log'), 'utf8').split('\n').filter(l => l.startsWith(today)).length; } catch { }
-  const cap = rhythmOf(state).aiStartsPerDay;
+  // J2 U3（N-146）：與外殼保險絲同一算法（節奏檔的上限、按工作日計）
+  let lines = []; try { lines = fs.readFileSync(path.join(DIR.ledger, 'ai-starts.log'), 'utf8').split('\n'); } catch { }
+  const d = new Date(), p2 = n => String(n).padStart(2, '0'), used = startsOnDay(lines, state, `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`).total, cap = fuseOf(state);
   out.push('今日 Zero 還可以工作 ' + Math.max(0, cap - used) + ' 次（上限 ' + cap + ' 次）。');
+  // A13／I03（2026-12-03）：上面是截短的背景；之後印一頁公司資料全文（不截字，與公司概覽頁「複製公司資料」同一份），討論讀到齊全的現行資料
+  let full = ''; try { full = companyPage(DIR, { proto: ROOT }); } catch { }
+  if (full) out.push('', full.trimEnd());
   console.log(out.join('\n'));
   process.exit(0);
 }
-if (args.includes('--demo')) seedDemo(DEMO_DIR, { copyCert: true, reset: args.includes('--reset-demo') });
+// J10 單元 3b（需求清單 A11）：示範不複製真實資料夾的 AI 認證；示範沒有 AI，畫面照實寫未設定
+if (args.includes('--demo')) seedDemo(DEMO_DIR, { copyCert: false, reset: args.includes('--reset-demo') });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let legacyServer = null;
 
@@ -292,7 +310,7 @@ if (args.includes('--serve')) {
 }
 
 // --tell <草稿.json>：把「與 Zero 討論」得出的一件事交給 Zero（發生了一件事／請 Zero 做一件事／想改計劃）。
-// 草稿 { "type": "event"|"adhoc"|"order", "text": "…", "date"?: "YYYY-MM-DD", "files"?: ["路徑", …] }。
+// 草稿 { "type": "event"|"order"（adhoc＝請 Zero 做一件事，第一版收起，拒收）, "text": "…", "date"?: "YYYY-MM-DD", "files"?: ["路徑", …] }。
 // 這裏只做草稿檢查及讀檔（附件必須是創辦人項目資料夾內已存在的普通檔），然後經本機伺服器的 /api/tell 送出：
 // 伺服器之後與網頁送出完全同一條驗證及處理路徑（公司概覽要已確認、字數、附件類型及大小），所以這裏不寫入任何檔案，失敗也不會留下半寫入。
 const ti = args.indexOf('--tell');
@@ -303,7 +321,8 @@ if (ti >= 0) {
   if (!draft || typeof draft !== 'object' || Array.isArray(draft)) bad('草稿格式不正確');
   const extra = Object.keys(draft).filter(k => !['type', 'text', 'date', 'files'].includes(k));
   if (extra.length) bad('草稿只可以有類型、內容、日期和附件四項，不接受其他項目');
-  if (!['event', 'adhoc', 'order'].includes(draft.type)) bad('類型只可以是「發生了一件事」「請 Zero 做一件事」「想改計劃」三種');
+  // 「請 Zero 做一件事」第一版收起（創辦人 2026-12-01 20:5x）
+  if (!['event', 'order'].includes(draft.type)) bad('類型只可以是「發生了一件事」或「想改計劃」（「請 Zero 做一件事」第一版收起）');
   const text = typeof draft.text === 'string' ? draft.text.trim() : '';
   if (!text) bad('內容不可留空');
   if (text.length > 4000) bad('內容最多 4000 字');

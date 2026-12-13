@@ -30,7 +30,7 @@
 .route .stop{border:1px solid var(--line);border-radius:999px;padding:2px 10px;color:var(--text);white-space:nowrap}
 .route .stop.flag{border-color:var(--amber);color:var(--amber)}
 .route .stop.kept{border-style:dashed;border-color:rgba(153,215,188,.6);color:var(--mint)}
-.route .stop.deep{border-style:dashed;border-color:rgba(131,141,158,.8)}
+.route .stop.deep{border-style:dashed;border-color:rgba(160,150,135,.8)}
 .route .arrow{color:var(--muted)}
 .pv{display:flex;flex-direction:column;gap:3px;margin:8px 0 4px;font-size:var(--fs-sub);color:var(--muted)}
 .pv b{color:var(--text);font-weight:600}
@@ -42,10 +42,10 @@
 .alt{margin-top:8px;font-size:var(--fs-sub);color:var(--muted)}
 .alt summary{cursor:pointer;color:var(--text);opacity:.9}
 .alt p{margin:4px 0}
-.tag.doc{border-color:rgba(156,163,179,.4);color:#c5cad5}
+.tag.doc{border-color:rgba(186,174,157,.4);color:#e6d8c3}
 .tag.tent{border:1px dashed rgba(239,179,127,.75);color:var(--wait)}
 .tag.miss{border:1px dashed rgba(242,162,158,.75);color:var(--red)}
-.tag.deep{background:rgba(131,141,158,.12);color:var(--amber);border:1px dashed rgba(131,141,158,.75)}
+.tag.deep{background:rgba(160,150,135,.12);color:var(--amber);border:1px dashed rgba(160,150,135,.75)}
 .tag.flag{border-color:var(--amber);color:var(--amber);background:rgba(232,141,79,.08)}
 .rows{display:flex;flex-direction:column;gap:12px;margin-top:6px}
 /* 每項一個區塊：標題（欄名＋狀態）→ 內容 → 日期 → 附註；修改與否左邊都對齊（左邊條位置固定） */
@@ -68,7 +68,7 @@
 .row-date .ed-val{display:inline-block;font-size:var(--fs-body);padding:2px 8px;margin:0 0 0 -6px}
 .row-date .panel{flex:1 1 100%}
 .row-note{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin-top:8px;font-size:var(--fs-label);color:var(--muted)}
-.row-note .orig{text-decoration:line-through;text-decoration-color:rgba(156,163,179,.5)}
+.row-note .orig{text-decoration:line-through;text-decoration-color:rgba(186,174,157,.5)}
 .row-sub{font-size:var(--fs-sub);color:var(--wait);margin-top:8px}
 .row-label{font-size:var(--fs-sub);color:var(--muted);margin-bottom:2px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .row-due{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:var(--fs-sub);color:var(--muted);margin:2px 0 4px}
@@ -95,8 +95,8 @@
 .ed.compact .panel{flex-basis:100%}
 .st-facts .ed.compact .ed-val{padding-top:3px;padding-bottom:3px}
 .ed-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:3px;font-size:var(--fs-label);color:var(--muted)}
-.ed-meta .orig{text-decoration:line-through;text-decoration-color:rgba(156,163,179,.5)}
-.panel{margin-top:8px;border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:12px;padding:12px 14px;background:rgba(18,19,24,.96)}
+.ed-meta .orig{text-decoration:line-through;text-decoration-color:rgba(186,174,157,.5)}
+.panel{margin-top:8px;border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:12px;padding:12px 14px;background:rgba(21,19,16,.96)}
 .p-ask{font-size:var(--fs-body);font-weight:600;line-height:1.5}
 .p-judge{font-size:var(--fs-sub);color:var(--muted)}
 .p-why{font-size:var(--fs-sub);color:var(--muted);margin:6px 0 2px}
@@ -147,7 +147,7 @@ textarea:focus,.note-in:focus{outline:2px solid var(--mint);outline-offset:1px}
   transition:border-color .25s,box-shadow .25s,background .25s}
 .station.flagged{border-left:3px solid var(--amber)}
 .station.beyond{opacity:.86}
-.station.dragging{z-index:5;border-color:var(--amber);background:#111319;box-shadow:0 14px 40px rgba(0,0,0,.6);transition:none}
+.station.dragging{z-index:5;border-color:var(--amber);background:#151310;box-shadow:0 14px 40px rgba(0,0,0,.6);transition:none}
 body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
 .handle{all:unset;box-sizing:border-box;flex:none;width:30px;min-height:44px;display:flex;align-items:flex-start;justify-content:center;padding-top:6px;
   color:var(--muted);font-size:var(--fs-title);letter-spacing:-2px;border-radius:7px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
@@ -176,6 +176,10 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
 .miss-item:first-of-type,.kv:first-of-type{border-top:0}
 .m-title,.kv .k{font-size:var(--fs-sub);color:var(--muted)}
 .m-how{font-size:var(--fs-label);color:var(--muted);margin-top:2px}
+.l3-sec{all:unset;box-sizing:border-box;display:block;width:100%;cursor:pointer;border-top:1px solid var(--line);padding:12px 0;font-size:var(--fs-sub);font-weight:600;overflow-wrap:anywhere}
+.l3-sec:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.l3-body{min-width:0;overflow-wrap:anywhere}.l3-meta{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:var(--fs-label);color:var(--muted)}
+.l3-row,.as-body,.as-state{display:flex;gap:4px 10px;align-items:baseline;flex-wrap:wrap;min-width:0}.l3-row .ed,.as-body .ed{min-width:0;max-width:100%}.l3-row>.m-how{flex:0 0 100%}
 .lens-why{font-size:var(--fs-sub);color:var(--muted);margin:4px 0 0}
 .boxes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:8px}
 .box{border:1px solid var(--line);border-radius:12px;padding:10px 12px}
@@ -197,12 +201,18 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
 .m-sec li{margin:2px 0}
 .effect{border:1px solid rgba(232,141,79,.35);border-left:3px solid var(--amber);border-radius:12px;padding:10px 14px;background:rgba(232,141,79,.04)}
 .warn{border:1px solid rgba(239,179,127,.4);border-radius:12px;padding:10px 14px;font-size:var(--fs-sub);display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:8px}
-.chg .was{color:var(--muted);text-decoration:line-through;text-decoration-color:rgba(156,163,179,.5)}
+.chg .was{color:var(--muted);text-decoration:line-through;text-decoration-color:rgba(186,174,157,.5)}
 .chg .now{color:var(--mint)}
 .copybox{margin-top:8px}
 .copybox textarea{min-height:120px}
 .decide{margin-top:18px}
-.f06-group{margin:16px 0 6px}.f06-summary,.f06-auto{margin-top:12px;border:1px solid var(--line);border-radius:12px;padding:12px 14px}.f06-summary ol,.f06-auto ul{padding-left:20px}.f06-target{display:block;margin:8px 0 8px 32px}.f06-target select{font:inherit;color:var(--text);background:#17191f;border:1px solid var(--line);border-radius:7px;padding:6px}.f06-auto h3{margin:10px 0 4px}.f06-reason{margin-left:32px;color:var(--muted)}
+.confirmed-row{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:10px;min-width:0}
+.confirmed-row-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.confirmed-row p{margin:5px 0}.confirmed-muted{font-size:var(--fs-sub);color:var(--muted)}
+.confirmed-editor{display:grid;gap:8px;margin-top:10px}.confirmed-editor textarea,.confirmed-editor input,.confirmed-editor select{box-sizing:border-box;max-width:100%}
+.confirmed-editor input,.confirmed-editor select{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:8px}
+.confirmed-error{color:var(--red);font-size:var(--fs-sub)}
+.f06-group{margin:16px 0 6px}.f06-summary,.f06-auto{margin-top:12px;border:1px solid var(--line);border-radius:12px;padding:12px 14px}.f06-summary ol,.f06-auto ul{padding-left:20px}.f06-target{display:block;margin:8px 0 8px 32px}.f06-target select{font:inherit;color:var(--text);background:#1b1916;border:1px solid var(--line);border-radius:7px;padding:6px}.f06-auto h3{margin:10px 0 4px}.f06-reason{margin-left:32px;color:var(--muted)}
 @media(max-width:600px){.f06-target,.f06-reason{margin-left:0}}
 .dq-top{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
 .dq > .p-judge{margin:4px 0 2px 32px}
@@ -222,6 +232,11 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
 .rs-line{display:block}
 .rs-line .route{display:inline-flex;margin:0 0 0 4px;vertical-align:middle}
 .rest .eff{color:var(--red)}
+/* 「Zero 已擬好的其他內容」打開後的三塊：縮排並以左邊線連住上面一行，看得出屬於它之下 */
+.rest-kids{margin-left:22px;padding-left:16px;border-left:2px solid rgba(232,141,79,.35)}
+.rest-kids > .layer:first-child{margin-top:10px}
+/* 首次畫好之後的重畫（伺服器狀態、讀到資料、打開或收起）不再播放卡片進場動畫，免得整頁每次都彈一下 */
+#app.settled .layer,#app.settled .hero{animation:none}
 .tent-line{color:var(--wait)}
 .m-rest{margin:10px 0 0}
 .tr-result{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
@@ -250,6 +265,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   .ed-val.pill{padding:8px 12px}
   .row,.status{padding:12px 12px 12px 10px}
   .row-body{padding-left:14px}
+  .rest-kids{margin-left:8px;padding-left:10px}
   .row-date .ed-val{padding:8px 8px}
   .map{display:none}
   .station{padding:12px 12px 12px 4px}
@@ -270,7 +286,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
 <div class="shell" id="app">
   <div class="layer">
     <span class="eyebrow">載入中……</span>
-    <p class="guide">此頁未能在這個視窗顯示。請在 AI 對話輸入 /crewzero:dashboard（Codex：$crewzero:dashboard；Antigravity：/dashboard），或說「打開 CrewZero」，再按「公司概覽」。</p>
+    <p class="guide">此頁未能在這個視窗顯示。請在 Claude Code 對話輸入 /crewzero:dashboard，或說「打開 CrewZero」，再按「公司概覽」。</p>
   </div>
 </div>
 <div class="cbar" id="cbar" hidden></div>
@@ -290,7 +306,8 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   var REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   var N = window.SOS_NAMES, T = N.t, DESK = window.SOS_DESK;
-  var D = null, REG = {}, SRC = {}, S = null, HASH = '', FLAGFIELD = null, OPENING = {};
+  var D = null, REG = {}, SRC = {}, S = null, HASH = '', FLAGFIELD = null, OPENING = {}, RAW = '';
+  var V = { events: [], editing: false, request: 0 }; V.master = null;
 
   /* ---------- 小工具 ---------- */
   function $(s, r) { return (r || document).querySelector(s); }
@@ -379,7 +396,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     s.onerror = function () { if (/^https?:$/.test(location.protocol)) noCompany(); else fatal(); };
     document.head.append(s);
     // 有啲預覽視窗會靜靜雞擋住資料檔，咁就唔會有 onload 亦冇 onerror
-    setTimeout(function () {
+    LOADT = setTimeout(function () {
       if (!D && !NOCO) fatal();
     }, 5000);
   }
@@ -419,12 +436,14 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   function start(data) {
     var err = check(data);
     if (err) { fatal(err); return; }
+    // J10 單元 4a（SYN-G4-17）：保存未經整理的原始內容；下面算完簽收雜湊後會就地整理 D，清除修改時要由原始內容重新起步
+    RAW = JSON.stringify(data);
     D = data; REG = {}; SRC = {};
     (D.sources || []).forEach(function (s) { SRC[s.id] = s; });
     walk(D);
     OPENING = openingIds(D);
     FLAGFIELD = null;
-    for (var id in REG) if (REG[id].flagTo) { FLAGFIELD = REG[id]; break; }
+    if (byPlan('G5')) FLAGFIELD = REG[byPlan('G5')];   // 下一步一律是 G5 欄，不按旗標找（嚴重缺陷 L1-17）
     buildQuestions();
     HASH = fnv(JSON.stringify(hashView(D)));
     // 區段寫成 { title, items, boxes } 都照顯示（格式容許各區有 title；畫面按清單畫）；喺計完簽收雜湊之後先規整，唔影響回覆核對
@@ -435,24 +454,35 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     schemaLabels();
     S = {
       edits: {}, drafts: {}, order: D.path.milestones.map(function (m) { return m.id; }),
-      openedPath: false, pathOpen: false, detailOpen: false, altOpen: false, note: '',
+      openedPath: false, pathOpen: false, detailOpen: false, l3Open: {}, l3More: {}, altOpen: false, note: '',
       confirmed: null, shownAt: new Date(), open: null, focus: null, expanded: {}, restored: false, clearArmed: false,
       sent: null, server: null, srv: /^https?:$/.test(location.protocol) ? 'loading' : 'offline', repaint: false, lost: false, ok: {}, kinds: {}, merge: {}, mergePage: null, mergeFallback: [], mergeAuto: {}, mergeTargets: {}
     };
     restore();
     DESK.title('company', D.company.name);
+    // 經伺服器打開：先等狀態（render() 的開頁等候）；伺服器遲遲不回應就照舊畫出內容連「正在讀取你已確認的內容」提示
+    S.bootWait = S.srv === 'loading';
+    if (S.bootWait) setTimeout(function () { if (S.bootWait && S.srv === 'loading') { S.bootWait = false; render(); } }, BOOT_WAIT_MS);
     render();
     probeServer();
     loadOwn();
   }
-  var NOCO = false;
+  var NOCO = false, LOADT = null;
   function noCompany() {
     NOCO = true;
-    fetch('/api/status', { cache: 'no-store' }).then(function (r) { if (r.status === 403) throw new Error('pass'); return r.json(); }).catch(function (e) { return e && e.message === 'pass' ? 'pass' : null; }).then(function (st) {
+    fetch('/api/status', { cache: 'no-store' }).then(function (r) { if (r.status === 403) throw new Error('pass'); if (!r.ok) throw new Error('status'); return r.json(); }).catch(function (e) { return e && e.message === 'pass' ? 'pass' : null; }).then(function (st) {
       // 未配對（403）：共用殼已全頁顯示配對指引，唔再畫「未有公司概覽」
       if (st === 'pass') return;
       $('#cbar').hidden = true;
-      $('#app').replaceChildren(DESK.header({ page: 'company', company: st && st.company, pending: st ? st.openAsks : 0, work: st && st.work, sim: !!(st && st.sim), sample: !!(st && st.sample) }),
+      // 嚴重缺陷 W2-16：伺服器確實未有概覽（亦從未確認過）才叫創辦人交資料；已有概覽、已確認過而讀不到、或連狀態也讀不到：照實說讀不到，給重新載入
+      if (!(st && st.company && st.company.ready === false && !st.company.confirmed)) {
+        var lost = !!(st && st.company && st.company.confirmed && st.company.ready === false);
+        $('#app').replaceChildren(h('div', { class: 'layer fatal' }, h('span', { class: 'eyebrow' }, N.ui.loadFail), h('p', null, N.ui.overviewReadFail),
+          h('div', { class: 'p-foot' }, h('button', { type: 'button', class: 'btn primary', id: 'load-retry', onclick: function () { location.reload(); } }, N.ui.reload),
+            lost ? h('a', { class: 'btn', href: '/#/intake-anyway' }, N.ui.overviewRedo) : null)));
+        return;
+      }
+      $('#app').replaceChildren(DESK.header({ page: 'company', company: st && st.company, pending: pendingOf(st), work: st && st.work, sim: !!(st && st.sim), sample: !!(st && st.sample) }),
         h('section', { class: 'layer', id: 'no-company' }, h('span', { class: 'eyebrow' }, N.ui.company),
           h('h2', { class: 'layer-title' }, N.ui.noCompany),
           h('p', { class: 'guide' }, '請先提交公司背景資料，Zero 會為你擬定公司概覽。'),
@@ -460,11 +490,16 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
       DESK.title('company');
     });
   }
-  function fatal() {
+  // 嚴重缺陷 W2-06：資料檢查不合格（例如缺公司名稱）時照實寫原因；經伺服器打開時給重新擬定及重新載入（重開同一頁仍會看不到）
+  function fatal(err) {
+    clearTimeout(LOADT);
     $('#cbar').hidden = true;
+    var srv = /^https?:$/.test(location.protocol);
     $('#app').replaceChildren(h('div', { class: 'layer fatal' },
       h('span', { class: 'eyebrow' }, N.ui.loadFail),
-      h('p', null, '此頁未能在這個視窗顯示。' + N.ui.reopenDesk + '，再按「公司概覽」。')));
+      h('p', null, err ? err + N.ui.overviewBroken : '此頁未能在這個視窗顯示。' + N.ui.reopenDesk + '，再按「公司概覽」。'),
+      err && srv ? h('div', { class: 'p-foot' }, h('a', { class: 'btn primary', href: '/#/intake-anyway' }, N.ui.overviewRedo),
+        h('button', { type: 'button', class: 'btn', onclick: function () { location.reload(); } }, N.ui.reload)) : null));
   }
   function pickFile() {
     var inp = h('input', { type: 'file', accept: '.json,.js,application/json,text/javascript' });
@@ -519,7 +554,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     try { localStorage.removeItem(skey()); } catch (e) { }
     // 伺服器對本頁已有確認：清除後馬上會改採用伺服器已確認的內容（不是 Zero 的原建議），提示要如實
     var toConfirmed = serverHas();
-    var d = D; window.STARTUP_OS_PAGE = d; start(d);
+    var d = RAW ? JSON.parse(RAW) : D; window.STARTUP_OS_PAGE = d; start(d);
     toast(toConfirmed ? N.ui.clearedToConfirmed : N.ui.clearedToZero);
   }
 
@@ -557,8 +592,18 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     if (dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
     return { iso: isoDay(dt), rest: t.slice(m[0].length) };
   }
+  // 只供顯示的「目前目標期限」（2026-12-03 第 3 日；第 2 日走查一）：已確認版面上，目標期限之後經單項修改或提議題改過，上次確認的值已舊；
+  // 這次沒有改它，提示及衝突判斷照現行紀錄（V.master），免得寫「遲於目前目標期限（舊日子）」。自動調整（autoVal）照舊用 g1Due()，不牽動摘要。
+  function shownG1Due() {
+    var r = glanceRow('G1'), s = snapshot(), live = V.master && V.master.goal && V.master.goal.endsOn;
+    if (r && r.due && REG[r.due.id] && s && s.values && live && parseDay(String(live))) {
+      var last = Object.prototype.hasOwnProperty.call(s.values, r.due.id) ? String(s.values[r.due.id] == null ? '' : s.values[r.due.id]) : String(REG[r.due.id].value == null ? '' : REG[r.due.id].value);
+      if (String(cur(r.due.id)) === last) return String(live);
+    }
+    return g1Due();
+  }
   function dateConflict() {
-    var g = g1Due(), r = glanceRow('G2');
+    var g = shownG1Due(), r = glanceRow('G2');
     if (!g || !r) return null;
     var d2 = hasDue(r) ? cur(r.due.id) : (legacyDate(r) || {}).iso;
     return d2 && parseDay(d2) && d2 > g ? { d2: d2, g: g } : null;
@@ -575,6 +620,10 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     var v = cur(FLAGFIELD.id), to = FLAGFIELD.flagTo;
     (FLAGFIELD.options || []).forEach(function (o) { if (o.text === v && o.flagTo) to = o.flagTo; });
     return byId()[to] || null;
+  }
+  function displayFlagged() {
+    if (showConfirmedLayout() && V.master) return byId()[V.master.nextAction && V.master.nextAction.milestoneId] || null;
+    return flagged();
   }
   function depthInfo(m) {
     var ds = m.depth || [], missing = Math.max(0, 5 - ds.length), assumed = 0;
@@ -595,7 +644,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   var READY_PLANS = ['G1', 'G2', 'G3', 'G5', 'G6', 'G7', 'G8', 'G9', 'G10'];
   function notReady() {
     var out = [], boxes = ((D.detail && D.detail.rules) || []).some(function (r) { return r.boxes; });
-    READY_PLANS.forEach(function (p) { var id = byPlan(p); if (p === 'G7' && !id && boxes) return; if (!id || !String(cur(id)).trim()) out.push(N.field[p]); });
+    READY_PLANS.forEach(function (p) { var id = OPENING[p] || null; if (p === 'G7' && !id && boxes) return; if (!id || !String(cur(id)).trim()) out.push(N.field[p]); });
     if (!statusItems().length) out.push(N.field.G4);
     // 有期限欄而期限為空、句首又抽不出日期：算缺（與 missingList() 一致）
     D.glance.rows.forEach(function (r) { if (r.due && REG[r.due.id] && !hasDue(r) && !(r.plan === 'G2' && legacyDate(r))) out.push(N.field[r.plan + '.endsOn'] || N.ui.dueDate); });
@@ -621,7 +670,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
       if (typeof o.id === 'string' && 'value' in o && 'label' in o && /^G(?:10|[1-9])$/.test(String(o.plan || '')) && o.kind !== 'grade' && !out[o.plan]) out[o.plan] = o.id;
       for (var k in o) if (o[k] && typeof o[k] === 'object') walk(o[k]);
     }
-    walk(page && page.glance); walk(page && page.detail && page.detail.rules); walk(page);
+    walk(page && page.glance); walk(page && page.detail && page.detail.rules); walk(page && page.path ? Object.assign({}, page, { path: Object.assign({}, page.path, { milestones: [] }) }) : page);
     return out;
   }
   function isRecheck(e) { return /^G(?:10|[1-9])$/.test(String(e.plan || '')) && e.kind !== 'grade' && OPENING[e.plan] === e.id; }
@@ -673,7 +722,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     return { total: total, done: done, left: total - done };
   }
   function qChip(id) {
-    if (!isQ(id)) return null;
+    if (showConfirmedLayout() || !isQ(id)) return null;
     return answered(id) ? tag(N.ui.answered, 'qdone') : tag(N.ui.unanswered, 'qn');
   }
   function qDom(id) { return id === '@status' ? 'status' : String(id).replace(/[^\w-]/g, '_'); }
@@ -837,6 +886,9 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   // 創辦人正在輸入：編輯器或自行填寫框打開（輸入框只在打開時存在）、確認視窗開着、拖動進行中。這時不可把頁面內容換成伺服器的新內容，也不整頁重畫。
   // 「收起」後留在 S.drafts 的字看不見，不算輸入中（採用伺服器的內容時會連同 S.drafts 一併清空）
   function busyInput() {
+    if (V.editing) return true;
+    // 九格格內編輯框打開中（已確認版面會因總頁資料更新而重畫，不可沖走正在打的字）
+    if (document.querySelector('#canvas-confirmed .cv-inline-editor')) return true;
     if (S.open || document.body.classList.contains('is-dragging')) return true;
     var give = $('#quick-input'), form = $('#tell-form');
     if (give && ((form && !form.hidden) || give.contains(document.activeElement))) return true;
@@ -896,7 +948,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   // 頂部大掣及底部列共用：只有這一個主要按鈕
   function mainBtn(id) {
     if (delivered()) {
-      var ns = DESK.nextStep(S.server.openAsks);
+      var ns = DESK.nextStep(pendingOf(S.server));
       return h('a', { class: 'btn primary big', id: id, href: ns.href, 'data-next': ns.n ? 'pending' : 'desk' }, ns.button);
     }
     return h('button', { type: 'button', class: 'btn primary big', id: id, disabled: S.srv === 'loading' && allMergeItems().length > 0, onclick: openModal }, mainLabel());
@@ -1060,14 +1112,54 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   /* ---------- 畫面 ---------- */
   function render() {
     var app = $('#app');
+    // 開頁時先等伺服器狀態（及已確認版面要用的資料）才畫內容，免得先畫草稿版面、再換成已確認版面、再逐塊填入而令頁面彈走；
+    // 等候期間只出頁頭、進度區及一句讀取中提示（最長等候見 probeServer 及 BOOT_WAIT_MS）
+    if (S.bootWait) {
+      app.replaceChildren(header(), h('div', { id: 'track', 'aria-live': 'polite' }), h('div', { class: 'notice neutral', id: 'boot-note' }, h('span', null, N.ui.pageLoading)));
+      renderTrack(); var bar0 = $('#cbar'); bar0.replaceChildren(); bar0.hidden = true;
+      return;
+    }
+    if (S.painted) app.classList.add('settled');
+    S.painted = true;
     S.repaint = false;   // 整頁重畫後不再有待重畫（見 poll() 的輸入中途處理）
     var mergeLoading = S.srv === 'loading' && allMergeItems().length;
-    var parts = [header(), h('div', { id: 'track', 'aria-live': 'polite' }), notices(), hero(), mergeLoading ? null : mergeConfirmed() && D.merge ? confirmedMergeBlock() : mergeItems().length ? h('div', { class: 'notice' }, N.ui.f06Intro) : null, decideBlock(), mergeLoading || mergeConfirmed() ? null : mergeAutoBlock()];
+    var confirmedLayout = showConfirmedLayout();
+    // J10 收尾：已確認版面不顯示其他內容的目標、下一步（只經頂部單項修改改動）。這幾項的本機值一律重設為伺服器確認值
+    // （採用快照時確認值與 Zero 原擬不同的會放在 S.edits，所以是「重設」不是刪去）；舊草稿的值若留着，「再確認一次」會送出並蓋寫帳本。
+    if (confirmedLayout) {
+      var snapNow = snapshot(), snapVals = snapNow && snapNow.values || {}, autoIds = (snapNow && snapNow.autoIds) || [], reset = false;
+      D.glance.rows.forEach(function (r) {
+        if (r.plan !== 'G1' && r.plan !== 'G5') return;
+        [r.id, r.due && r.due.id].forEach(function (id) {
+          if (!id || !REG[id] || autoIds.indexOf(id) >= 0 || !Object.prototype.hasOwnProperty.call(snapVals, id)) return;
+          var want = String(snapVals[id] == null ? '' : snapVals[id]), base = String(REG[id].value == null ? '' : REG[id].value);
+          if (want === base) { if (Object.prototype.hasOwnProperty.call(S.edits, id)) { delete S.edits[id]; reset = true; } }
+          else if (S.edits[id] !== want) { S.edits[id] = want; reset = true; }
+        });
+      });
+      if (reset) save();
+    }
+    // 進度區（連等候卡）整頁重畫時不拆走：等候卡在 Zero 工作期間一直是同一張，動畫不重開（確認後頭幾秒頁面會換成已確認版面）
+    var track = $('#track') || h('div', { id: 'track', 'aria-live': 'polite' });
+    var parts = [header(), track, notices()];
+    // 重新擬定後已確認：照舊顯示「這次重新擬定已確認」連各項的處理（唯讀），在公司一句卡之上
+    if (confirmedLayout) parts.push(D.merge ? confirmedMergeBlock() : null, companyCard(), goalBlock());
+    else parts.push(hero(), mergeLoading ? null : mergeConfirmed() && D.merge ? confirmedMergeBlock() : mergeItems().length ? h('div', { class: 'notice' }, N.ui.f06Intro) : null, decideBlock(), mergeLoading || mergeConfirmed() ? null : mergeAutoBlock());
     if ((D.detail && D.detail.reading && D.detail.reading.length) || isConfirmed()) parts.push(canvasReading());
+    if (confirmedLayout && unsentAfterConfirm()) parts.push(unsentBar());
     parts.push(restBlock());
-    if (S.fullOpen) parts.push(layer1(), layer2(), layer3());
+    if (S.fullOpen) parts.push(h('div', { class: 'rest-kids', id: 'rest-kids' }, layer1(), layer2(), layer3()));
+    if (confirmedLayout) parts.push(redoBlock());
     parts.push(footer());
-    app.replaceChildren.apply(app, parts.filter(Boolean));
+    parts = parts.filter(Boolean);
+    Array.from(app.childNodes).forEach(function (n) { if (n !== track) n.remove(); });
+    if (track.parentNode !== app) app.append(track);
+    var at = parts.indexOf(track);
+    parts.slice(0, at).forEach(function (n) { app.insertBefore(n, track); });
+    app.append.apply(app, parts.slice(at + 1));
+    // 生意模式圖（已確認）：有上次讀到的資料就即時畫，頁面高度不會先縮後漲（之後 canvasReading 排的重讀若內容相同不再重畫）
+    var cvBox = CANVAS.ready && isConfirmed() ? $('#canvas-confirmed') : null;
+    if (cvBox) drawConfirmedCanvas(cvBox, CANVAS.data);
     renderTrack();
     renderBar();
     app.querySelectorAll('textarea').forEach(grow);
@@ -1083,10 +1175,119 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
       if (el) el.focus({ preventScroll: !f.panel ? false : true });
     }
   }
+  // 單元 7（已批 G0 第 10 項）：頁底「重新擬定公司概覽」，按後先講明後果再開始；開始＝到「告訴 Zero」表格（待決事項頁 #/intake-anyway，已打開並有同一提醒）
+  function redoBlock() {
+    var box = h('section', { class: 'layer', id: 'redo' });
+    if (!S.redoOpen) { box.append(h('button', { type: 'button', class: 'btn', id: 'redo-open', onclick: function () { S.redoOpen = true; S.focus = { sel: '#redo-start' }; render(); } }, N.ui.redoTitle)); return box; }
+    box.append(h('p', null, h('b', null, N.ui.redoAsk)), h('p', null, N.ui.redoHow), h('p', { id: 'redo-pause' }, N.ui.redoPause),
+      h('div', { class: 'p-foot' }, h('a', { class: 'btn primary', id: 'redo-start', href: '/#/intake-anyway' }, N.ui.redoStart), h('button', { type: 'button', class: 'btn', id: 'redo-cancel', onclick: function () { S.redoOpen = false; render(); } }, N.ui.redoCancel)));
+    return box;
+  }
+  function showConfirmedLayout() { return !!snapshot() && !S.restored && !mergeItems().length && !inFlight() && !applyFailed() && !(S.confirmed && (!S.confirmed.sent || S.confirmed.unapplied)); }
+  function fetchMaster() {
+    if (!showConfirmedLayout()) return;
+    var serial = ++V.request;
+    // 只讀已確認資料入口（連「上次修改」）；不讀 /api/dashboard（它每次都會觀測資料夾）
+    fetch('/api/overview-master', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
+      .then(function (m) { if (serial !== V.request) return; var same = JSON.stringify(m) === JSON.stringify(V.master); V.master = m; if (same) return; if (!busyInput() && showConfirmedLayout()) render(); else S.repaint = true; })
+      .catch(function () { });
+  }
+  // 12甲：Zero 實際照做的三欄（已確認或擬稿版面都讀；未確認時即確認後會寫入的預設）
+  function fetchPerm() {
+    fetch('/api/overview-master', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
+      .then(function (m) { var p = m && m.permissions || null, same = JSON.stringify(p) === JSON.stringify(V.perm); V.perm = p; if (same) return; if (!busyInput()) render(); else S.repaint = true; })
+      .catch(function () { });
+  }
+  function previousEdit(op, target) {
+    var event = V.master && V.master.edits && V.master.edits[op];
+    if (target && event) event = event[target];
+    var before = event ? String(event.before == null ? '' : event.before).trim() : '';
+    return event ? h('p', { class: 'confirmed-muted' }, T('confirmedPrevious', { date: md(event.at), before: !before || N.isPlaceholder(before) ? N.ui.infoEmpty : before })) : null;
+  }
+  function inlineFounderEditor(host, config) {
+    if (V.editing) return;
+    V.editing = true;
+    var input = h('textarea', { maxlength: String(config.max), 'aria-label': config.label }); input.value = config.text || '';
+    var date = config.date ? h('input', { type: 'date', 'aria-label': N.ui.confirmedDeadline.replace('{date}', '') }) : null;
+    if (date) date.value = config.dateValue || '';
+    var select = null;
+    if (config.op === 'setNext') {
+      select = h('select', { name: 'milestone', 'aria-label': N.ui.confirmedNextMilestone }, h('option', { value: '' }, N.ui.confirmedNextNoMilestone));
+      (V.master.milestones || []).forEach(function (m) {
+        var current = m.id === config.milestoneId;
+        if (current || !m.done) select.append(h('option', { value: m.id }, (m.name || '') + (current ? N.ui.confirmedNextCurrent : '') + (current && m.done ? N.ui.confirmedNextDoneMark : '')));
+      });
+      select.value = (V.master.milestones || []).some(function (m) { return m.id === config.milestoneId; }) ? config.milestoneId : '';
+    }
+    var error = h('p', { class: 'confirmed-error', role: 'alert' }), form = h('div', { class: 'confirmed-editor' });
+    var saveBtn = h('button', { type: 'button', class: 'btn primary', onclick: function () {
+      var value = { text: input.value.trim() };
+      if (config.op === 'setGoal') value.endsOn = date.value;
+      if (config.op === 'setNext') { if (date.value) value.date = date.value; value.milestoneId = select.value; }
+      saveBtn.disabled = true; saveBtn.textContent = N.ui.confirmedSaving; cancel.disabled = true; error.textContent = '';
+      fetch('/api/founder-op', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: config.op, target: config.target, value: value, pageId: config.pageId }) })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (r.status !== 202) throw new Error(j.message || N.ui.confirmedSaveError); }); })
+        .then(function () { V.editing = false; form.remove(); toast(N.ui.confirmedSaved); fetchMaster(); poll(); })
+        .catch(function (e) { saveBtn.disabled = false; cancel.disabled = false; saveBtn.textContent = N.ui.confirmedSave; var said = e && e.message ? String(e.message) : ''; error.textContent = /[\u4e00-\u9fff]/.test(said) ? said : N.ui.confirmedSaveError; error.textContent += (/[。！？]$/.test(error.textContent) ? '' : '。') + N.ui.confirmedLostOnLeave; });
+    } }, N.ui.confirmedSave);
+    function close() { if (saveBtn.disabled) return; V.editing = false; form.remove(); if (S.repaint) render(); }
+    var cancel = h('button', { type: 'button', class: 'btn', onclick: close }, N.ui.confirmedCancel);
+    form.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { ev.preventDefault(); close(); } });
+    form.append(input); if (date) form.append(date); if (select) form.append(h('label', null, N.ui.confirmedNextMilestone, select)); form.append(h('div', { class: 'p-foot' }, saveBtn, cancel), error); host.append(form); input.focus();
+  }
+  function companyCard() {
+    var card = h('section', { class: 'layer', id: 'co-card' }, h('span', { class: 'eyebrow' }, N.ui.confirmedEyebrow),
+      h('h2', null, V.master && V.master.oneLiner || ''), h('p', { class: 'confirmed-muted' }, T('confirmedAtLabel', { date: md(S.server.company.confirmedAt || snapshot().confirmedAt) })),
+      h('p', { class: 'confirmed-muted' }, N.ui.confirmedInstant), previousEdit('setOneLiner'));
+    card.append(h('div', { id: 'co-faces' }), h('button', { type: 'button', class: 'btn small', disabled: !V.master, onclick: function () { inlineFounderEditor(card, { op: 'setOneLiner', target: 'company', label: N.ui.confirmedEditSentence, text: V.master && V.master.oneLiner, max: 200 }); } }, N.ui.confirmedEditSentence));
+    var pageText = V.master && V.master.companyPage;
+    if (pageText) card.append(copyCompanyBlock(pageText));
+    return card;
+  }
+  // A13 一頁公司資料（需求 A13，2026-12-03）：伺服器給的全文（與「和 Zero 討論」讀的 --brief 同一份）同步複製；
+  // 未能自動複製即在下面放出全文並選取，叫人手複製（出路）。只在已確認版面、伺服器給了全文時出現。
+  function copyCompanyBlock(text) {
+    var note = h('p', { class: 'confirmed-muted', id: 'co-copy-note', 'aria-live': 'polite' }, N.ui.copyCompanyPageHint);
+    var box = h('div', { id: 'co-copy-box' });
+    function shown() { var ta = h('textarea', { class: 'in', id: 'co-copy-text', readonly: '', rows: '8', style: 'width:100%;box-sizing:border-box' }); ta.value = text; box.replaceChildren(ta); ta.focus(); ta.select(); }
+    function done() { box.replaceChildren(); note.textContent = T('copyCompanyPageDone', { n: String(text).replace(/\s+/g, '').length }); }
+    function fail() { shown(); note.textContent = N.ui.copyCompanyPageFail; }
+    function legacy() { var ta = h('textarea', { readonly: '', style: 'position:fixed;left:-9999px;top:0' }), ok = false; ta.value = text; document.body.appendChild(ta); try { ta.select(); ok = document.execCommand('copy'); } catch (e) { } ta.remove(); return ok; }
+    var btn = h('button', { type: 'button', class: 'btn small', id: 'co-copy', onclick: function () {
+      if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { if (legacy()) done(); else fail(); });
+      else if (legacy()) done(); else fail();
+    } }, N.ui.copyCompanyPage);
+    return h('div', { class: 'co-copy' }, btn, note, box);
+  }
+  function goalBlock() {
+    var data = V.master || {}, goal = data.goal || {}, next = data.nextAction || {};
+    var block = h('section', { class: 'layer', id: 'goal-block' }, h('h2', { class: 'layer-title' }, N.ui.confirmedGoalBlock));
+    function editRow(label, text, details, op, max, date, milestoneId, hint, line) {
+      var row = h('div', { class: 'confirmed-row', 'data-founder-row': op }, h('div', { class: 'confirmed-row-head' }, h('b', null, label),
+        h('button', { type: 'button', class: 'btn small', disabled: !V.master, 'aria-label': T('confirmedEditRow', { row: label }), onclick: function () { inlineFounderEditor(row, { op: op, target: op === 'setGoal' ? 'goal' : 'nextAction', label: label, text: text, max: max, date: true, dateValue: date, milestoneId: milestoneId }); } }, N.ui.confirmedEdit)),
+        h('p', null, text || N.ui.confirmedUnset), details, line ? h('p', { class: 'confirmed-muted confirmed-next-line' }, line) : null, hint ? h('p', { class: 'confirmed-muted' }, hint) : null, op === 'setGoal' ? previousEdit(op) : null);
+      block.append(row);
+    }
+    editRow(N.ui.confirmedGoal, goal.text, h('p', { class: 'confirmed-muted' }, T('confirmedDeadline', { date: goal.endsOn ? md(goal.endsOn) : N.ui.confirmedUnset })), 'setGoal', 120, goal.endsOn);
+    var mid = next.milestoneId, m = mid && (data.milestones || []).find(function (item) { return item.id === mid; });
+    var line = m ? T(m.done ? 'confirmedNextLineDone' : 'confirmedNextLine', { milestone: m.name || '' }) : N.ui.confirmedNextLineNone;
+    editRow(N.ui.confirmedNextFocus, next.text, next.date ? h('p', { class: 'confirmed-muted' }, md(next.date)) : null, 'setNext', 200, next.date, next.milestoneId, N.ui.confirmedNextHint, line);
+    var status = h('div', { class: 'confirmed-row', id: 'confirmed-status' }, h('div', { class: 'confirmed-row-head' }, h('b', null, N.ui.confirmedStatus),
+      h('button', { type: 'button', class: 'btn small', 'aria-label': T('confirmedEditRow', { row: N.ui.confirmedStatus }), onclick: function () { S.statusOpen = !S.statusOpen; render(); } }, N.ui.confirmedEdit)),
+      statusItems().map(function (it) { var grade = GRADES.filter(function (g) { return g.key === cur(it.id); })[0]; return h('p', null, it.label + '：' + (cur(it.id) === 'none' ? N.ui.confirmedNotHappened : grade ? grade.text : N.ui.confirmedNotHappened)); }));
+    if (S.statusOpen && D.glance.status) status.append(statusCard(0), h('p', { class: 'confirmed-muted' }, N.ui.confirmedStatusHint), unsentAfterConfirm() ? h('button', { type: 'button', class: 'btn primary', onclick: function () { S.statusOpen = false; openModal(); } }, N.ui.confirmedStatusSave) : null);
+    block.append(status); return block;
+  }
+  function unsentCount() {
+    var snap = snapshot(), values = snap && snap.values || {}, n = Object.keys(REG).filter(function (id) { return Object.prototype.hasOwnProperty.call(values, id) && String(cur(id)) !== String(values[id] == null ? '' : values[id]); }).length;
+    if (snap && JSON.stringify(S.order.map(String)) !== JSON.stringify((snap.order || []).map(String))) n++;
+    D.path.milestones.forEach(function (m) { if (snap && snap.kinds && snap.kinds[m.id] && kindOf(m) !== snap.kinds[m.id]) n++; }); return n;
+  }
+  function unsentBar() { return h('div', { class: 'notice', id: 'confirmed-unsent' }, h('span', null, T('confirmedUnsent', { n: unsentCount() })), mainBtn('go-main'), h('button', { type: 'button', class: 'btn small', onclick: clearDraft }, N.ui.confirmedDiscard)); }
   function header() {
     var srcs = (D.sources || []).map(function (s) { return s.title + (s.date ? '（' + md(s.date) + '）' : ''); }).join('、');
     return DESK.header({
-      page: 'company', company: Object.assign({}, D.company, S.server && S.server.company || {}), nav: !!S.server, pending: S.server ? S.server.openAsks : 0, work: S.server && S.server.work, sim: !!(S.server && S.server.sim), sample: !!(S.server && S.server.sample),
+      page: 'company', company: Object.assign({}, D.company, S.server && S.server.company || {}), nav: !!S.server, pending: pendingOf(S.server), work: S.server && S.server.work, sim: !!(S.server && S.server.sim), sample: !!(S.server && S.server.sample),
       basis: 'Zero 根據' + (srcs ? '：' + srcs : '你的資料') + ' 擬定 · 約 ' + (D.page.minutes || 3) + ' 分鐘可閱畢'
     });
   }
@@ -1320,35 +1521,36 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
         })));
     });
     card.append(h('div', { class: 'dq-foot' },
-      answered('@status') ? null : h('button', { type: 'button', class: 'q-ok', onclick: function () { acceptQ('@status'); } }, items.some(function (it) { return cur(it.id) !== 'none'; }) ? N.ui.allAsShown : N.ui.allNotYet),
+      answered('@status') || showConfirmedLayout() ? null : h('button', { type: 'button', class: 'q-ok', onclick: function () { acceptQ('@status'); } }, items.some(function (it) { return cur(it.id) !== 'none'; }) ? N.ui.allAsShown : N.ui.allNotYet),
       qHelp('@status', st.ask || '以下事項是否已經發生？')));
     return card;
   }
   function restBlock() {
-    var open = S.fullOpen, fm = flagged(), dt = D.detail || {};
+    var open = S.fullOpen, confirmed = showConfirmedLayout(), fm = displayFlagged(), dt = D.detail || {};
     var pv = h('span', { class: 'pv' });
     pv.append(h('span', { class: 'rs-line' }, h('b', null, '業務路徑 ' + D.path.milestones.length + ' 個里程碑：'), routePreview(fm)));
-    D.glance.rows.filter(function (r) { return !isQ(r.id); }).forEach(function (r) {
+    if (!confirmed) D.glance.rows.filter(function (r) { return !isQ(r.id); }).forEach(function (r) {
       pv.append(h('span', { class: 'rs-line' }, h('b', null, r.label + '：'), clip(r.plan === 'G6' && OWN ? ownLines().join('；') : glanceVal(r, showVal(r, cur(r.id))), 60)));
     });
-    (dt.rules || []).filter(function (r) { return r.effect; }).forEach(function (r) {
+    if (!confirmed) (dt.rules || []).filter(function (r) { return r.effect; }).forEach(function (r) {
       pv.append(h('span', { class: 'rs-line' }, h('b', null, r.label + '：'), cur(r.id), h('span', { class: 'eff' }, '（' + N.ui.nowAfter + '）')));
     });
     var more = [N.ui.previewOwners];
     if (D.path.milestones.some(function (m) { return m.depth && m.depth.length; })) more.push(N.ui.previewDepth);
-    if (dt.missing && dt.missing.length) more.push(T('missingN', { n: dt.missing.length }));
+    if (dt.missing && dt.missing.length) more.push(confirmed ? N.ui.infoListTitle : T('missingN', { n: dt.missing.length }));
     if (dt.assumptions && dt.assumptions.length) more.push(T('assumptionsN', { n: dt.assumptions.length }));
     if (D.sources && D.sources.length) more.push(N.ui.sourcesName);
     pv.append(h('span', { class: 'rs-line' }, h('b', null, N.ui.more + '：'), more.join('、')));
     var ti = tentItems();
-    if (ti.length) pv.append(h('span', { class: 'rs-line tent-line' }, tentSum(ti) + '。'));
+    if (!confirmed && ti.length) pv.append(h('span', { class: 'rs-line tent-line' }, tentSum(ti) + '。'));
     return h('section', { class: 'layer rest' + (open ? '' : ' closed'), id: 'rest' },
       h('button', {
         type: 'button', class: 'layer-toggle', id: 'rest-toggle', 'aria-expanded': open ? 'true' : 'false',
-        onclick: function () { S.fullOpen = !S.fullOpen; render(); if (S.fullOpen) go($('#layer1')); }
+        // 打開後把這一行帶到畫面頂部，下面緊接縮排的三塊；不捲到第一塊之內（2026-11-25 創辦人試用：之前會落在生意模式圖）
+        onclick: function () { S.fullOpen = !S.fullOpen; render(); if (S.fullOpen) go($('#rest')); }
       },
         h('span', { class: 'lt-main' }, h('span', { class: 'eyebrow' }, N.ui.restAI),
-          h('span', { class: 'layer-title' }, '毋須現在作答；如需查看或修改，請按此'), open ? null : pv),
+          h('span', { class: 'layer-title' }, confirmed ? N.ui.confirmedRestTitle : '毋須現在作答；如需查看或修改，請按此'), open ? null : pv),
         h('span', { class: 'chev', 'aria-hidden': 'true' }, open ? N.ui.collapseUp : N.ui.viewEditOpen)));
   }
   function notices() {
@@ -1412,15 +1614,19 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   function layer1() {
     var g = D.glance, fm = flagged(), cf = dateConflict();
     var rows = h('div', { class: 'rows' });
-    g.rows.forEach(function (r) { rows.append(r.plan === 'G6' && OWN ? ownRow(r) : rowBlock(r, fm)); });
+    g.rows.forEach(function (r) {
+      // 已確認版面：目標、下一步只在頂部（不重複）；空白行照列，確認後仍要在這裏補填
+      if (showConfirmedLayout() && (r.plan === 'G1' || r.plan === 'G5')) return;
+      rows.append(r.plan === 'G6' && OWN ? ownRow(r) : rowBlock(r, fm));
+    });
     var sec = h('section', { class: 'layer', id: 'layer1', 'aria-labelledby': 'l1t' },
       h('span', { class: 'eyebrow' }, N.ui.glanceEyebrow.split(' · ').map(function (part, i) { return [i ? ' · ' : null, h('span', { class: 'crumb-seg' }, part)]; })),
       h('h2', { class: 'layer-title', id: 'l1t' }, N.ui.glanceTitle),
-      h('p', { class: 'guide' }, '按任何一句均可修改；不作修改則按 Zero 建議。'),
+      h('p', { class: 'guide' }, showConfirmedLayout() ? '按任何一句均可修改。' : '按任何一句均可修改；不作修改則按 Zero 建議。'),
       notReady().length ? h('p', { class: 'notice', id: 'ready-miss' }, N.t('readinessMissing', { list: notReady().join('、') })) : null,
       cf ? h('p', { class: 'notice conflict', id: 'date-conflict' }, T('dateConflict', { a: md(cf.d2), b: md(cf.g) })) : null,
-      tipBox(g.tip), rows);
-    if (g.status) sec.append(statusBlock(g.status));
+      showConfirmedLayout() ? null : tipBox(g.tip), rows);   // J10 收尾：已確認版面不出 Zero 擬概覽時的「下一步」建議框（會與頂部現行的下一個對外動作不同）
+    if (g.status && !showConfirmedLayout()) sec.append(statusBlock(g.status));
     add(sec, gaps());
     return sec;
   }
@@ -1429,12 +1635,12 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     var e = REG[r.id], due = hasDue(r) ? REG[r.due.id] : null, leg = due ? null : legacyDate(r);
     var emptyDue = !due && !leg && r.due && REG[r.due.id] ? REG[r.due.id] : null; // 空白日期欄：仍可填寫
     var edited = isEdited(r.id) || !!(due && isEdited(due.id)), auto = !!(due && isAuto(due.id));
-    var key = r.plan === 'G2' ? N.ui.checkDate : N.ui.dueDate, g1 = g1Due();
+    var key = r.plan === 'G2' ? N.ui.checkDate : N.ui.dueDate, g1 = shownG1Due();
     var late = r.plan === 'G2' && !!dateConflict();
     var hint = r.plan === 'G2' && g1 ? T(late ? 'checkLate' : 'checkHint', { d: md(g1) }) : '';
-    var row = h('div', { class: 'row' + (edited ? ' edited' : '') + (r.flagTo ? ' flagged' : '') + (late ? ' conflict' : ''), 'data-row': r.id },
+    var row = h('div', { class: 'row' + (edited ? ' edited' : '') + (r.plan === 'G5' && r.flagTo ? ' flagged' : '') + (late ? ' conflict' : ''), 'data-row': r.id },
       h('div', { class: 'row-head' }, h('span', { class: 'row-name' }, r.label),
-        h('span', { class: 'row-chips' }, qChip(r.id), r.flagTo ? tag('⚑ 下一步', 'flag') : null, edited ? tag(N.ui.changed, 'mine') : null, auto ? autoTag(due) : null)));
+        h('span', { class: 'row-chips' }, qChip(r.id), r.plan === 'G5' && r.flagTo ? tag('⚑ 下一步', 'flag') : null, edited ? tag(N.ui.changed, 'mine') : null, auto ? autoTag(due) : null)));
     var body = h('div', { class: 'row-body' }, ed(r.id, 'g', null, { noMeta: true, text: leg ? leg.rest : glanceVal(r, showVal(r, cur(r.id))) }));
     if (due || emptyDue) body.append(h('div', { class: 'row-date' }, h('span', { class: 'rd-k' }, key), ed((due || emptyDue).id, 'g', null, { noMeta: true }), hint ? h('span', { class: 'rd-h' + (late ? ' late' : '') }, hint) : null));
     else if (leg) body.append(h('div', { class: 'row-date' }, h('span', { class: 'rd-k' }, key), h('span', { class: 'rd-v' }, fmtDay(leg.iso)), hint ? h('span', { class: 'rd-h' + (late ? ' late' : '') }, hint) : null,
@@ -1447,7 +1653,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
       else if (due.tentative && due.tentative.until && !(e.tentative && e.tentative.until)) notes.push(tentTag(due));
     }
     if (notes.length) body.append(h('div', { class: 'row-note' }, notes));
-    if (r.flagTo && fm) {
+    if (r.plan === 'G5' && r.flagTo && fm) {
       var pos = S.order.indexOf(fm.id) + 1;
       body.append(h('div', { class: 'row-sub' }, '⚑ 對應：第 ' + pos + ' 個里程碑「' + fm.short + '」' +
         (pos !== 1 ? '。此里程碑目前並非排第一，是否正確？' : '')));
@@ -1474,7 +1680,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     if (!parts.length) return null;
     var txt = parts.join('；') + '。毋須現在全部作答。';
     return h('div', { class: 'gaps' }, h('span', null, txt),
-      h('button', { type: 'button', class: 'btn small', onclick: function () { S.detailOpen = true; render(); go($('#missing') || $('#layer3')); } }, N.ui.viewItems));
+      h('button', { type: 'button', class: 'btn small', onclick: function () { S.detailOpen = true; S.l3Open.missing = true; render(); go($('#missing') || $('#layer3')); } }, N.ui.viewItems));
   }
 
   // 收埋時都要見到內容：直接列出路線同要你處理嘅位
@@ -1491,7 +1697,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     return h('span', { class: 'route' }, nodes.map(function (node, i) { return [i ? h('span', { class: 'arrow' }, '→') : null, node]; }));
   }
   function layer2() {
-    var p = D.path, n = p.milestones.length, open = S.pathOpen, fm = flagged();
+    var p = D.path, n = p.milestones.length, open = S.pathOpen, fm = displayFlagged();
     var shallow = p.milestones.filter(function (m) { return !depthInfo(m).ok; }).length;
     var sum = (orderChanged() ? N.ui.orderChanged : N.ui.orderAI) +
       (shallow ? ' · ' + T('needDepthN', { n: shallow }) : '') + (fm ? ' · ' + N.ui.flagIsNext : '') +
@@ -1521,7 +1727,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
       });
     }
     if (tip) sec.append(tip);
-    var fm = flagged();
+    fm = displayFlagged();
     sec.append(h('div', { class: 'order-q', id: 'order-q' },
       h('span', null, orderChanged() ? '你已調整次序；確認後生效。' : '此次序為 Zero 建議；如不合適，請按住左邊把手拖動排序；毋須更改則無須理會。')));
     if (fm && S.order[0] !== fm.id) sec.append(h('div', { class: 'row-sub' }, '⚑ 你下一個對外動作屬於「' + fm.short + '」，但該里程碑目前排第 ' + (S.order.indexOf(fm.id) + 1) + ' 個里程碑。下一步所屬的里程碑通常排第一，是否需要移回首位？'));
@@ -1684,18 +1890,33 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     });
     return box;
   }
+  // 生意模式圖（已確認）：上次由 /api/canvas 讀到的資料留在 CANVAS，整頁重畫時即時用它畫（不先留空再填回，免得高度一縮一漲令頁面彈走、捲動落錯位置）；
+  // 之後再讀一次新資料，內容（連「查看上一版」狀態）有變才重畫
+  var CANVAS = { ready: false, data: null };
+  function canvasKey(data) { return JSON.stringify(data || null) + '|' + String(S.canvasPrevious); }
   function renderConfirmedCanvas() {
-    var box = $('#canvas-confirmed'); if (!box || !/^https?:$/.test(location.protocol)) return;
+    var box0 = $('#canvas-confirmed'); if (!box0 || !/^https?:$/.test(location.protocol)) return;
     fetch('/api/canvas', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+      CANVAS.ready = true; CANVAS.data = data;
+      var box = $('#canvas-confirmed') || box0;
+      if (box._drawnKey === canvasKey(data)) return;
+      drawConfirmedCanvas(box, data);
+    }).catch(function () { });
+  }
+  function drawConfirmedCanvas(box, data) {
       if (!box) return;
+      box._drawnKey = canvasKey(data);
       // 頁面當作已確認（例如已送出確認、外殼未處理），但伺服器九格仍未確認：照確認前顯示公司概覽的九格，不留空白
       if (!data || !data.confirmed) {
         // 同樣加回類型及目標的逐欄修改（Opus 覆核第 7 項；頁面當作已確認時 canvasReading() 不會加）
-        if (box.parentNode && !box.parentNode.querySelector('.cv-faces-edit')) { var choices = canvasChoiceEditors(); if (choices) { choices.classList.add('cv-faces-edit'); box.parentNode.insertBefore(choices, box); } }
-        window.SOS_CANVAS_UI.render(box, canvasDataFromPage(), { mode: 'full', hideLevels: true, altCharge: true, onEdit: canvasEditLocal }); return;
+        if (!showConfirmedLayout() && box.parentNode && !box.parentNode.querySelector('.cv-faces-edit')) { var choices = canvasChoiceEditors(); if (choices) { choices.classList.add('cv-faces-edit'); box.parentNode.insertBefore(choices, box); } }
+        var localCanvas = canvasDataFromPage(), localFaces = $('#co-faces');
+        if (localFaces) { localFaces.replaceChildren(); window.SOS_CANVAS_UI.appendFaces(localFaces, localCanvas); }
+        window.SOS_CANVAS_UI.render(box, localCanvas, { mode: 'full', hideFaces: showConfirmedLayout(), hideLevels: true, altCharge: true, onEdit: canvasEditLocal }); revenueFromHash(box); return;
       }
       var prior = S.canvasPrevious === 0 ? window.SOS_CANVAS.historyEntry(data.view, 0) : null, view = prior ? { ...data.view, cells: prior.cells, suggestions: [] } : data.view;
-      window.SOS_CANVAS_UI.render(box, { ...data, view: view }, { mode: 'full', previous: !!prior, suggestions: !prior,
+      var faceRoot = $('#co-faces'); if (faceRoot) { faceRoot.replaceChildren(); window.SOS_CANVAS_UI.appendFaces(faceRoot, data); }
+      window.SOS_CANVAS_UI.render(box, { ...data, view: view }, { mode: 'full', hideFaces: showConfirmedLayout(), previous: !!prior, suggestions: !prior,
         // 格內編輯：伺服器只收 300 字；回傳 promise，儲存失敗時保留編輯框及內容（主線全面審查 2026-11-12 第一項）
         editMax: 300,
         onEdit: prior ? null : function (target, value, text) { return fetch('/api/canvas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'edit', cell: target, text: text, forRev: data.view.rev }) }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (result) { if (r.ok) return result; var error = new Error(result.message || N.ui.errGeneric); error.status = r.status; throw error; }); }).then(function () { toast(N.ui.cvEditSaved); renderConfirmedCanvas(); }).catch(function (error) { if (error.status === 409) { toast(error.message); S.canvasPrevious = null; renderConfirmedCanvas(); } else toast(error && /[\u4e00-\u9fff]/.test(error.message || '') ? error.message : N.ui.errGeneric); throw error; }); },
@@ -1703,20 +1924,53 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
         onPrevious: window.SOS_CANVAS.historyEntry(data.view, 0) ? function () { S.canvasPrevious = 0; renderConfirmedCanvas(); } : null,
         onBackNow: prior ? function () { S.canvasPrevious = null; renderConfirmedCanvas(); } : null
       });
-    }).catch(function () { });
+      revenueFromHash(box);
+  }
+  // J1 單元 18：由回饋卡「改收入一格」來（#edit-revenue）：捲到生意模式圖「收入」一格並開好修改框，由創辦人寫定；
+  // 那格有 Zero 未答的建議時按「自己改」（你寫的取代建議）；開不到修改框（例如正在看上一版）亦捲到那一格，不停在頁頂。每次載入只做一次。
+  // 載入時頁面會重畫一兩次：只在仍顯示於頁面的一份動手；載入後 10 秒內修改框被重畫沖走就重開（保留已打的字），按儲存、取消或 Esc 後不再開
+  var REVENUE_HASH = { until: null, draft: '' };
+  function revenueFromHash(box) {
+    if (location.hash !== '#edit-revenue' || !box || !document.body.contains(box)) return;
+    if (REVENUE_HASH.until === null) REVENUE_HASH.until = Date.now() + 10000;
+    if (Date.now() > REVENUE_HASH.until) return;
+    var cell = box.querySelector('.cv-rv'); if (!cell || cell.querySelector('textarea')) return;
+    var own = N.ui.cvOwnEdit || '自己改';
+    var open = cell.querySelector('.cv-edit') || Array.from(cell.querySelectorAll('button')).filter(function (b) { return b.textContent.trim() === own; })[0];
+    if (open) open.click();
+    // 等排版完成才捲動及放游標（手機寬度一開頁即捲會落空）
+    setTimeout(function () {
+      var c = box.querySelector('.cv-rv'); if (!c || !document.body.contains(c)) return;
+      c.scrollIntoView({ block: 'center' });
+      var f = c.querySelector('textarea'); if (!f) return;
+      if (REVENUE_HASH.draft) f.value = REVENUE_HASH.draft;
+      f.addEventListener('input', function () { REVENUE_HASH.draft = f.value; });
+      f.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') REVENUE_HASH.until = 0; });
+      var form = f.closest('.cv-inline-editor'); if (form) form.addEventListener('click', function (ev) { if (ev.target && ev.target.tagName === 'BUTTON') REVENUE_HASH.until = 0; });
+      f.focus({ preventScroll: true });
+    }, 80);
   }
   function canvasReading() {
     var outer = h('section', { class: 'layer', id: 'canvas-reading' });
     var box = h('div', { id: 'canvas-confirmed' }), choices = !isConfirmed() ? canvasChoiceEditors() : null;
     if (choices) { choices.classList.add('cv-faces-edit'); outer.append(choices); }
     outer.append(box);
-    if (isConfirmed()) setTimeout(renderConfirmedCanvas, 0); else window.SOS_CANVAS_UI.render(box, canvasDataFromPage(), { mode: 'full', hideLevels: true, altCharge: true, onEdit: canvasEditLocal });
+    if (isConfirmed()) setTimeout(renderConfirmedCanvas, 0); else { window.SOS_CANVAS_UI.render(box, canvasDataFromPage(), { mode: 'full', hideLevels: true, altCharge: true, onEdit: canvasEditLocal }); setTimeout(function () { revenueFromHash(box); }, 0); }
     return outer;
   }
 
+  // J10（2026-11-25）：假設的內容在哪一欄。一起想流程及格式說明：label＝假設內容、value＝驗證情況（例如「尚未驗證」），
+  // 與外殼交給 Zero 的概覽（run.mjs `text = label || value`）及收起時的預覽同一讀法；舊形狀（label 以「假設：」開頭）內容在 value，照舊。
+  // 可按一下改的一律是 value（新形狀即驗證情況），內容句只讀。
+  function assumptionBody(a) {
+    var label = String(a.label || '').trim();
+    if (!label || /^假設：/.test(label)) return ed(a.id, 'as', 'small');
+    return h('div', { class: 'as-body' }, h('div', { class: 'as-text' }, label),
+      h('div', { class: 'as-state' }, h('span', { class: 'small muted' }, N.ui.asState + '：'), ed(a.id, 'as', 'small')));
+  }
   function layer3() {
     var dt = D.detail || {}, open = S.detailOpen;
-    var miss = missingList().length;
+    var miss = showConfirmedLayout() && V.master ? (V.master.infoList || []).filter(function (it) { return it.status === 'undecided'; }).length : missingList().length;
     var sec = h('section', { class: 'layer' + (open ? '' : ' closed'), id: 'layer3' },
       h('button', {
         type: 'button', class: 'layer-toggle', 'aria-expanded': open ? 'true' : 'false',
@@ -1729,46 +1983,106 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     if (!open) return sec;
     if (dt.guide) sec.append(h('p', { class: 'guide' }, dt.guide));
     add(sec, tipBox(dt.tip));
-    if (dt.missing && dt.missing.length) {
-      var ml = h('div', { class: 'sub', id: 'missing' }, h('h3', null, N.ui.missingTitle, tag(N.ui.missingTag, 'tent')));
-      dt.missing.forEach(function (it) {
-        var id = it.ref || (it.edit && it.edit.id);
-        ml.append(h('div', { class: 'miss-item' }, h('div', { class: 'm-title' }, qChip(id), ' ', it.title), ed(id, 'x'),
-          it.how ? h('div', { class: 'm-how' }, N.ui.howFind + '：' + it.how) : null));
+    function section(key, title, count, makeBody) {
+      var expanded = !!S.l3Open[key];
+      sec.append(h('button', { type: 'button', class: 'l3-sec', 'data-l3-sec': key, 'aria-expanded': expanded ? 'true' : 'false',
+        onclick: function () { S.l3Open[key] = !S.l3Open[key]; render(); } },
+        count == null ? title : T('l3SectionCount', { title: title, n: count })));
+      if (!expanded) return;
+      var body = makeBody(), meta = h('div', { class: 'l3-meta' }), seen = {};
+      body.querySelectorAll('.ed-meta .tag.ai, .ed-meta .tag.miss').forEach(function (node) {
+        var k = node.textContent + '|' + node.title;
+        if (!seen[k]) { meta.append(node.cloneNode(true)); seen[k] = true; }
+        node.remove();
       });
-      sec.append(ml);
+      var tents = Array.from(body.querySelectorAll('.ed-meta .tag.tent'));
+      var dates = tents.map(function (node) { var e = REG[node.closest('[data-eid]').getAttribute('data-eid')]; return untilOf(e); });
+      if (dates.length && dates.every(function (d) { return d === dates[0]; })) {
+        tents.forEach(function (node) {
+          var k = 'tent|' + node.title;
+          if (!seen[k]) { meta.append(node.cloneNode(true), h('span', null, node.title)); seen[k] = true; }
+          node.remove();
+        });
+      }
+      if (meta.childNodes.length) body.prepend(meta);
+      sec.append(body);
     }
-    if (dt.actors && dt.actors.items) {
-      sec.append(h('div', { class: 'sub' }, h('h3', null, N.ui.actorsTitle),
+    function more(key, label, text) {
+      if (!text) return null;
+      return [h('button', { type: 'button', class: 'btn link', 'data-l3-more': '', 'aria-expanded': S.l3More[key] ? 'true' : 'false',
+        onclick: function () { S.l3More[key] = !S.l3More[key]; render(); } }, label),
+        S.l3More[key] ? h('div', { class: 'm-how' }, label + '：' + text) : null];
+    }
+    // 已確認版面（公司資料清單）：照概覽原有次序逐項畫，項數即行數。有可改值的項用清單行（伺服器 currentCompanyView 的現行值），
+    // 未填的另有「查找方法」；只指向概覽其他欄位（ref）的項照未確認時的畫法，在該欄位改
+    var infoById = null;
+    if (showConfirmedLayout() && V.master && V.master.infoList) { infoById = {}; V.master.infoList.forEach(function (it) { infoById[it.id] = it; }); }
+    function infoRow(it, howFind) {
+      var date = it.date ? md(it.date) : N.ui.confirmedUnset;
+      var sourceKey = it.source.kind === 'proposal' ? 'infoProposal' : it.source.kind === 'edit' ? 'infoEdited' : 'infoConfirmed';
+      // 待定清單第 21 項：每項一行（名稱：值）；出處在組頭寫一次，只有改過或採用提議的項在該行註出處及日子
+      var row = h('div', { class: 'miss-item info-row', 'data-info-row': it.status, style: 'min-width:0;overflow-wrap:anywhere' },
+        h('div', { class: 'l3-row' }, h('div', { class: 'm-title' }, it.title + '：', h('span', { class: it.value ? '' : 'confirmed-muted' }, it.value || N.ui.infoEmpty),
+          it.source.kind === 'proposal' || it.source.kind === 'edit' ? h('span', { class: 'confirmed-muted' }, '（' + T(sourceKey, { date: date }) + '）') : null),
+        h('button', { type: 'button', class: 'btn small', 'aria-label': T('confirmedEditRow', { row: it.title }), onclick: function () { inlineFounderEditor(row, { op: 'setInfo', target: it.id, label: it.title, text: it.value, max: 200, pageId: V.master && V.master.infoPageId }); } }, N.ui.confirmedEdit)), previousEdit('setInfo', it.id), howFind);
+      return row;
+    }
+    if (dt.missing && dt.missing.length) {
+      section('missing', infoById ? N.ui.infoListTitle : N.ui.missingTitle, dt.missing.length, function () {
+      var ml = h('div', { class: 'l3-body', id: 'missing', 'data-l3-body': 'missing' }, infoById ? null : h('div', { class: 'l3-meta' }, tag(N.ui.missingTag, 'tent')));
+      var decidedRows = [], openRows = [];
+      dt.missing.forEach(function (m, i) {
+        var it = infoById && m.edit && infoById[m.edit.id];
+        if (it) { (it.status === 'decided' && it.value ? decidedRows : openRows).push(infoRow(it, it.status === 'undecided' ? more('missing:' + i, N.ui.howFind, m.how) : null)); return; }
+        var id = m.ref || (m.edit && m.edit.id);
+        (infoById && m.status === 'decided' ? decidedRows : openRows).push(h('div', { class: 'miss-item' }, h('div', { class: 'l3-row' }, h('div', { class: 'm-title' }, qChip(id), ' ', m.title), ed(id, 'x'),
+          more('missing:' + i, N.ui.howFind, m.how))));
+      });
+      // 已確認版面分「已定」「未填」兩組，組頭寫一次出處；未確認草稿頁照舊次序
+      if (infoById) {
+        if (decidedRows.length) { ml.append(h('h4', { class: 'info-group', 'data-info-group': 'decided' }, T('infoGroupDecided', { n: decidedRows.length }))); decidedRows.forEach(function (r) { ml.append(r); }); }
+        if (openRows.length) { ml.append(h('h4', { class: 'info-group', 'data-info-group': 'open' }, T('infoGroupOpen', { n: openRows.length }))); openRows.forEach(function (r) { ml.append(r); }); }
+      } else openRows.forEach(function (r) { ml.append(r); });
+      return ml;
+      });
+    }
+    if (dt.actors && dt.actors.items && (dt.actors.items.length || dt.actors.judge)) {
+      section('actors', N.ui.actorsTitle, dt.actors.items.length, function () { return h('div', { class: 'l3-body', 'data-l3-body': 'actors' },
         dt.actors.judge ? h('div', { class: 'p-judge' }, dt.actors.judge) : null,
-        dt.actors.items.map(function (a) { return h('div', { class: 'kv' }, h('div', { class: 'k' }, a.label), ed(a.id, 'a', 'small')); })));
+        dt.actors.items.map(function (a) { return h('div', { class: 'kv' }, h('div', { class: 'k' }, a.label), ed(a.id, 'a', 'small')); })); });
     }
     if (dt.lens) {
-      sec.append(h('div', { class: 'sub' }, h('h3', null, N.ui.lensTitle), ed(dt.lens.id, 'l', 'small'),
-        dt.lens.why && !isEdited(dt.lens.id) ? h('p', { class: 'lens-why' }, dt.lens.why) : null));
+      section('lens', N.ui.lensTitle, null, function () { return h('div', { class: 'l3-body', 'data-l3-body': 'lens' }, ed(dt.lens.id, 'l', 'small'),
+        dt.lens.why && !isEdited(dt.lens.id) ? h('p', { class: 'lens-why' }, dt.lens.why) : null); });
     }
     if (dt.assumptions && dt.assumptions.length) {
-      sec.append(h('div', { class: 'sub' }, h('h3', null, N.ui.assumptionsTitle, tag(N.ui.unverified, 'ai')),
-        dt.assumptions.map(function (a) {
-          return h('div', { class: 'kv' }, ed(a.id, 'as', 'small'), a.test ? h('div', { class: 'm-how' }, N.ui.cheapTest + '：' + a.test) : null);
-        })));
+      section('assumptions', N.ui.assumptionsTitle, dt.assumptions.length, function () { return h('div', { class: 'l3-body', 'data-l3-body': 'assumptions' },
+        h('div', { class: 'l3-meta' }, tag(N.ui.unverified, 'ai')),
+        dt.assumptions.map(function (a, i) {
+          return h('div', { class: 'kv', 'data-as': a.id }, h('div', { class: 'l3-row' }, assumptionBody(a), more('assumptions:' + i, N.ui.cheapTest, a.test)));
+        })); });
     }
     if (dt.rules && dt.rules.length) {
-      var rs = h('div', { class: 'sub' }, h('h3', null, N.ui.rulesTitle));
+      section('rules', N.ui.rulesTitle, dt.rules.length, function () {
+      var rs = h('div', { class: 'l3-body', 'data-l3-body': 'rules' });
       dt.rules.forEach(function (r) {
         var kv = h('div', { class: 'kv' }, h('div', { class: 'k' }, qChip(r.id), ' ', r.label), ed(r.id, 'u', 'small'));
         if (r.boxes) {
-          kv.append(h('div', { class: 'boxes' },
-            boxCol('Zero 自行處理', r.boxes.auto, ''), boxCol('完成後通知你', r.boxes.tellAfter, ''), boxCol('必須先詢問你', r.boxes.askFirst, 'ask')));
+          // 12甲（需求 A12 看得到，2026-12-02）：畫 Zero 實際照做的三欄（伺服器 permissionsOf，與每件工作說明的權限段同一份），
+          // 不畫開局時 AI 擬的三格（確認後寫入的是預設，兩份不同即令人看錯）；第一版只可看，不可在頁面修改
+          var perm = V.perm;
+          if (perm) kv.append(h('div', { class: 'boxes' },
+            boxCol('Zero 自行處理', perm.self, ''), boxCol('完成後通知你', perm.tellAfter, ''), boxCol('必須先詢問你', perm.askFirst, 'ask')), h('p', { class: 'small muted' }, N.ui.permActualNote));
         }
-        if (r.plan === 'G8') kv.append(h('p', { class: 'small muted' }, N.ui.rhythmAfterOverview));
+        if (r.plan === 'G8') kv.append(h('p', { class: 'small muted' }, N.ui.rhythmAfterOverview), h('p', { class: 'small muted' }, N.ui.rhythmCapNote));
         rs.append(kv);
       });
-      sec.append(rs);
+      return rs;
+      });
     }
     if (D.sources && D.sources.length) {
-      sec.append(h('div', { class: 'sub' }, h('h3', null, N.ui.sourcesTitle),
-        h('ul', { class: 'srcs', id: 'srcs' }, D.sources.map(function (s, n) { return srcItem(s, n); }))));
+      section('sources', N.ui.sourcesTitle, D.sources.length, function () { return h('div', { class: 'l3-body', 'data-l3-body': 'sources' },
+        h('ul', { class: 'srcs', id: 'srcs' }, D.sources.map(function (s, n) { return srcItem(s, n); }))); });
     }
     return sec;
   }
@@ -1805,7 +2119,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     function line(head, items) {
       if (items && items.length) pv.append(h('span', null, h('b', null, head + '：'), clip(items.join('；'), 64)));
     }
-    if (dt.missing) line(T('missingN', { n: dt.missing.length }), dt.missing.map(function (m) { return m.title; }));
+    if (dt.missing) line(showConfirmedLayout() ? N.ui.infoListTitle : T('missingN', { n: dt.missing.length }), dt.missing.map(function (m) { return m.title; }));
     if (dt.assumptions) line(T('assumptionsN', { n: dt.assumptions.length }), dt.assumptions.map(function (a) { return String(a.label).replace(/^假設：/, ''); }));
     ((dt.rules || []).filter(function (r) { return r.effect; })).forEach(function (r) {
       pv.append(h('span', null, h('b', null, r.label + '：'), cur(r.id), h('span', { class: 'eff' }, '（' + N.ui.nowAfter + '）')));
@@ -1823,6 +2137,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   }
   function footer() {
     var n = Object.keys(S.edits).length + (orderChanged() ? 1 : 0) + kindChanged().length + (mergeConfirmed() ? 0 : Object.keys(S.merge).length);
+    if (showConfirmedLayout()) return h('footer', { class: 'foot' }, h('span', null, 'Zero 擬於 ' + md(D.page.preparedAt) + ' · 第 ' + (D.page.revision || 1) + ' 版'));
     return h('footer', { class: 'foot' },
       h('span', null, 'Zero 擬於 ' + md(D.page.preparedAt) + ' · 第 ' + (D.page.revision || 1) + ' 版 · 只儲存在你的電腦'),
       h('span', { class: 'foot-tools' },
@@ -1836,6 +2151,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   }
   function renderBar() {
     var bar = $('#cbar'), n = Object.keys(S.edits).length, q = qStats();
+    if (showConfirmedLayout()) { bar.replaceChildren(); bar.hidden = true; document.body.style.paddingBottom = '0'; return; }
     var done = delivered(), left = done ? 0 : q.left;
     var pct = q.total && !done ? Math.round(q.done / q.total * 100) : 100;
     bar.hidden = false;
@@ -1857,12 +2173,28 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   /* ---------- 交咗畀 AI 之後：進度同成果（由 Founder Desk 本機伺服器讀） ---------- */
   var pollTimer = null;
   function hm(iso) { var m = /T(\d{2}:\d{2})/.exec(String(iso || '')); return m ? m[1] : ''; }
+  // 開頁等候：伺服器狀態最多等這麼久才照舊畫出內容；已確認版面另最多等 PRELOAD_MS 讀公司一句等資料及生意模式圖
+  var BOOT_WAIT_MS = 900, PRELOAD_MS = 2500;
+  function preloadConfirmed() {
+    function get(url) { return fetch(url, { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }); }
+    var serial = ++V.request;
+    var both = Promise.all([get('/api/overview-master'), get('/api/canvas')]).then(function (v) {
+      if (v[0] && serial === V.request) V.master = v[0];
+      CANVAS.ready = true; CANVAS.data = v[1];
+    });
+    return Promise.race([both, new Promise(function (res) { setTimeout(res, PRELOAD_MS); })]);
+  }
   function probeServer() {
     if (!/^https?:$/.test(location.protocol)) { S.server = null; S.srv = 'offline'; renderTrack(); return; }
+    function first() { S.bootWait = false; render(); if (S.server) { fetchMaster(); fetchPerm(); poll(); } }
     fetch('/api/status', { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (j) { S.server = j && j.ok ? j : null; S.srv = S.server ? 'ok' : 'fail'; if (S.server) { S.instance = S.server.instance; adoptSnapshot(); } render(); if (S.server) poll(); })
-      .catch(function () { S.server = null; S.srv = 'fail'; render(); });
+      .then(function (j) {
+        S.server = j && j.ok ? j : null; S.srv = S.server ? 'ok' : 'fail'; if (S.server) { S.instance = S.server.instance; adoptSnapshot(); }
+        // 屬已確認版面就先讀齊資料才畫（伺服器回應慢、已先畫出內容的情況亦然，免得之後再逐塊填入）
+        if (S.server && showConfirmedLayout()) preloadConfirmed().then(first); else first();
+      })
+      .catch(function () { S.server = null; S.srv = 'fail'; S.bootWait = false; render(); });
   }
   // 我啱啱送出嗰份仲排緊隊（伺服器收咗、外殼未開始）
   function queued() { return !!(S.sent && S.server && (S.server.pending || []).indexOf(S.sent.name) >= 0); }
@@ -1885,22 +2217,25 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     var r = myRun();
     return queued() || !!(r && r.state === 'running');
   }
-  function trackKey() { var r = myRun(); return JSON.stringify([r, S.server && S.server.pending, S.lost, S.stale, S.server && S.server.openAsks, delivered()]); }
+  function trackKey() { var r = myRun(); return JSON.stringify([r, S.server && S.server.pending, S.lost, S.stale, pendingOf(S.server), delivered()]); }
+  // 嚴重缺陷 S2-05：頁頭及「你的下一步」用與其他頁同一個待決數（pendingCount，連交入失敗）；舊伺服器沒有這欄才退回只計問卷的 openAsks
+  function pendingOf(st) { var n = st && st.pendingCount; return typeof n === 'number' && isFinite(n) ? n : (st && st.openAsks) || 0; }
   function poll() {
     clearTimeout(pollTimer);
     fetch('/api/status', { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (j) {
-        var before = trackKey(), oldCompany = S.server && S.server.company || {}, wasDelivered = delivered(), wasRestored = S.restored; S.server = j; S.srv = 'ok'; S.lost = false;
+        var before = trackKey(), oldStatus = JSON.stringify(S.server), oldLayout = showConfirmedLayout(), oldCompany = S.server && S.server.company || {}, wasDelivered = delivered(), wasRestored = S.restored; S.server = j; S.srv = 'ok'; S.lost = false;
         var adopted = adoptSnapshot();
         // 伺服器重新開過（例如升級後再打開 Founder Desk）：呢頁可能過時
         if (j.instance && S.instance && j.instance !== S.instance) S.stale = true;
         // 確認狀態或「已交付」改變（例如套用確認失敗）：大卡、作答區標題、底部列、按鈕一併重畫。
         // 創辦人輸入中途（編輯器打開、確認視窗開着、拖動中）不整頁重畫，免得輸入框失去焦點：只更新進度，記下待重畫，閒下來才重畫一次（大掣及底部列也不先改，免得變成「再確認一次」而沒有提示）
-        var changed = adopted || wasRestored !== S.restored || !!oldCompany.confirmed !== !!(j.company && j.company.confirmed) || wasDelivered !== delivered();
+        var changed = adopted || oldLayout !== showConfirmedLayout() || wasRestored !== S.restored || !!oldCompany.confirmed !== !!(j.company && j.company.confirmed) || wasDelivered !== delivered();
         if (changed && busyInput()) { S.repaint = true; renderTrack(); }
         else if (changed || (S.repaint && !busyInput())) { S.repaint = false; render(); }
         else if (trackKey() !== before) { renderTrack(); refreshMain(); }
+        if (oldStatus !== JSON.stringify(j)) fetchMaster();
       })
       .catch(function () { if (!S.lost) { S.lost = true; renderTrack(); } })
       .then(function () { pollTimer = setTimeout(poll, aiBusy() ? 2000 : 10000); });
@@ -1913,23 +2248,35 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
   function renderTrack() {
     var root = $('#track');
     if (!root) return;
-    root.replaceChildren();
-    if (S.stale) root.append(h('div', { class: 'track off' }, h('b', null, N.ui.staleTitle + '：'), N.ui.staleBody + ' ',
+    // J10 開局等候卡（確認後 Zero 準備下一步）：等候卡放在固定一格（.zwait-slot），每次重畫只清走其餘內容，
+    // 開始時間不變就原位更新，不重建（動畫不重開）；其餘內容插在這一格之前
+    var slot = root.querySelector(':scope > .zwait-slot') || h('div', { class: 'zwait-slot' });
+    Array.from(root.childNodes).forEach(function (n) { if (n !== slot) n.remove(); });
+    if (!slot.parentNode) root.append(slot);
+    function put(x) { root.insertBefore(x, slot); }
+    root.setAttribute('aria-live', 'polite');
+    if (S.stale) put(h('div', { class: 'track off' }, h('b', null, N.ui.staleTitle + '：'), N.ui.staleBody + ' ',
       h('button', { type: 'button', class: 'btn primary', onclick: function () { location.reload(); } }, N.ui.reload)));
     if (!S.server) {
-      root.append(h('div', { class: 'track off' }, h('b', null, N.ui.offlineView + '：'),
+      slot.replaceChildren();
+      put(h('div', { class: 'track off' }, h('b', null, N.ui.offlineView + '：'),
         '可以修改及確認，但無法交予 Zero。' + N.ui.reopenDesk + '，再於該處打開公司概覽；確認後才會自動交予 Zero 跟進。'));
       return;
     }
     var st = S.server, r = myRun(), ready = st.ai && st.ai.ready, aiName = (st.ai && st.ai.name) || 'AI 工具';
     if (!r && !queued()) {
+      slot.replaceChildren();
       // 已連上就唔重複講（頂部已經寫明）；搵唔到 AI 工具先出警告
-      if (!ready) root.append(h('div', { class: 'track bad' }, h('b', null, N.ui.aiNotSet + '：'),
+      if (!ready) put(h('div', { class: 'track bad' }, h('b', null, N.ui.aiNotSet + '：'),
         '你仍可確認，Zero 會在 AI 工具設定完成後自動跟進。 ', h('a', { class: 'btn primary', href: '/#/setup' }, N.ui.goSetup)));
       return;
     }
     function stepOf(k) { return r ? (r.steps || []).filter(function (s) { return s.key === k; })[0] : null; }
-    var rows = [], recv = stepOf('received'), ap = stepOf('applied'), ai = stepOf('ai');
+    var rows = [], recv = stepOf('received'), ap = stepOf('applied'), ai = stepOf('ai'), chk = stepOf('brain-checkup');
+    // 只在頁頭「Zero 工作中」的訊號（外殼活着時才有）正是這次確認的工作、而且 Zero 正在做（先做的生意體檢或準備下一步）才出工作中的等候卡；否則不假裝在做。
+    // 體檢一段約 1.5 分鐘，之前只認 AI 步，這段頁頭寫工作中卻沒有卡（J10 過關樣本 1 實見）；兩段同一工作、同一開始時間，卡沿用同一張
+    var running = st.work && st.work.running, zeroOn = (ai && ai.state === 'running') || (chk && chk.state === 'running');
+    var waitOn = !!(r && r.state === 'running' && zeroOn && running && running.ref === r.ref);
     rows.push({ label: N.ui.stepReceivedConfirm, state: 'done', sub: hm((S.sent && S.sent.at) || (recv && recv.at)) });
     if (!r) {
       rows.push({ label: N.ui.stepQueued, state: 'running' });
@@ -1938,8 +2285,9 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
       rows.push({ label: ap ? N.fix(ap.label) : N.ui.stepApplyConfirm, state: ap ? ap.state : r.state === 'failed' ? 'failed' : 'running', sub: ap && ap.detail });
       rows.push({
         // 改動唔影響下一步：外殼唔開 AI，完成時呢一行寫明原因
-        label: ai ? N.fix(ai.label) : r.state === 'done' ? N.ui.aiNextSkip : N.ui.aiNext, state: ai ? ai.state : r.state === 'done' ? 'done' : 'wait',
-        sub: ai ? ai.detail + (ai.state === 'running' ? ' · ' + hm(ai.at) + ' 開始' : '') : ''
+        label: ai ? N.fix(ai.label) : r.state === 'done' ? N.ui.aiNextSkip : N.ui.aiNext, state: ai ? ai.state : r.state === 'done' ? 'done' : waitOn ? 'running' : 'wait',   // 待定清單：等候卡寫「正在準備」時這一行標進行中
+        // 等候卡出現時只寫卡內一個時間，這一行不再寫「一般需時…」
+        sub: ai && !waitOn ? ai.detail + (ai.state === 'running' ? ' · ' + hm(ai.at) + ' 開始' : '') : ''
       });
     }
     var state = r ? r.state : 'running';
@@ -1985,13 +2333,25 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
           h('b', null, T('aiFollowAskN', { n: nextAsks.reduce(function (n, a) { return n + a.count; }, 0) }) + '：'),
           nextAsks.map(function (a) { return h('a', { class: 'btn', href: '/#/ask/' + encodeURIComponent(a.id) }, N.fix(a.title) + ' → ' + N.ui.goAnswer); })));
       } else {
-        var nb = DESK.nextBlock(st.openAsks);
+        var nb = DESK.nextBlock(pendingOf(st));
         if (nextNote.length) nb.querySelector('h4').after(h('ul', null, nextNote.map(function (x) { return h('li', null, x); })));
         box.append(nb);
       }
+      box.append(h('p', { class: 'small muted', 'data-after-when': '' }, N.ui.afterConfirmWhen));   // 待定清單 D7b：確認後講明何時開工
       card.append(box);
     }
-    root.append(card);
+    put(card);
+    // 讀屏：等候卡內每秒變的已用時間不可令整個 #track 不斷重讀；卡內另有一句狀態句（aria-live）
+    root.setAttribute('aria-live', waitOn ? 'off' : 'polite');
+    if (waitOn) {
+      // 根據一行：有頂部現行的下一步（已確認資料）就用它；首次確認未有現行值才用剛確認的草稿值；再確認而未有現行值不列（草稿值可能是概覽舊值）
+      // 已確認資料未讀到時，用這次確認的快照值（即剛確認的那一句）；首次確認仍未採用快照時用剛確認的草稿值
+      var snapV = snapshot() && FLAGFIELD && snapshot().values ? snapshot().values[FLAGFIELD.id] : null;
+      var told = V.master && V.master.nextAction && V.master.nextAction.text ? String(V.master.nextAction.text).trim() : snapV != null && String(snapV).trim() ? String(snapV).trim() : !snapshot() && FLAGFIELD ? String(cur(FLAGFIELD.id) || '').trim() : '';
+      var wopts = { kind: 'after', running: running, basis: [told ? N.ui.zwaitAfterBasis + told : ''], next: N.ui.zwaitNextAfter }, old = slot.querySelector('.zwait');
+      if (old && old.dataset.waitActive === '1' && old.dataset.waitSince === String(running.startedAt || '')) DESK.updateWaitCard(old, wopts);
+      else slot.replaceChildren(DESK.waitCard(wopts));
+    } else slot.replaceChildren();
   }
 
   /* ---------- 回覆檔 ---------- */
@@ -2115,26 +2475,50 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     // 預覽只講四件事：下一步、目標、路線、AI 權限；其餘收埋
     var g5 = FLAGFIELD, g1id = byPlan('G1') || (D.glance.rows[0] && D.glance.rows[0].id), g1 = g1id && REG[g1id];
     var g1row = D.glance.rows.filter(function (r) { return r.id === g1id; })[0];
+    // 再確認（2026-12-03 第 3 日；第 2 日走查一實見看錯）：已確認過的頁面，S.edits 由上次確認值載入，與 Zero 原稿比較會把這次沒有改的項目
+    // （例如之後經提議題或確認單改過的目標期限、下一個對外動作）列作「已修改」，「確認後即時生效」亦顯示上次確認時的舊值，但伺服器不會改回。
+    // 改為：「已修改項目」只列這次相對上次確認改了的（伺服器以新確認值對上次確認值套用，同一比較）；下一步及目標這次沒改就照現行紀錄（V.master）。
+    var snapVals = snapshot() && snapshot().values ? snapshot().values : null;
+    var lastVal = function (id) { return snapVals && Object.prototype.hasOwnProperty.call(snapVals, id) ? String(snapVals[id] == null ? '' : snapVals[id]) : String(REG[id].value == null ? '' : REG[id].value); };
+    var keptNow = function (id) { return !!(snapVals && id && REG[id] && String(cur(id)) === lastVal(id)); };
+    var sinceLast = snapVals ? all().filter(function (e) { return String(cur(e.id)) !== lastVal(e.id); }).map(function (e) { return { id: e.id, label: e.label, ai: showVal(e, lastVal(e.id)), founder: showVal(e, cur(e.id)), auto: isAuto(e.id) }; }) : null;
+    // 路線次序及里程碑類別同樣對上次確認比較（伺服器次序一改即重新準備下一步；顧問 2026-12-03）
+    var snapAll = snapVals ? snapshot() : null, msName = function (mid) { return (ms[mid] && ms[mid].short) || mid; };
+    var orderSince = !!(snapAll && Array.isArray(snapAll.order) && snapAll.order.length && snapAll.order.map(String).join('|') !== S.order.map(String).join('|'));
+    if (sinceLast && orderSince) sinceLast.push({ id: 'order', label: N.ui.routeName, ai: snapAll.order.map(function (mid) { return msName(String(mid)); }).join(' → '), founder: S.order.map(msName).join(' → ') });
+    if (sinceLast && snapAll && snapAll.kinds) D.path.milestones.forEach(function (m) {
+      var was = snapAll.kinds[m.id] === 'task' ? 'task' : 'real', now = kindOf(m);
+      if (now !== was) sinceLast.push({ id: 'kind-' + m.id, label: '「' + m.short + '」是' + N.ui.kindReal + '還是' + N.ui.kindTask, ai: kindName(was), founder: kindName(now) });
+    });
+    var liveNext = g5 && keptNow(g5.id) && V.master && V.master.nextAction && V.master.nextAction.text ? V.master.nextAction.text : null;
+    var liveGoal = g1id && keptNow(g1id) && V.master && V.master.goal && V.master.goal.text ? V.master.goal.text : null;
+    var liveDue = g1row && g1row.due && keptNow(g1row.due.id) && V.master && V.master.goal && V.master.goal.endsOn ? V.master.goal.endsOn : null;
+    // 嚴重缺陷 W2-04：與外殼同一判斷：首次確認、這次改了下一步或路線次序才重新準備；第一版只整理要點及事實，不擬對外草稿
+    var prepNext = !snapAll || orderSince || !!(g5 && !keptNow(g5.id));
     var sum = h('ul', { class: 'm-sum' },
-      g5 ? h('li', null, h('b', null, N.ui.nextStep + '：'), cur(g5.id), h('span', { class: 'tr-sub' }, 'Zero 將隨即準備草稿，不會對外發送')) : null,
-      g1 && (!g5 || g1id !== g5.id) ? h('li', null, h('b', null, g1.label + '：'), cur(g1id),
-        g1row && g1row.due ? '（期限 ' + showVal(REG[g1row.due.id], cur(g1row.due.id)) + '）' : '') : null,
-      h('li', null, h('b', null, N.ui.routeName + '：'), S.order.map(function (mid, i) { return (i + 1) + ' ' + ms[mid].short; }).join(' → '), (function () { var kept = mergeItems().filter(function (item) { return item.kind === 'milestone' && S.merge[item.key] && S.merge[item.key].choice === 'keep'; }); return kept.length ? '；' + T('f06RouteKept', { items: kept.map(function (item) { return item.title + (mergeDone(item) ? '（' + N.ui.f06ProgressDone + '）' : ''); }).join('、') }) : ''; })(), R.oc ? '（' + N.ui.changed + '）' : ''),
+      g5 ? h('li', null, h('b', null, N.ui.nextStep + '：'), liveNext || cur(g5.id), h('span', { class: 'tr-sub' }, prepNext ? N.ui.nextPrepYes : N.ui.nextPrepNo)) : null,
+      g1 && (!g5 || g1id !== g5.id) ? h('li', null, h('b', null, g1.label + '：'), liveGoal || cur(g1id),
+        g1row && g1row.due ? '（期限 ' + showVal(REG[g1row.due.id], liveDue || cur(g1row.due.id)) + '）' : '') : null,
+      h('li', null, h('b', null, N.ui.routeName + '：'), S.order.map(function (mid, i) { return (i + 1) + ' ' + ms[mid].short; }).join(' → '), (function () { var kept = mergeItems().filter(function (item) { return item.kind === 'milestone' && S.merge[item.key] && S.merge[item.key].choice === 'keep'; }); return kept.length ? '；' + T('f06RouteKept', { items: kept.map(function (item) { return item.title + (mergeDone(item) ? '（' + N.ui.f06ProgressDone + '）' : ''); }).join('、') }) : ''; })(), (snapAll ? orderSince : R.oc) ? '（' + N.ui.changed + '）' : ''),
       R.effects.map(function (r) {
-        return h('li', null, h('b', null, r.label + '：'), cur(r.id),
-          r.boxes && r.boxes.askFirst ? h('span', { class: 'tr-sub' }, '必須先詢問你：' + r.boxes.askFirst.slice(0, 3).join('、') + ' 等') : null);
+        return h('li', null, h('b', null, r.label + '：'), cur(r.id), r.plan === 'G8' ? h('span', { class: 'tr-sub' }, N.ui.rhythmCapNote) : null,
+          // 12甲：連上 CrewZero 時用 Zero 實際照做的一欄；離線開頁（沒有伺服器）拿不到，照舊用頁面那份
+          (function () { var ask = V.perm ? V.perm.askFirst : r.boxes && r.boxes.askFirst; return r.boxes && ask && ask.length ? h('span', { class: 'tr-sub' }, '必須先詢問你：' + ask.slice(0, 3).join('、') + ' 等') : null; })());
       }));
     if (mergeSummary) body.append(h('div', { class: 'm-sec', id: 'f06-new-overview' }, h('h4', null, N.ui.r3NewOverview), h('div', { class: 'm-sec effect' }, h('h4', null, N.ui.nowAfter), sum)));
     else body.append(h('div', { class: 'm-sec effect' }, h('h4', null, N.ui.nowAfter), sum));
-    body.append(h('p', { class: 'p-judge m-rest' },
+    body.append(h('p', { class: 'p-judge m-rest' }, sinceLast ? (sinceLast.length ? '這次修改了 ' + sinceLast.length + ' 項；' : '這次沒有修改；') + '其餘照上次確認。' :
       (R.nEdits ? '你修改了 ' + R.nEdits + ' 項；' : '') + (R.autos.length ? R.autos.length + ' 項' + N.ui.autoAdjusted + '；' : '') + (kindChanged().length ? '你改了 ' + kindChanged().length + ' 個里程碑的' + N.ui.kindReal + '／' + N.ui.kindTask + '判斷；' : '') +
       (qs.left ? '未作答的 ' + qs.left + ' 條按 Zero 建議；' : '') +
       '其餘採用 Zero 建議' + (R.tentKept.length ? '。' + tentSum(R.tentKept) : '') + '。'));
-    var changes = R.edits.length ? h('ul', { class: 'chg' }, R.edits.map(function (x) {
+    var listed = sinceLast || R.edits;
+    var changes = sinceLast && !sinceLast.length ? h('p', { class: 'p-judge' }, '這次沒有修改，照上次確認。') : listed.length ? h('ul', { class: 'chg' }, listed.map(function (x) {
       return h('li', null, x.label + (x.auto ? '（' + N.ui.autoAdjusted + '）' : '') + '：', h('span', { class: 'was' }, clip(x.ai || N.ui.fillShort, 40)), ' → ', h('span', { class: 'now' }, x.founder));
     })) : h('p', { class: 'p-judge' }, mergeItems().some(function (item) { var a = S.merge[item.key]; return a && ((!S.mergeAuto[item.key] && (a.choice === 'merge' || a.choice === 'archive')) || a.choice !== item.rec || (a.choice === 'merge' && a.into !== item.recTarget)); }) ? N.ui.f06NoChanges : '未作修改，全部採用 Zero 建議。');
+    // J10 單元 4a（N-071）：你改過的項目直接列在主畫面（改前 → 改後），摺疊區只留備註及回覆全文
+    body.append(h('div', { class: 'm-sec', id: 'm-changes' }, h('h4', null, N.ui.changedItems), changes));
     body.append(h('details', { class: 'm-sec' }, h('summary', null, N.ui.reviewMore),
-      h('h4', null, N.ui.changedItems), changes, h('div', { class: 'm-sec' }, note), pre));
+      h('div', { class: 'm-sec' }, note), pre));
     body.append(copyHolder);
     function doCopy() {
       var text = R.text;
@@ -2192,7 +2576,7 @@ body.is-dragging{user-select:none;-webkit-user-select:none;cursor:grabbing}
     var dlg = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'mt' },
       h('div', { class: 'm-head' }, h('span', { class: 'eyebrow' }, mergeSummary ? T('r3Version', { n: D.page.revision || 1 }) : N.ui.replyBox), h('h3', { id: 'mt' }, mergeSummary ? N.ui.r3Confirm : online ? N.ui.submit : N.ui.confirmOnly),
         h('p', null, mergeSummary ? N.ui.r3ConfirmNote : online
-          ? '按確認後即交予 Zero，Zero 將自動跟進。'
+          ? N.ui.submitNote
           : '')),
       body,
       h('div', { class: 'm-foot' },

@@ -222,6 +222,8 @@ export function checkModelPick(model, lib, { answers, needDiagnosis } = {}) {
   };
   validateCardText('trap');
   validateCardText('firstTest');
+  // 畫面已憑 zero: true 標上「Zero 建議」；文字開頭再寫一次的去掉，免得照抄到公司概覽各處（J10 真實 AI 試跑 2026-11-24）
+  if (cleaned.firstTest && typeof cleaned.firstTest.text === 'string') cleaned.firstTest.text = cleaned.firstTest.text.replace(/^\s*Zero\s*建議\s*[:：]\s*/, '');
   if (needDiagnosis) {
     const diagnosis = Array.isArray(input.diagnosis) ? input.diagnosis : [];
     if (diagnosis.length !== 16) add('diagnosis', -1, '診斷題必須剛好有 16 項，請補齊或刪除多出的項目。');

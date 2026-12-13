@@ -3,23 +3,23 @@
 //   (a) ledger/state.json（帳本；有就用，欄位逐項合併，冇嘅欄位當空）
 //   (b) 原型現有檔：company/page.json（公司概覽）、ledger/confirmed.json（成頁確認）、asks/（問題包）、ledger/status.json（AI 工作）、adapter-cert.json（AI 設定）
 // 示範帳本（state.demo = true）嘅時間寫成相對值（例如 "@-3d"、"@+5d 21:00"、"@wed"），讀嘅時候按今日推算，示範資料唔會過期。
-import { replaceNextAction } from './next-action-lib.mjs';
+import { writeNextAction } from './next-action-lib.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { itemList, activeDealActors, applyChange } from './item-ops.mjs';
-import { listOpen } from './minutes-lib.mjs';
+import { itemList, activeDealActors, applyChange, milestoneInactive } from './item-ops.mjs';
+export { milestoneInactive };
+import { listShown } from './minutes-lib.mjs';
 import { factKey } from './fact-ops.mjs';
 const SCHEMA = createRequire(import.meta.url)('./schema.js');
 import { hosts, modelCandidates, modelName } from './host-lib.mjs';
-import { isInboxAttachment, NAMES, BIZ_TYPES, readJSON, listPacks, loadPack, loadAnswers, localIso, pad, clockNow } from './ask-lib.mjs';
+import { isInboxAttachment, isOutputMd, NAMES, BIZ_TYPES, readJSON, listPacks, loadPack, loadAnswers, localIso, pad, clockNow, readLog } from './ask-lib.mjs';
 import { loadBrain } from './brain-lib.mjs';
 import { applyActorOp, ACTOR_OPS, ownerKind, ownerView, peopleView, ownershipOf, actorsMentioned, GAP_DAYS, peopleSyncKey, resolveActorId } from './people-ops.mjs';
 import { applyTermOp } from './terms-ops.mjs';
-import { rhythmOf, nextRunAt, nextWeekday, isRunDay, scheduleEligibility } from './rhythm-lib.mjs';
-import { titleOf, liveCards, cardById, resolveCardId, avatarKindOf, AVATAR_KINDS, AVATAR_LEAD, isPausedToday, supportsLines, pauseCard, resumeCard, rolesKey, pausedCardsToday, overCap, permissionsOf, LIFECYCLES } from './roles-ops.mjs';
-import { PACES, PACE_KEYS, PACE_ESTIMATE, PACE_OPS, paceKey, fuseOf, itemsCapOf, countStarts, runIdsOfDay, proofreadStarts, applyPaceOps, addDays, SPRINT_MAX_DAYS, sprintDefaultUntil, unreadCount } from './pace-lib.mjs';
+import { rhythmOf, nextRunAt, nextWeekday, isRunDay, scheduleEligibility, slotClosed, isSlotRun, runEnding, runUnfinished } from './rhythm-lib.mjs';
+import { PACES, PACE_KEYS, PACE_ESTIMATE, PACE_OPS, paceKey, fuseOf, itemsCapOf, countedItems, countStarts, runIdsOfDay, workDayOf, proofreadStarts, applyPaceOps, addDays, SPRINT_MAX_DAYS, sprintDefaultUntil, unreadCount, freePlan, orderCanDo, actionKeyOf, freeFailDays, FREE_RULE } from './pace-lib.mjs';
 import { readMoney, listImportBatches } from './money-store.mjs';
 import { samePeriodMetrics, compareMonths, cashRunway, goalProgress, trend as moneyTrend, topUnlistedPayers, payerStats, monthMetrics, liveRecords, hasEvidence, recordFlags, openImportBatches } from './money-lib.mjs';
 import { readCanvas } from './canvas-store.mjs';
@@ -28,6 +28,9 @@ import { factMergeOn } from './features.mjs';
 // 公司標誌：創辦人自己上載嘅 data/company/logo.<png|jpg|webp>（伺服器先寫得入）；有幾個就用最新嗰個。
 // v 係修改時間，頁面用嚟分辨換咗新圖；冇就 null。
 export const LOGO_EXTS = ['png', 'jpg', 'webp'];
+// J3 單元 B（OD-34）：里程碑不活躍＝已封存、已撤回或待處理（與 run.mjs markRequest、item-ops forZero、server 新增團隊成員同一定義）。
+// 創辦人要親身做的事（首頁清單、業務路徑日程「你要做」）不列不活躍里程碑名下的工作；沒有連里程碑的照列
+export const taskUnderInactiveMilestone = (state, task) => { const id = task && task.milestoneId; return !!id && milestoneInactive(((state && state.milestones) || []).find(m => m && m.id === id)); };
 export function companyLogo(DIR) {
   let best = null;
   for (const ext of LOGO_EXTS) {
@@ -35,6 +38,36 @@ export function companyLogo(DIR) {
     try { const s = fs.statSync(file); if (s.isFile() && (!best || s.mtimeMs > best.v)) best = { file, ext, v: Math.round(s.mtimeMs) }; } catch { }
   }
   return best;
+}
+
+// 日常工作的進度只從同一個外殼紀錄及帳本計算。
+function dailyProgress(DIR, run) {
+  const state = readJSON(path.join(DIR.ledger, 'state.json'), {}) || {};
+  const runs = Array.isArray(state.runs) ? state.runs : [];
+  const steps = Array.isArray(run.steps) ? run.steps : [];
+  const itemSteps = steps.map(s => ({ s, match: /^ai(\d*)$/.exec(s.key || '') })).filter(x => x.match).sort((a, b) => (Number(b.match[1]) || 1) - (Number(a.match[1]) || 1));
+  const current = itemSteps[0], item = current ? Number(current.match[1]) || 1 : 0;
+  const prep = [...steps].reverse().find(s => ['people', 'brain-checkup', 'brain-opportunities'].includes(s.key) && s.state === 'running');
+  const phase = item ? 'item' : prep ? ({ people: 'people', 'brain-checkup': 'checkup', 'brain-opportunities': 'opportunities' })[prep.key] : '';
+  let lines = []; try { lines = fs.readFileSync(path.join(DIR.ledger, 'ai-starts.log'), 'utf8').split(/\r?\n/); } catch {}
+  const starts = lines.map(line => {
+    const [time, type, name] = line.split('\t');
+    if (!name || !(name === run.id || name.startsWith(run.id + '-'))) return null;
+    const suffix = name.slice(run.id.length);
+    const n = /^-i(\d+)(?:-|$)/.exec(suffix);
+    const preparation = /^-(people|checkup|opportunities)(?:-|$)/.test(suffix);
+    return { time, type, item: preparation ? 0 : n ? Number(n[1]) : 1 };
+  }).filter(Boolean);
+  const day = workDayOf(run.startedAt);
+  const todayRuns = runs.filter(r => r && (r.workDay || workDayOf(r.startedAt)) === day);
+  const done = countedItems(todayRuns.flatMap(r => Array.isArray(r.items) ? r.items : [])).length;
+  const currentRun = todayRuns.find(r => r.id === run.id);
+  const before = done - countedItems(currentRun && Array.isArray(currentRun.items) ? currentRun.items : []).length;
+  const cap = itemsCapOf(state), pace = paceKey(state);
+  // 「上一件用時」只取每日工作（交入、確認單等其他工作的用時不同，不作估計）
+  const completed = runs.filter(r => r && ['rhythm', 'interview', 'on-demand'].includes(r.type)).flatMap(r => Array.isArray(r.items) ? r.items : []).filter(i => i && i.ending === 'artifact' && Number.isFinite(Date.parse(i.startedAt)) && Number.isFinite(Date.parse(i.endedAt)) && Date.parse(i.endedAt) >= Date.parse(i.startedAt)).sort((a,b) => Date.parse(b.endedAt) - Date.parse(a.endedAt));
+  const lastDurationSeconds = completed.length ? Math.round((Date.parse(completed[0].endedAt) - Date.parse(completed[0].startedAt)) / 1000) : undefined;
+  return { phase, item, starts, ...(current?.s.taskTitle ? { taskTitle: current.s.taskTitle, taskId: current.s.taskId } : {}), ...(current?.s.free ? { free: true, ...(current.s.action ? { action: String(current.s.action) } : {}) } : {}), done, cap, pace, max: Math.max(1, cap - before), ...(lastDurationSeconds === undefined ? {} : { lastDurationSeconds }) };
 }
 
 // 頁頭同各畫面共用：只在外殼程序仍然存在時，才把 status.json 的 running
@@ -45,8 +78,13 @@ export function workStatus(DIR, { outerAlive = false, pending = [], status = nul
   const activeFiles = new Set(running && Array.isArray(running.replyFiles) ? running.replyFiles : []);
   const files = Array.isArray(pending) ? pending : [];
   const step = running && (running.steps || []).find(s => s && s.key === 'ai');
+  const ended = (shell.runs || []).filter(r => r && r.state !== 'running').slice().sort((a,b) => String(b.endedAt || b.startedAt || '').localeCompare(String(a.endedAt || a.startedAt || '')))[0];
+  const ledger = ended && ended.kind === 'rhythm' ? (readJSON(path.join(DIR.ledger, 'state.json'), {}) || {}).runs || [] : [];
+  const record = ended && ledger.find(r => r && r.id === ended.id), its = record && Array.isArray(record.items) ? record.items : [];
+  const lastEnded = ended ? { id: ended.id || '', kind: ended.kind || '', state: ended.state || '', label: ended.label || '', ...(ended.kind === 'rhythm' ? { items: its.length, outputs: its.filter(i => i && i.ending === 'artifact').length } : {}) } : null;
   return {
-    running: running ? { label: String((step && step.label) || running.label || ''), startedAt: running.startedAt || '', kind: running.kind || '', ref: running.ref || '' } : null,
+    lastEnded,
+    running: running ? { id: running.id || '', label: String((step && step.label) || running.label || ''), startedAt: running.startedAt || '', kind: running.kind || '', ref: running.ref || '', ...(running.kind === 'rhythm' ? { progress: dailyProgress(DIR, running) } : {}) } : null,
     queued: files.filter(file => !activeFiles.has(file)).length
   };
 }
@@ -108,6 +146,10 @@ export const readFounderOpsSnapshot = DIR => {
   const queue = readFounderOpsQueue(DIR), state = readJSON(path.join(DIR.ledger, 'state.json'), null) || {};
   return { state, pending: filterFounderOps(queue, state) };
 };
+export function oneLinerOf(page, state) {
+  const current = state?.company?.oneLiner;
+  return typeof current === 'string' && current.trim() ? current : typeof page?.company?.oneLiner === 'string' ? page.company.oneLiner : '';
+}
 // 所有新欄可缺，舊資料沒有覆蓋檔時保持原有行為。
 export function applyFounderOps(state, ops = []) {
   if (Array.isArray(ops)) ops = ops.filter(item => item?.op !== 'questionClose' && item?.op !== 'questionReopen');
@@ -121,6 +163,21 @@ export function applyFounderOps(state, ops = []) {
   for (const item of ops) {
     if (!item || typeof item !== 'object') continue;
     const value = item.value && typeof item.value === 'object' ? item.value : {};
+    if (item.op === 'restore' && value.of === 'assumptionDrop' && value.overview && item.id) {
+      const list = out.company?.assumptions || [], index = list.findIndex(a => a && a.id === item.target), record = list[index];
+      const last = record?.history?.findLast(h => h.field === 'status' && !h.stale);
+      if (!record || (record.history || []).some(h => h.source?.kind === 'op' && h.source.id === item.id) || record.status !== 'dropped' || last?.source?.kind !== 'overview' || last.to !== 'dropped') continue;
+      const restored = last.from, next = { ...record, history: [...(record.history || []), { at: item.at || localIso(), by: 'founder', how: 'restore', field: 'status', from: 'dropped', to: restored, basisDate: isDay(String(item.at || '').slice(0, 10)) ? String(item.at).slice(0, 10) : '', basisAssumed: !isDay(String(item.at || '').slice(0, 10)), source: { kind: 'op', id: item.id }, op: 'restore' }] };
+      if (restored == null || restored === '') delete next.status; else next.status = restored;
+      out.company = { ...out.company, assumptions: list.slice() }; out.company.assumptions[index] = next;
+      continue;
+    }
+    // 嚴重缺陷 R4-09：「照建議開始」已收到而外殼未合併：名單不再出按鈕，改寫「已收到，等 Zero 開始」（免得創辦人再按而被拒）
+    if (item.op === 'prospectStart' && typeof item.target === 'string') {
+      const list = out.company && Array.isArray(out.company.actors) ? out.company.actors : null, at = list ? list.findIndex(a => a && a.id === item.target) : -1;
+      if (at >= 0) { out.company = { ...out.company, actors: list.slice() }; const actor = { ...list[at], suggestStarting: String(value.title || '') }; delete actor.suggestNext; out.company.actors[at] = actor; }
+      continue;
+    }
     const basisDate = isDay(String(item.at || '').slice(0, 10)) ? String(item.at).slice(0, 10) : '', basisAssumed = !basisDate;
     const spec = {
       taskDone: ['todo', 'status', 'status', 'done'], taskCancel: ['todo', 'status', 'status', 'cancelled'],
@@ -188,12 +245,10 @@ export function applyFounderOps(state, ops = []) {
       }
       record.history = history;
     };
+    // J1 單元 7：下一個對外動作經唯一寫入函數（next-action-lib.mjs writeNextAction）
     const changeNext = (fields, outcomeField) => {
       out.company = { ...(out.company || {}) };
-      const next = { ...(out.company.nextExternalAction || {}) };
-      writeFields(next, fields, outcomeField);
-      next.founderUpdatedAt = item.at || localIso();
-      out.company.nextExternalAction = next;
+      out.company.nextExternalAction = writeNextAction(out.company.nextExternalAction, fields, { mode: 'fields', at: item.at || localIso(), by: 'founder', source: { kind: 'op', id: item.id || '' }, basisDate, basisAssumed, recordUnchanged: true, outcomeField, founderOp: true });
     };
     if (item.op === 'restore' && value.of === 'cancelNext') {
       const original = ops.find(op => op?.id === value.opId && op.op === 'cancelNext' && op.target === 'nextAction') || (out.events || []).find(e => e.opId === value.opId && e.founderOp === 'cancelNext');
@@ -204,16 +259,21 @@ export function applyFounderOps(state, ops = []) {
       }
       continue;
     }
-    if (item.op === 'reschedule' && current && isDay(value.date)) changeNext({ pendingUpdate: false, date: value.date });
+    if (item.op === 'setGoal' && typeof value.text === 'string' && value.text.trim() && (value.endsOn === '' || isDay(value.endsOn))) {
+      const at = item.at || localIso();
+      out.goals.quarter = { ...(out.goals.quarter || {}), text: value.text.trim(), endsOn: value.endsOn, by: 'founder', setAt: at.slice(0, 10), founderUpdatedAt: at };
+    } else if (item.op === 'setOneLiner' && typeof value.text === 'string' && value.text.trim()) {
+      out.company = { ...(out.company || {}), oneLiner: value.text.trim(), oneLinerAt: item.at || localIso() };
+    } else if (item.op === 'setInfo' && typeof item.target === 'string' && item.target && typeof value.text === 'string' && value.text.trim() && value.text.trim().length <= 200 && item.pageId) {
+      out.company = { ...(out.company || {}), info: { ...(out.company?.info || {}), [item.target]: { text: value.text.trim(), at: item.at || localIso(), by: 'founder', source: item.source === 'proposal' ? 'proposal' : 'edit', ...(item.proposalId ? { proposalId: item.proposalId } : {}), pageId: item.pageId } } };
+    } else if (item.op === 'reschedule' && current && isDay(value.date)) changeNext({ pendingUpdate: false, date: value.date });
     else if (item.op === 'cancelNext' && current) changeNext({ cancelledAt: item.at || localIso() });
     else if (item.op === 'setNext' && typeof value.text === 'string' && value.text.trim()) {
       if (item.id && (current?.history || []).some(h => h.source?.kind === 'op' && h.source.id === item.id)) continue;
       out.company = { ...(out.company || {}) };
-      const next = { ...(current || {}) }, at = item.at || localIso();
+      const at = item.at || localIso();
       const fields = { cancelledAt: undefined, milestoneId: typeof value.milestoneId === 'string' ? value.milestoneId : '', date: isDay(value.date) ? value.date : undefined, text: value.text.trim().slice(0, 200) };
-      replaceNextAction(next, fields, { at, basisDate: basisDate || localIso().slice(0, 10), basisAssumed: false, source: { kind: 'op', id: item.id || '' }, recordUnchanged: true });
-      next.founderUpdatedAt = at;
-      out.company.nextExternalAction = next;
+      out.company.nextExternalAction = writeNextAction(current, fields, { mode: 'replace', at, basisDate: basisDate || localIso().slice(0, 10), basisAssumed: false, source: { kind: 'op', id: item.id || '' }, recordUnchanged: true, founderOp: true });
     } else if (item.op === 'snooze' && typeof item.target === 'string' && isDay(value.until)) {
       out.founderSnoozes[item.target] = { until: value.until, startedAt: item.at || localIso() };
     } else if (item.op === 'unsnooze' && typeof item.target === 'string') {
@@ -269,13 +329,6 @@ export function applyFounderOps(state, ops = []) {
     } else if (PACE_OPS.includes(item.op)) {
       // 節奏及暫停 Zero：交 pace-lib.applyPaceOps（只傳它會讀寫的欄），預覽與外殼套用同一套邏輯
       out = paceOverlay(out, item);
-    } else if (item.op === 'rolePause' && typeof item.target === 'string') {
-      out = roleOverlay(out, pauseCard, { teammateId: item.target, reason: typeof value.reason === 'string' ? value.reason : '', now: item.at || localIso() });
-    } else if (item.op === 'roleResume' && typeof item.target === 'string') {
-      out = roleOverlay(out, resumeCard, { teammateId: item.target, now: item.at || localIso() });
-    } else if (item.op === 'rolesSync') {
-      // 請 Zero 重新擬崗位：只記「已要求」，外殼下一次先做（roles-ops rolesDue）
-      out.rolesSync = { ...(out.rolesSync || {}), requested: true, requestedAt: item.at || localIso() };
     } else if (item.op === 'peopleSync') {
       // 請 Zero 整理名單：只記「已要求」，外殼下一次先做（people-ops peopleSyncDue）
       out.peopleSync = { ...(out.peopleSync || {}), requested: true, requestedAt: item.at || localIso() };
@@ -342,7 +395,9 @@ export function moneyView(DIR, { today, full = false } = {}) {
     runway: cashRunway(money.balance, money.records, at, money.mainCurrency),
     goal,
     waiting,
-    noEvidence: live.filter(record => !record.refundOf && !hasEvidence(record)).length
+    noEvidence: live.filter(record => !record.refundOf && !hasEvidence(record)).length,
+    // J1 單元 4（SYN-L-4）：業績帳本讀不到時照實標明，畫面提示（不可只顯示待入帳的幾筆當作全部）
+    unreadable: (saved.problems || []).some(problem => problem.file === 'money.json')
   };
   if (!full) return base;
   const categoryTotals = new Map();
@@ -390,11 +445,6 @@ function paceOverlay(out, item) {
   const next = applyPaceOps(slice, [{ ...item, value: item.value && typeof item.value === 'object' ? item.value : {} }], { today });
   return next === slice ? out : { ...out, company: next.company, health: next.health };
 }
-function roleOverlay(out, fn, args) {
-  const slice = { teammates: out.teammates || [], tasks: out.tasks || [] };
-  const next = fn(slice, args);
-  return next === slice ? out : { ...out, teammates: next.teammates, tasks: next.tasks };
-}
 // Zero 整理名單的狀態（團隊頁及推進板入口用）：none（未確認概覽／示範）、requested（已要求，Zero 下一次先做）、asked（已擬好題，packId 指向待決事項）、done（此版概覽已整理）、idle（可以要求）
 export function peopleSyncView(DIR, state) {
   const s = state || {}, ps = s.peopleSync || {}, key = peopleSyncKey(s);
@@ -408,78 +458,11 @@ export function peopleSyncView(DIR, state) {
   return { state: 'idle', ...failed };
 }
 
-// Zero 重新擬崗位的狀態（團隊頁入口用，照 peopleSyncView）：none（未確認概覽／示範）、requested（已要求，Zero 下次先做）、asked（已擬好題，packId 指向待決事項）、done（此版概覽已擬過）、idle（可以要求）
-export function rolesSyncView(DIR, state) {
-  const s = state || {}, rs = s.rolesSync || {}, key = rolesKey(s);
-  if (!key || s.demo === true) return { state: 'none' };
-  const open = rs.packId && (listPacks(DIR).find(p => p.id === rs.packId && p.open) || null);
-  if (open) return { state: 'asked', packId: open.id, count: open.open };
-  if (rs.requested) return { state: 'requested' };
-  if (Array.isArray(rs.pending) && rs.pending.length) return { state: 'requested', pending: rs.pending.length };
-  const failed = rs.lastTry && rs.lastTry.key === key && rs.lastTry.reason ? { failed: rs.lastTry.reason } : {};
-  if (rs.for === key) return { state: 'done', at: rs.at || '', ...failed };
-  return { state: 'idle', ...failed };
-}
-
-/* ---------- 0.41.0 Zero 團隊分工：看板畫面資料（全部是純函數，頁面只畫、不推斷） ---------- */
-// 崗位色環：對應頭像胸章（avatars/README.md 色板欄）；統籌用琥珀
-export const ROLE_COLORS = { lead: '#e88d4f', outreach: '#e0474c', content: '#3a9a4a', partner: '#cf2fb8', procurement: '#5a5ee6', compliance: '#5b6577', marketing: '#14958f', finance: '#8c5a34', operations: '#8f8f1f' };
-export const roleAvatar = kind => '/assets/crew-role-' + kind + '.webp';
-// 舊資料沒有 avatarKind：由稱號（沒有 title 就用舊 name）即時推算，推不出用 operations
-export const avatarKindFor = card => AVATAR_KINDS.includes(card && card.avatarKind) ? card.avatarKind : avatarKindOf(titleOf(card));
-export const lifecycleOf = card => LIFECYCLES.includes(card && card.lifecycle) ? card.lifecycle : 'planned';
 const N_ = (key, v) => NAMES.t(key, v);
-const stripAuto = r => String(r || '').replace(/^等候：/, '');
-// 知識背景的出處：confirmedPage＝已確認的公司概覽；https 網址＝網站名；其他＝創辦人交過的文件（找不到標題就用泛稱）
-export function sourceView(src, state) {
-  const v = String(src || '');
-  if (v === 'confirmedPage') return { label: N_('tm_srcPage'), href: '' };
-  if (/^https:\/\//i.test(v)) { let host = ''; try { host = new URL(v).hostname.replace(/^www\./, ''); } catch { } return { label: host || N_('tm_srcWeb'), href: host ? v : '' }; }
-  const inp = ((state || {}).inputs || []).find(i => i && i.id === v);
-  return { label: inp && inp.title ? inp.title : N_('tm_srcInput'), href: '' };
-}
-// 必須先問你：卡內自己加的條目優先（寫入時已併入公司預設，全列會太長）；沒有自己加的才列全部
-export function askFirstView(card, state) {
-  const mine = ((card.bounds || {}).askFirst || []).filter(x => typeof x === 'string' && x.trim()).map(x => x.trim());
-  const base = new Set((permissionsOf(state).askFirst || []).map(x => String(x).trim()));
-  const extra = mine.filter(x => !base.has(x));
-  return (extra.length ? extra : mine).slice(0, 4);
-}
-// 團隊頁資料。ctx：{ today, msTitle(id), tasks（畫面工作列，需含 teammateId、column、packId、title、owner）, working（工作中的工作編號集合）, counts（countStarts 結果或 null）, actors }
+// 團隊頁沒有崗位卡時的欄位。
 export function teamView(state, ctx = {}) {
-  const s = state || {}, today = ctx.today || '', tasks = ctx.tasks || [], working = ctx.working || new Set(), msTitle = ctx.msTitle || (id => id);
-  const actors = ctx.actors || ((s.company || {}).actors) || [];
-  const teamIds = new Set(peopleView({ company: { actors } }).team.filter(a => a.status !== 'inactive' && a.team?.state !== 'left').map(a => a.id));
-  const cardTitle = id => { const c = cardById(s, resolveCardId(s, id) || id); return c ? titleOf(c) : ''; };
-  const aiTasks = id => tasks.filter(x => x.owner !== 'founder' && (x.teammateId || '') === id);
-  const activityOf = (id, lc) => lc === 'planned' ? 'not_started' : lc === 'paused' ? 'waiting' : aiTasks(id).some(x => working.has(x.id)) ? 'working' : aiTasks(id).some(x => x.column === 'doing') ? 'doing' : aiTasks(id).some(x => x.column === 'waiting' || x.column === 'review') ? 'waiting' : 'idle';
-  const roles = liveCards(s).map(t => {
-    const lc = lifecycleOf(t), kind = avatarKindFor(t), autoToday = lc !== 'paused' && t.pausedAuto === true && (!today || t.pausedOn === today);
-    const actTask = t.activationTaskId ? tasks.find(x => x.id === t.activationTaskId) : null;
-    const activated = t.activation && typeof t.activation === 'object' ? t.activation : null;
-    const actDone = activated && activated.taskId ? (s.tasks || []).find(x => x && x.id === activated.taskId) : null;
-    return {
-      id: t.id, title: titleOf(t), hasTitle: !!t.title, avatarKind: kind, avatar: roleAvatar(kind), color: ROLE_COLORS[kind] || ROLE_COLORS.operations,
-      lifecycle: lc, lifecycleText: N_('role_lifecycle_' + lc), state: lc === 'paused' || autoToday ? 'paused' : lc, pausedAutoToday: autoToday,
-      pausedNote: lc === 'paused' ? (t.pausedReason ? N_('tm_pausedWhy', { r: t.pausedReason }) : '') : autoToday ? N_('role_pausedAuto', { w: stripAuto(t.pausedReason) || N_('tm_pausedWaitDefault') }) : '',
-      activity: activityOf(t.id, lc), mission: t.mission || '', strategy: t.strategy || '', how: (t.how || []).slice(0, 3),
-      stations: (t.milestoneIds || []).map(msTitle).filter(Boolean), supports: supportsLines(t, actors).map(l => l.paused ? N_('role_supportsPaused', { n: l.name }) : l.role ? N_('role_supports', { n: l.name, r: l.role }) : N_('tm_supportsNoRole', { n: l.name })),
-      supportIds: [...new Set((t.supports || []).map(id => resolveActorId(actors, id)).filter(id => teamIds.has(id)))],
-      askFirst: askFirstView(t, s), knowledge: (t.knowledge || []).slice(0, 6).filter(k => k && k.text).map(k => ({ text: k.text, ...sourceView(k.source, s) })),
-      activation: lc === 'planned' ? (actTask ? { taskId: actTask.id, title: actTask.title, column: actTask.column, packId: actTask.column === 'review' && actTask.packId ? actTask.packId : '' } : { none: true }) : null,
-      activatedAt: lc !== 'planned' && activated ? String(activated.acceptedAt || '').slice(0, 10) : '', activatedTask: actDone ? actDone.title : '',
-      canPause: lc === 'planned' || lc === 'enabled', canResume: lc === 'paused', returns: t.activationReturns || 0
-    };
-  });
-  const history = (s.teammates || []).filter(t => t && (t.lifecycle === 'merged' || t.lifecycle === 'retired')).map(t => ({
-    id: t.id, title: titleOf(t), lifecycle: t.lifecycle, lifecycleText: N_('role_lifecycle_' + t.lifecycle),
-    note: t.lifecycle === 'merged' ? (cardTitle(t.mergedInto) ? N_('tm_mergedInto', { t: cardTitle(t.mergedInto) }) : '') : t.retiredReason || ''
-  }));
-  const leadTasks = aiTasks('');
-  return {
-    lead: { title: N_('role_coordinator'), desc: N_('role_coordinatorDesc'), avatar: roleAvatar(AVATAR_LEAD), color: ROLE_COLORS.lead, activity: leadTasks.some(x => working.has(x.id)) ? 'working' : 'idle', proofreadToday: ctx.counts ? proofreadStarts(ctx.counts) : 0, lifecycleText: N_('role_lifecycle_enabled') },
-    roles, history, over: overCap(s), overText: overCap(s) ? N_('role_overCap') : ''
-  };
+  // 2026-12-11 創辦人揀收起統籌卡（介面表 T14）：團隊頁不再有統籌（lead）一張卡；崗位已退場（J2 U14）
+  return { roles: [], history: [], over: false, overText: '' };
 }
 
 /* ---------- 節奏三檔、用量、衝刺提示（系統頁 R5） ----------
@@ -502,62 +485,85 @@ export function paceView(state, ctx = {}) {
 }
 
 /* ---------- 回饋卡（R4／R6）及今日交付一覽（R7） ---------- */
-// 〈崗位〉交付 · 統籌已校對／已核對／仍有 N 處要留意（只有 flagged；pass_with_notes 同 pass，Z29）。qa 缺（舊資料）＝已核對；teammateId 缺＝統籌
+// 〈崗位〉交付 · 已另核對／另核對後仍有 N 處要留意（只有 flagged；pass_with_notes 同 pass，Z29）／另核對中；teammateId 缺＝「Zero 交付」（統籌卡已收起）。
+// J2-6（規則 R3；N-017、N-190）：只照核對紀錄寫。硬缺陷核對只做了程式層（verdict none＋factcheck）寫「只經程式核對」；
+// 沒有核對紀錄（qa 缺、對內產出 none、答題後續工作、舊資料）寫「未另核對」，不寫「已核對」。
 export function qaLine(roleTitle, qa) {
-  const t = roleTitle || N_('role_coordinator'), q = qa && typeof qa === 'object' ? qa : {};
+  const t = roleTitle || 'Zero ', q = qa && typeof qa === 'object' ? qa : {};
   const issues = (Array.isArray(q.issues) ? q.issues : []).slice(0, 5).map(i => ({ where: String((i && i.where) || ''), what: String((i && i.what) || ''), fix: String((i && i.fix) || '') }));
-  const verdict = ['pass', 'pass_with_notes', 'flagged', 'pending'].includes(q.verdict) ? q.verdict : 'none';
+  const verdict = ['pass', 'pass_with_notes', 'flagged', 'pending', 'fixed', 'partial'].includes(q.verdict) ? q.verdict : 'none';
   const n = Math.max(1, issues.length);
   const out = { verdict, audience: q.audience === 'external' ? 'external' : 'internal', line: String(q.line || ''), rounds: Number(q.rounds) || 0, issues };
   if (verdict === 'pass' || verdict === 'pass_with_notes') return { ...out, tone: 'ok', tag: 'proofread', text: N_('qa_delivered', { t }) };
   if (verdict === 'flagged') return { ...out, tone: 'wait', tag: 'notes', n, text: N_('qa_flagged', { t, n }) };
   if (verdict === 'pending') return { ...out, tone: 'wait', tag: 'pending', text: N_('qa_pendingLine', { t }) };
-  return { ...out, tone: 'plain', tag: 'checked', text: N_('qa_checked', { t }) };
+  // 2026-12-04：核對找到的已改正而沒有再核（FC.qaSummary），不標已校對
+  if (verdict === 'fixed') return { ...out, tone: 'wait', tag: 'fixed', text: N_('qa_fixedUnchecked', { t }) };
+  // 核對有一成以上的句子未有判定（FC.qaSummary）：不標已校對
+  if (verdict === 'partial') return { ...out, tone: 'wait', tag: 'partial', text: N_('qa_partial', { t }) };
+  if (q.factcheck === true) return { ...out, tone: 'plain', tag: 'program', text: N_('qa_programOnly', { t }) };
+  return { ...out, tone: 'plain', tag: 'unchecked', text: N_('qa_unchecked', { t }) };
 }
 // ctx：{ today, tasks（帳本原始 tasks）, msTitle(id), readReceipt(runId)→收據或 null, todo（畫面待決清單）, pace（paceView）, openTodo（要你決定的題數）, counts }
+// 嚴重缺陷 K-09：交件卡按每一版的驗收結果標示。task 是帳本工作，workId 是該版交付。
+// 外殼每件日常工作收尾都把 lastWorkId 記為最新一版（重做交出後並刪 returnNote）；不是最新一版的即舊稿，不論新版之後是否接受
+export function deliveryAcceptState(task, workId) {
+  if (!task) return '';
+  if (task.lastWorkId && String(task.lastWorkId) !== String(workId)) return 'superseded';
+  if (task.returnNote && task.status !== 'done') return 'returned';
+  if (task.acceptedBy) return 'accepted';
+  if (task.needsAcceptance && task.status === 'done') return 'pending';
+  return '';
+}
 export function deliveriesView(state, ctx = {}) {
   const s = state || {}, today = ctx.today || '', raw = s.tasks || [], taskBy = id => raw.find(t => t && t.id === id) || null;
   const msTitle = ctx.msTitle || (() => ''), readReceipt = ctx.readReceipt || (() => null), todo = ctx.todo || [];
-  const roleOf = id => { const c = id ? cardById(s, resolveCardId(s, id) || id) : null; return c ? { id: c.id, title: titleOf(c), kind: avatarKindFor(c) } : { id: '', title: '', kind: AVATAR_LEAD }; };
   const openPack = id => !!id && todo.some(x => x.id === id);
   const mk = (run, item, rc) => {
-    const task = taskBy(item.taskId), role = roleOf(item.teammateId != null ? item.teammateId : task && task.teammateId);
+    const task = taskBy(item.taskId);
     const art = rc && Array.isArray(rc.artifacts) && rc.artifacts[0] ? rc.artifacts[0].title : '';
     const milestoneId = task ? task.milestoneId || '' : '';
     const packId = task && task.packId ? task.packId : '';
-    return { key: run.id + ':' + (item.taskId || ''), runId: run.id, taskId: item.taskId || '', at: item.endedAt || run.endedAt || run.startedAt || '', ending: item.ending || 'artifact',
-      title: (task && task.artifactTitle) || art || (task && task.title) || run.label || '', roleId: role.id, roleTitle: role.title || N_('role_coordinator'), avatar: roleAvatar(role.kind), color: ROLE_COLORS[role.kind] || ROLE_COLORS.operations,
-      station: msTitle(milestoneId), standing: !milestoneId || (task && task.cadence === 'standing'), packId: openPack(packId) ? packId : '', qa: qaLine(role.title, item.qa) };
+    // workId：這一份成果的工作夾（多件工作是該件，收件工作是本身），畫面「看成果」用
+    return { key: run.id + ':' + (item.taskId || ''), runId: run.id, workId: String(item.workId || run.id), taskId: item.taskId || '', at: item.endedAt || run.endedAt || run.startedAt || '', ending: item.ending || 'artifact',
+      title: (task && task.artifactTitle) || art || (task && task.title) || run.label || '', roleId: '', roleTitle: 'Zero', avatar: '/assets/crew-role-lead.webp', color: '#e88d4f',
+      station: msTitle(milestoneId), standing: !milestoneId || (task && task.cadence === 'standing'), packId: openPack(packId) ? packId : '', qa: qaLine('', item.qa) };
   };
   const runs = (Array.isArray(s.runs) ? s.runs : []).filter(r => r && r.id).slice().sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
   const dayOf = r => String(r.workDay || r.startedAt || '').slice(0, 10);
   let receipts = 0;
   const entries = [];
   for (const run of runs) {
-    if (Array.isArray(run.items) && run.items.length) { for (const it of run.items) if (it) entries.push({ run, d: mk(run, it, null), multi: true }); }
+    if (Array.isArray(run.items) && run.items.length) { for (const it of run.items) if (it) entries.push({ run, it, d: mk(run, it, null), multi: true }); }
     else if (run.state === 'ended' && run.aiStarted !== false && (run.ending === 'artifact' || run.artifacts > 0) && receipts++ < 12) {
       const rc = readReceipt(run.id) || {};
-      entries.push({ run, d: mk(run, { taskId: (run.taskIds || [])[0] || rc.taskId || '', teammateId: rc.teammateId != null ? rc.teammateId : run.teammateId, qa: rc.qa || run.qa, ending: 'artifact' }, rc), multi: false });
+      entries.push({ run, d: mk(run, { taskId: (run.taskIds || [])[0] || rc.taskId || '', qa: rc.qa || run.qa, ending: 'artifact' }, rc), multi: false });
     }
   }
+  // 2026-12-09：多件工作內沒有對應工作項目的一件（例如今日一頁）原本落到工作類型名（「即時工作」）；只對畫面實際顯示的件（今日及近期 6 件）讀該件收據取成果標題，不逐件讀舊日子的檔
+  const fillTitle = e => { if (!e.multi || e.d._titled || taskBy(e.it && e.it.taskId) || !(e.it && e.it.workId)) return; e.d._titled = true; const rc = readReceipt(e.it.workId); const art = rc && Array.isArray(rc.artifacts) && rc.artifacts[0] ? rc.artifacts[0].title : ''; if (art) e.d.title = art; };
+  for (const e of entries.filter(e => e.d.ending === 'artifact' && dayOf(e.run) === today)) fillTitle(e);
+  for (const e of entries.filter(e => e.d.ending === 'artifact' && dayOf(e.run) !== today).slice(0, 6)) fillTitle(e);
+  for (const e of entries) delete e.d._titled;
   const delivered = entries.filter(e => e.d.ending === 'artifact');
   const todayEntries = entries.filter(e => dayOf(e.run) === today);
   const accFirst = (a, b) => (b.packId ? 1 : 0) - (a.packId ? 1 : 0);   // 等你驗收的排前（R7 按優先排列）；同級保持交付先後
   const todayDone = todayEntries.filter(e => e.d.ending === 'artifact').map(e => e.d).sort((a, b) => String(a.at).localeCompare(String(b.at))).sort(accFirst);
   const multi = todayEntries.some(e => e.multi) && todayEntries.length >= 2;
   const todayRuns = runs.filter(r => dayOf(r) === today && Array.isArray(r.items));
-  const stopRun = todayRuns.find(r => r.stopReason) || null, pace = ctx.pace || null, key = pace ? pace.current : paceKey(s);
+  // 「同一對象只做一件，餘下的再按才做」只在今日最近一次開工才顯示：之後再開工已重新判定（標準檔做滿或做完不記停因），不留舊句
+  const stopFound = todayRuns.find(r => r.stopReason) || null;
+  const stopRun = stopFound && stopFound.stopReason === 'sameProspect' && todayRuns[0] !== stopFound ? null : stopFound, pace = ctx.pace || null, key = pace ? pace.current : paceKey(s);
   // 上限跟那一次工作的節奏（run.pace），不跟現在的節奏；舊紀錄沒有 pace 才退回目前節奏
   const runPace = stopRun && PACES[stopRun.pace] ? PACES[stopRun.pace].itemsPerDay : null, capNow = runPace != null ? runPace : itemsCapOf(s);
   const stopN = { itemsCap: runPace != null && stopRun.stopReason === 'itemsCap' && Array.isArray(stopRun.items) && stopRun.items.length ? stopRun.items.length : capNow, waitingFounder: ctx.openTodo || 0, backlog: (pace && pace.unread) || 0 };
   const stopKey = stopRun ? 'stop_' + stopRun.stopReason : '';
   const stopText = stopRun && NAMES.ui[stopKey] ? N_(stopKey, { n: stopN[stopRun.stopReason] || 0 }) : '';
   const decisions = todo.filter(x => x.type === 'acceptance').map(x => { const d = todayDone.concat(delivered.map(e => e.d)).find(z => z.packId === x.id); return { id: x.id, text: x.text, href: x.href, line: d ? d.qa.text : '' }; });
-  const paused = pausedCardsToday(s, today).filter(t => t.pausedAuto === true).map(t => ({ id: t.id, title: titleOf(t), reason: stripAuto(t.pausedReason) }));
   const notDone = todayEntries.filter(e => e.d.ending !== 'artifact').map(e => e.d);
   return {
     recent: delivered.filter(e => !(multi && dayOf(e.run) === today)).slice(0, 6).map(e => e.d),
-    today: { day: today, multi, items: todayDone, count: todayEntries.length, cap: capNow, pace: key, sprintUntil: key === 'sprint' && pace ? pace.sprint.until : '', usageLine: pace ? pace.usage.line : '', stopReason: stopRun ? stopRun.stopReason : '', stopText, decisions, pausedRoles: paused, notDoneCount: notDone.length }
+    today: { day: today, multi, items: todayDone, count: todayEntries.filter(e => !e.it || countedItems([e.it]).length).length, cap: capNow, pace: key, sprintUntil: key === 'sprint' && pace ? pace.sprint.until : '', usageLine: pace ? pace.usage.line : '', stopReason: stopRun ? stopRun.stopReason : '', stopText, decisions, pausedRoles: [], notDoneCount: notDone.length }
   };
 }
 
@@ -573,7 +579,7 @@ export function calendarRunDays(runs, from, to, today = null) {
     if (!day || day < from || day > to) continue;
     const state = run.state === 'skipped' ? 'skipped'
       : run.state === 'running' ? (ymd(day) === todayKey ? 'running' : 'unfinished')
-        : run.rejected || run.state === 'failed' || run.state === 'interrupted' || (run.state === 'ended' && run.ending === 'blocked') ? 'unfinished'
+        : runUnfinished(run) ? 'unfinished'
         : run.state === 'ended' || run.state === 'done' || run.state === 'completed' ? 'completed' : null;
     if (!state) continue;
     const reason = state === 'skipped' ? NAMES.ui['skip_' + run.skipReason] || run.summary || NAMES.ui.runSkipped
@@ -644,6 +650,84 @@ export function milestonesFromPage(page, confirmed, extra = {}) {
     };
   });
 }
+/* ---------- J1 單元 15（R6、KI二-3 J1 部分）：看板及交給 Zero 的公司概覽同用的現行紀錄 ---------- */
+// 下一個對外動作：帳本有就照帳本，沒有才回落到已確認的公司概覽（G5）
+export function storedNextActionOf(state, page, confirmed, values = page ? registryValues(page, confirmed) : {}) {
+  const nextRow = page && page.glance && (page.glance.rows || []).find(r => r.plan === 'G5');
+  return (state && state.company && state.company.nextExternalAction) || (nextRow ? { text: String(values[nextRow.id] ?? nextRow.value), milestoneId: confirmed && confirmed.nextActionMilestone || nextRow.flagTo || '' } : null);
+}
+// 里程碑來源：帳本有就照帳本，沒有才由公司概覽建（未去掉已封存的，由呼叫者處理）
+export function milestoneSource(state, page, confirmed) {
+  return Array.isArray(state && state.milestones) && state.milestones.length ? state.milestones : milestonesFromPage(page, confirmed);
+}
+// 下一個對外動作的判斷（只有明確日期才作逾期判定）：已取消或沒有文字當作未定；待你更新、所屬里程碑已完成、日期已過都要更新
+export function nextActionView(stored, milestones, today) {
+  const linkedMilestone = stored && (milestones || []).find(m => m.id === stored.milestoneId);
+  const actionText = String(stored && stored.text || '').trim();
+  const actionDate = isDay(stored && stored.date) ? stored.date : '';
+  const cancelled = !!(stored && stored.cancelledAt);
+  return { linkedMilestone, actionText, actionDate, cancelled, missingAction: !actionText || cancelled, completedLink: !!(linkedMilestone && linkedMilestone.state === 'done'),
+    staleDate: !!(actionDate && today && parseDay(actionDate) < today), pendingUpdate: !!(stored && stored.pendingUpdate) };
+}
+// 交給 Zero 的公司概覽（confirmed-page.md）：凡帳本有現行來源的欄改讀帳本（目標、下一個對外動作及所屬里程碑、里程碑完成或撤回、目標日、次序），
+// 其餘照用確認當日的值（不用帳本的空值蓋掉概覽原有的字）；沒有帳本時照舊。不讀檔，交回值及標記，由 run.mjs confirmedMarkdown 寫成文字。
+export const unknownAnswer = v => String(v || '').trim() === NAMES.ui.unknownLater || /^(?:未定|不知道|稍後(?:提供|再定|再答|補充)?)/.test(String(v || '').trim());
+// 公司概覽清單區段：舊資料寫成 { title, items } 或單一項亦照讀（外殼 run.mjs 引用這一份）
+export const listOf = x => Array.isArray(x) ? x : x && Array.isArray(x.items) ? x.items : x && typeof x === 'object' && (x.title || x.label || x.id) ? [x] : [];
+export const missingItems = page => listOf(page?.detail?.missing);
+// 公司資料清單及缺少項的「你定／未定」：空白（佔位字已當作空白）或「不知道／稍後提供」一類即未定
+const infoStatus = value => !value || unknownAnswer(value) ? 'undecided' : 'decided';
+export function validInfoEdit(page, confirmed, target, value) {
+  const text = typeof value?.text === 'string' ? value.text.trim() : '';
+  if (!page?.page?.id || !confirmed || confirmed.pageId !== page.page.id || !missingItems(page).some(it => it?.edit?.id === target) || !text || text.length > 200) return null;
+  return { text, pageId: page.page.id };
+}
+export function currentCompanyView(page, confirmed, state, { today } = {}) {
+  const c = confirmed || {}, values = { ...(c.values || {}) }, s = state && typeof state === 'object' ? state : {};
+  const infoList = missingItems(page).filter(it => it?.edit && typeof it.edit.id === 'string' && it.edit.id).map(it => {
+    const e = it.edit, saved = s.company?.info?.[e.id], record = saved && saved.pageId === page?.page?.id ? saved : null;
+    // 「待你補充」一類佔位字不是值：當作未填（頁面、編輯框及提議題「現時記錄」都不再照印佔位字）
+    const raw = String(record ? record.text ?? '' : values[e.id] ?? e.value ?? '').trim(), value = NAMES.isPlaceholder(raw) ? '' : raw;
+    const at = String(record ? record.at || '' : c.confirmedAt || ''), kind = record ? (record.source === 'proposal' ? 'proposal' : 'edit') : 'confirmed';
+    return { id: e.id, title: String(it.title || e.label || ''), value, status: infoStatus(value), source: { kind, at }, date: at.slice(0, 10) };
+  });
+  // 「缺少的資料」全部各項（概覽原有次序；交給 Zero 的概覽及帳本同步逐項讀這一份）：有可改值的項取上面清單的現行值；
+  // 只指向概覽其他欄位（ref）的項取該欄位的現行值（概覽欄位值、確認值，再加本函數下面由帳本補上的較新值；出口時才算），raw 保留原文供分「未定」（佔位字）與「未知」（空白）
+  const byEdit = new Map(infoList.map(x => [x.id, x])), reg = page ? registryValues(page, confirmed) : {};
+  const missingOf = () => missingItems(page).filter(it => it && (typeof it.edit?.id === 'string' && it.edit.id || typeof it.ref === 'string' && it.ref)).map(it => {
+    const info = byEdit.get(it.edit?.id), base = { id: String(it.id || ''), title: String(it.title || it.edit?.label || ''), how: String(it.how || '') };
+    if (info) return { ...base, title: info.title, editId: info.id, value: info.value, status: info.status };
+    const raw = String(values[it.ref] ?? reg[it.ref] ?? '').trim(), value = NAMES.isPlaceholder(raw) ? '' : raw;
+    return { ...base, ref: it.ref, raw, value, status: infoStatus(value) };
+  });
+  const pageMs = (page && page.path && page.path.milestones) || [], ids = pageMs.map(m => m.id);
+  const baseOrder = (Array.isArray(c.order) ? c.order : ids).filter(id => ids.includes(id)).concat(ids.filter(id => !(c.order || []).includes(id)));
+  const fromLedger = (Array.isArray(s.milestones) && s.milestones.length > 0) || !!(s.company && s.company.nextExternalAction) || !!(s.goals && s.goals.quarter);
+  if (!fromLedger) return { values, infoList, missing: missingOf(), order: baseOrder, nextActionMilestone: c.nextActionMilestone || '', nextRowId: '', done: [], retired: [], next: null, fromLedger: false };
+  const rows = (page && page.glance && page.glance.rows) || [];
+  const goalRow = rows.find(r => r.plan === 'G1'), q = s.goals && s.goals.quarter;
+  if (goalRow && q && typeof q.text === 'string' && q.text.trim()) { values[goalRow.id] = q.text; if (goalRow.due && (q.endsOn || q.founderUpdatedAt)) values[goalRow.due.id] = q.endsOn || ''; }
+  const all = milestoneSource(s, page, c), live = all.filter(m => !m.archivedAt);
+  const stored = storedNextActionOf(s, page, c), na = nextActionView(stored, live, today);
+  const nextRow = rows.find(r => r.plan === 'G5');   // 與 storedNextActionOf 同一欄（嚴重缺陷 L1-17：不按旗標找，舊資料旗標放錯欄亦不會寫錯欄）
+  if (nextRow && stored) { values[nextRow.id] = na.missingAction ? '' : na.actionText; if (nextRow.due && na.actionDate) values[nextRow.due.id] = na.actionDate; }
+  const done = [], retired = [];
+  for (const m of pageMs) {
+    const sm = all.find(x => x.id === m.id); if (!sm) continue;
+    if (sm.state === 'done') done.push(m.id);
+    if (sm.archivedAt || sm.pathStatus === 'retired') retired.push(m.id);
+    const target = sm.targetDate || sm.targetText;
+    if (m.target && m.target.id && target) values[m.target.id] = target;
+  }
+  const rank = id => { const sm = all.find(x => x.id === id); return sm && Number.isFinite(sm.order) ? sm.order : Infinity; };
+  const order = baseOrder.map((id, i) => [id, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
+  const nextActionMilestone = (stored && stored.milestoneId) || c.nextActionMilestone || '';
+  const owner = nextActionMilestone && !ids.includes(nextActionMilestone) ? all.find(x => x.id === nextActionMilestone) : null;
+  const next = stored ? { missing: na.missingAction, pendingUpdate: na.pendingUpdate, completedLink: na.completedLink, staleDate: na.staleDate, date: na.actionDate,
+    outside: owner ? { short: owner.short || owner.title || '', retired: !!(owner.archivedAt || owner.pathStatus === 'retired') } : null } : null;
+  return { values, infoList, missing: missingOf(), order, nextActionMilestone, nextRowId: nextRow ? nextRow.id : '', done, retired, next, fromLedger: true };
+}
+
 // 深度檢查（規劃書 3.3，唯一計算處）：五條「為甚麼」都有答案、而且只靠假設（AI 推斷、未有文件或你的答案作來源）的不多於三條＝已深化；
 // 否則待深化。你答過嘅（founderText）同文件寫明嘅算有來源；冇五條就當未答齊。
 export function depthOf(items) {
@@ -684,6 +768,14 @@ function modelDisplay(DIR, cert) {
   const fallback = [...new Set(Object.entries(selected).filter(([role, s]) => seen[role]?.fallback && s.candidate.model === seen[role].requested).map(([, s]) => NAMES.t('aiModelFallback', { model: s.name })))];
   return { models: NAMES.t('aiModelsLine', { everyday: selected.everyday.name, teams, judge: selected.judge.name }), modelWarnings: fallback, modelNotice: readJSON(path.join(DIR.ledger, 'model-notice.json'), null) };
 }
+// 目標及期限的現行值（公司概覽頁及 Zero 提議題共用；J2 W1 由 dashboardState 抽出，行為不變）：
+// 帳本的目標（例如每月覆核改寫的文字）沒有期限時，期限回落到已確認的公司概覽；創辦人自己改過而留空期限則照留空
+export function quarterGoalOf(page, confirmed, state, values = page ? registryValues(page, confirmed) : {}) {
+  const goalRow = page && page.glance && (page.glance.rows || []).find(r => r.plan === 'G1');
+  const pageQuarter = goalRow ? { text: String(values[goalRow.id] ?? goalRow.value), endsOn: goalRow.due ? String(values[goalRow.due.id] ?? goalRow.due.value ?? '') : '' } : null;
+  const q = state && state.goals && state.goals.quarter;
+  return q ? { ...q, endsOn: q.endsOn || (q.founderUpdatedAt ? '' : pageQuarter ? pageQuarter.endsOn : '') } : pageQuarter;
+}
 export function dashboardState(DIR, extra = {}) {
   const now = extra.now || clockNow();
   const today = dayStart(now);
@@ -691,11 +783,12 @@ export function dashboardState(DIR, extra = {}) {
   const sample = state.demo === true;
   if (sample) state = resolveTimes(state, now);
   else state = applyFounderOps(state, pendingFounderOps(DIR, state));
+  state = withSheetDates(DIR, state);
   const page = readJSON(path.join(DIR.company, 'page.json'), null);
   const confirmed = readJSON(path.join(DIR.ledger, 'confirmed.json'), null);
   const status = readJSON(path.join(DIR.ledger, 'status.json'), { runs: [] });
   const pendingEntries = pendingPacks(DIR), listedPacks = pendingEntries.map(entry => entry.listed);
-  const pendingContext = pendingCtx(state, now, pendingEntries, status.runs || [], listOpen(DIR).filter(item => item.state === 'ready'));
+  const pendingContext = pendingCtx(state, now, pendingEntries, status.runs || [], listShown(DIR).filter(item => item.state === 'ready'));
   const answers = Object.fromEntries(pendingEntries.filter(entry => entry.full).map(entry => [entry.listed.id, entry.answer]));
   const pendingCount = SCHEMA.countPending(pendingEntries.filter(entry => entry.full && brainLane(entry.full) !== 'brain').map(entry => entry.full), answers, pendingContext);
   const sourceIndex = new Map();
@@ -712,18 +805,19 @@ export function dashboardState(DIR, extra = {}) {
   const overviewCurrent = overviewIsCurrent(page, confirmed);
   const overviewPending = !!page?.page?.id && !overviewCurrent;
   const company = { name: co.name || '', initials: co.initials || '', logo: (companyLogo(DIR) || {}).v || 0, oneLiner: co.oneLiner || '', ready: !!(page || state.company), confirmed: overviewCurrent && !!(confirmed || (state.intake && state.intake.state === 'complete')),
-    ...(biz && BIZ_TYPES[biz.type] ? { bizType: biz.type } : {}) };
+    ...(biz && BIZ_TYPES[biz.type] ? { bizType: biz.type } : {}),
+    // G4：公司資料清單的修改（已套用未合併的創辦人操作）；公司概覽頁、「複製公司資料」及 ask.mjs --brief 全文經此讀現行值
+    ...(co.info && typeof co.info === 'object' ? { info: co.info } : {}) };
   const values = page ? registryValues(page, confirmed) : {};
-  const goalRow = page && page.glance && (page.glance.rows || []).find(r => r.plan === 'G1');
   const nextRow = page && page.glance && (page.glance.rows || []).find(r => r.plan === 'G5');
-  const pageQuarter = goalRow ? { text: String(values[goalRow.id] ?? goalRow.value), endsOn: goalRow.due ? String(values[goalRow.due.id] ?? goalRow.due.value ?? '') : '' } : null;
-  // 逐欄合併：帳本的目標（例如每月覆核改寫的文字）沒有期限時，期限回落到已確認的公司概覽
-  const goals = state.goals ? { ...state.goals, quarter: state.goals.quarter ? { ...state.goals.quarter, endsOn: state.goals.quarter.endsOn || (pageQuarter ? pageQuarter.endsOn : '') } : pageQuarter } : { quarter: pageQuarter };
+  const quarter = quarterGoalOf(page, confirmed, state, values);
+  const goals = state.goals ? { ...state.goals, quarter } : { quarter };
   const money = moneyView(DIR, { today: ymd(today), full: false });
-  const storedNextAction = (state.company && state.company.nextExternalAction) || (nextRow ? { text: String(values[nextRow.id] ?? nextRow.value), milestoneId: confirmed && confirmed.nextActionMilestone || nextRow.flagTo || '' } : null);
+  const storedNextAction = storedNextActionOf(state, page, confirmed, values);
 
   /* 里程碑 */
-  let milestones = (Array.isArray(state.milestones) && state.milestones.length ? state.milestones : milestonesFromPage(page, confirmed)).map(m => ({ ...m, sources: sourcesOf('milestone', m.id) }));
+  // J1 單元 15：與交給 Zero 的公司概覽同一來源（milestoneSource）
+  let milestones = milestoneSource(state, page, confirmed).map(m => ({ ...m, sources: sourcesOf('milestone', m.id) }));
   const currentOpId = (item, field) => { const h = (item.history || []).findLast(entry => entry.field === field && !entry.stale); return h?.source?.kind === 'op' && h.source.id ? { opId: h.source.id } : {}; };
   const archivedMilestones = milestones.filter(m => m.archivedAt).map(m => ({ ...m, ...currentOpId(m, 'archivedAt') }));
   milestones = milestones.filter(m => !m.archivedAt);
@@ -739,7 +833,7 @@ export function dashboardState(DIR, extra = {}) {
   // 假設清單：帳本有就照帳本（級別只由你確認改），冇就由公司概覽列出（全部「假設」級）
   const asList = state.company && Array.isArray(state.company.assumptions) ? state.company.assumptions : assumptionsFromPage(page);
   const ACTED = ['did', 'paid', 'stuck'];
-  const assumptions = { list: asList.map(a => ({ id: a.id, text: a.text, grade: a.grade || 'guess', status: a.status || 'open', changedAt: a.changedAt || '', sources: sourcesOf('assumption', a.id), ...(a.status === 'dropped' ? currentOpId(a, 'status') : {}) })), guess: asList.filter(a => (a.grade || 'guess') === 'guess').length, acted: asList.filter(a => ACTED.includes(a.grade)).length };
+  const assumptions = { list: asList.map(a => { const last = a.history?.findLast(h => h.field === 'status' && !h.stale); return { id: a.id, text: a.text, grade: a.grade || 'guess', status: a.status || 'open', changedAt: a.changedAt || '', sources: sourcesOf('assumption', a.id), ...(a.status === 'dropped' ? currentOpId(a, 'status') : {}), ...(a.status === 'dropped' && last?.source?.kind === 'overview' && last.to === 'dropped' ? { droppedBy: 'overview' } : {}) }; }), guess: asList.filter(a => (a.grade || 'guess') === 'guess').length, acted: asList.filter(a => ACTED.includes(a.grade)).length };
   const orderUnconfirmed = lines.filter(ln => !milestones.some(m => (m.lineId || 'main') === ln.id && m.pathStatus === 'confirmed') && milestones.some(m => (m.lineId || 'main') === ln.id)).map(ln => ln.id);
   for (const m of milestones) {
     m.lineId = m.lineId || 'main';
@@ -760,13 +854,8 @@ export function dashboardState(DIR, extra = {}) {
 
   // 下一個對外動作：只有明確日期才作逾期判定；舊資料沒有日期時維持原有顯示。
   const activeMilestones = milestones.filter(m => m.pathStatus === 'confirmed' && m.state !== 'done').sort((a, b) => (a.state === 'active' ? -1 : 0) - (b.state === 'active' ? -1 : 0) || (a.order || 0) - (b.order || 0));
-  const linkedMilestone = storedNextAction && milestones.find(m => m.id === storedNextAction.milestoneId);
-  const actionText = String(storedNextAction && storedNextAction.text || '').trim();
-  const actionDate = isDay(storedNextAction && storedNextAction.date) ? storedNextAction.date : '';
-  const cancelled = !!(storedNextAction && storedNextAction.cancelledAt);
-  const missingAction = !actionText || cancelled;
-  const completedLink = !!(linkedMilestone && linkedMilestone.state === 'done');
-  const staleDate = !!(actionDate && parseDay(actionDate) < today);
+  // J1 單元 15：與交給 Zero 的公司概覽同一判斷（nextActionView）
+  const { linkedMilestone, actionText, actionDate, cancelled, missingAction, completedLink, staleDate } = nextActionView(storedNextAction, milestones, today);
   const suggestedMilestone = activeMilestones[0] || null;
   const suggestion = (missingAction || completedLink) && suggestedMilestone && String(suggestedMilestone.event || suggestedMilestone.short || '').trim()
     ? { text: String(suggestedMilestone.event || suggestedMilestone.short).trim(), milestoneId: suggestedMilestone.id, milestone: suggestedMilestone.short || suggestedMilestone.title || '' } : null;
@@ -792,7 +881,7 @@ export function dashboardState(DIR, extra = {}) {
   const openPackIds = new Set(packs.map(p => p.id));
   // 負責人（約定）：owner 為 'founder'／'ai'／成員編號。「由人處理」＝創辦人或成員；成員離開後工作歸創辦人名下顯示，owner 不改寫
   const actorsList = ((state.company || {}).actors) || [], human = t => ownerKind(t.owner) !== 'ai';
-  const founderDone = t => t.status === 'done' && (!human(t) || t.confirmedBy === 'founder');
+  const founderDone = t => t.status === 'done' && !(t.needsAcceptance && !t.acceptedBy) && (!human(t) || t.confirmedBy === 'founder');   // 要驗收而未驗收的不算完成（同 schema.js unifiedStatus）
   const msOrder = id => { const m = milestones.find(x => x.id === id); return m ? (m.order || ((milestones.find(x => x.id === m.branchFrom) || {}).order || 50) + 0.5) : 99; };
   // 等候乜：另一項工作、你一個決定、你一個現實行動、外部回覆（可附預計日期）；做咗／答咗／收到就唔再等
   function waitOf(t) {
@@ -816,7 +905,7 @@ export function dashboardState(DIR, extra = {}) {
     if (t.longWait && t.longWait.weeks) return { rule: 2, key: String(99 - t.longWait.weeks).padStart(3, '0'), text: (t.longWait.who || '對方') + '通常需要約 ' + t.longWait.weeks + ' 星期才作決定，須及早開始' };
     if (t.riskTest) return { rule: 3, key: '', text: '測試關鍵假設「' + t.riskTest + '」：假設不成立則整個生意模式不成立' };
     const ord = msOrder(t.milestoneId);
-    return { rule: 4, key: String(Math.round(ord * 10)).padStart(4, '0') + String(t.updatedAt || ''), text: t.milestoneId ? '按路線次序（' + (msTitle(t.milestoneId) || '') + '）' : t.capabilityId ? '能力建設，按次序' : '臨時工作，按提交先後' };
+    return { rule: 4, key: String(Math.round(ord * 10)).padStart(4, '0') + String(t.updatedAt || ''), text: t.milestoneId ? '按路線次序（' + (msTitle(t.milestoneId) || '') + '）' : t.capabilityId ? '其他工作，按次序' : '臨時工作，按提交先後' };   // R-1 ⑧：能力建設第一版收起（J2-23），字眼改「其他工作」
   }
   const tasks = rawTasks.map(t => {
     let col = COL[t.status];
@@ -830,7 +919,8 @@ export function dashboardState(DIR, extra = {}) {
     return { id: t.id, title: t.title, status: t.status, column: col, sources: sourcesOf('todo', t.id), ...(cancelledAt ? { cancelledAt } : {}), ...(recentlyCancelled ? { recentlyCancelled: true, ...currentOpId(t, 'status') } : {}), milestoneId: t.milestoneId || '', milestone: msTitle(t.milestoneId), adhoc: t.adhoc === true || (!t.milestoneId && !t.capabilityId && !human(t)), capability: !!t.capabilityId,
       owner: human(t) ? 'founder' : 'ai', teammateId: human(t) ? '' : t.teammateId || '', ...(ov && ov.kind === 'team' ? { assigneeId: ov.actorId, assignee: ov.name, ...(ov.paused ? { assigneePaused: true } : {}) } : {}), ...(ov && ov.left ? { ownerLeft: true, formerOwner: ov.name } : {}), dueAt: t.dueAt || '', scenarioId: t.scenarioId || '', prepFor: [].concat(t.prepFor || []).map(id => (byTask[id] || {}).title).filter(Boolean),
       wait: wait && !wait.done ? wait : null, ready: !(wait && !wait.done) && !founderDone(t) && col !== 'review', why,
-      teammate: human(t) ? (ov && ov.kind === 'team' ? ov.name : '你') : titleOf((state.teammates || []).find(x => x.id === t.teammateId)), next: t.next || '', updatedAt: t.updatedAt || '', packId: t.packId || '', waitingFor: t.waitingFor || '', artifact: t.artifactTitle || '' };
+      // U14 遮蔽：工作不顯示崗位卡稱號。
+      teammate: human(t) ? (ov && ov.kind === 'team' ? ov.name : '你') : '', next: t.next || '', updatedAt: t.updatedAt || '', packId: t.packId || '', waitingFor: t.waitingFor || '', artifact: t.artifactTitle || '' };
   }).filter(t => t.column || t.recentlyCancelled).sort((a, b) => ((a.why ? a.why.rule : 9) - (b.why ? b.why.rule : 9)) || String(a.why ? a.why.key : '').localeCompare(String(b.why ? b.why.key : '')));
 
   /* 兩站並行：最多兩站同時進行（試行另計），第二站要你確認 */
@@ -842,10 +932,20 @@ export function dashboardState(DIR, extra = {}) {
   // 呢次工作屬邊項生意大腦：由外殼狀態檔真實記錄讀出（體檢／商機掃描嘅進行中步驟、紅藍對打、情景演練）；冇對應就留空
   const brainItemOf = r => { const st = (r.steps || []).find(s => String(s.key || '').startsWith('brain-') && s.state === 'running'); return st ? String(st.key).slice(6) : r.kind === 'debate' ? 'wargame' : r.noteType === 'practice-prep' || r.noteType === 'debrief' ? 'scenario' : ''; };
   const shellRuns = (status.runs || []).map(r => ({ id: r.id, type: r.kind === 'intake' ? 'inbox' : r.kind === 'note' ? 'inbox' : 'inbox', label: (r.steps || []).find(s => s.key === 'ai')?.label || r.label || String((r.steps || []).find(s => s.key === 'received')?.detail || ''), state: r.state === 'running' ? 'running' : r.state === 'done' ? 'ended' : r.state === 'failed' ? 'failed' : r.state === 'waiting' ? 'waiting' : 'ended',
-    startedAt: r.startedAt, endedAt: r.endedAt || '', lastAt: (r.steps || []).map(x => String(x.at || '')).concat(String(r.startedAt || '')).sort().pop(), summary: r.result && r.result.summary || r.error || '', artifacts: (r.result && r.result.artifacts || []).length, moduleIds: ['ai-week', 'artifacts'], aiStarted: !!(r.steps || []).find(s => s.key === 'ai'), kindRaw: r.kind || '', brainItem: brainItemOf(r) }));
+    startedAt: r.startedAt, endedAt: r.endedAt || '', lastAt: (r.steps || []).map(x => String(x.at || '')).concat(String(r.startedAt || ''), String(r.aiActive || '')).sort().pop(), summary: r.result && r.result.summary || r.error || '', artifacts: (r.result && r.result.artifacts || []).length, moduleIds: ['ai-week', 'artifacts'], aiStarted: !!(r.steps || []).find(s => s.key === 'ai'), aiActive: !!r.aiActive, kindRaw: r.kind || '', brainItem: brainItemOf(r) }));
   // 同一次 run 兩邊都有（排程 run、你送出後嘅 run 都記入帳本）：照用外殼狀態嗰份（名稱、狀態、產出），加上帳本嘅觸發來源同收尾；只喺帳本有嘅（例如跳過嘅排程 run）照帳本
   const ledgerById = Object.fromEntries((Array.isArray(state.runs) ? state.runs : []).map(r => [r.id, r])), shellIds = new Set(shellRuns.map(r => r.id));
-  const runs = [...shellRuns.map(r => { const l = ledgerById[r.id]; return l ? { ...r, type: l.type || r.type, trigger: l.trigger, ending: l.ending, slot: l.slot } : r; }), ...(Array.isArray(state.runs) ? state.runs : []).filter(r => !shellIds.has(r.id))].sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
+  const readReceipt = id => /^R[\w-]{1,40}$/.test(String(id || '')) && DIR.work ? readJSON(path.join(DIR.work, id, 'receipt.json'), null) : null;
+  const runs = [...shellRuns.map(r => { const l = ledgerById[r.id]; return l ? { ...r, type: l.type || r.type, trigger: l.trigger, ending: l.ending, slot: l.slot, ledgerSummary: l.summary || '', ...(l.missedAt ? { missedAt: l.missedAt } : {}), ...(l.briefFor ? { briefFor: l.briefFor } : {}) } : r; }), ...(Array.isArray(state.runs) ? state.runs : []).filter(r => !shellIds.has(r.id)).map(r => ({ ...r }))].sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
+  // J9-11：收尾及「未完成」照 rhythm-lib 一個判斷（頁面照用 r.unfinished）；外殼紀錄的失敗不帶 rejected，帳本的一併計入
+  for (const r of runs) { const l = ledgerById[r.id], basis = l ? { ...r, rejected: !!(r.rejected || l.rejected) } : r; r.ending = runEnding(basis); r.unfinished = runUnfinished(basis); }
+  for (const r of runs) {
+    // 只讀今日每日工作的收據（開工卡及「Zero 交件」只用今日那次；首頁每幾秒讀一次，不為舊日子逐件讀檔）
+    const l = ledgerById[r.id]; if (!l || !Array.isArray(l.items) || !['on-demand', 'rhythm', 'interview'].includes(l.type) || String(l.workDay || l.startedAt || '').slice(0, 10) !== ymd(today)) continue;
+    r.items = l.items.map((item, index) => { const workId = String(item.workId || (index ? l.id + '-i' + (index + 1) : l.id)); const rc = readReceipt(workId) || {}; return { n: index + 1, workId, ending: item.ending || '', summary: String(rc.summary || ''), hasDelivery: (Array.isArray(rc.artifacts) && rc.artifacts.some(a => a && isOutputMd(a.file))) || (Array.isArray(rc.founderNext) && rc.founderNext.some(x => String(x || '').trim())), accept: deliveryAcceptState((Array.isArray(state.tasks) ? state.tasks : []).find(t => t && t.id === (item.taskId || rc.taskId)), workId) }; });
+    r.outputs = r.items.filter(i => i.ending === 'artifact').length;
+    const start = Date.parse(l.startedAt), end = Date.parse(l.endedAt); if (Number.isFinite(start) && Number.isFinite(end) && end >= start) r.seconds = Math.round((end - start) / 1000);
+  }
   const running = runs.find(r => r.state === 'running');
 
   /* 事件 */
@@ -861,14 +961,17 @@ export function dashboardState(DIR, extra = {}) {
         const linked = record.counterpartId || moneyForPeople.links[record.payerKey];
         return record.dir === 'in' && !record.refund && record.category !== 'funding' && !hasEvidence(record) && linked === id;
       });
-      return { ...prospect, money: { ...paid, needsEvidence } };
+      return { ...prospect, fromMerge: actorIds.filter(a => a && a.id !== id && resolveActorId(actorIds, a.id) === id).map(a => a.name), money: { ...paid, needsEvidence } };
     }) };
   };
   if (Array.isArray(brain.items)) brain.items = brain.items.map(item => item && item.id === 'pipeline' ? { ...item, detail: enrichProspects(item.detail) } : item);
   // 結果卡意見事件：標題用現時顯示版嘅卡名（帳本原文唔改；卡名改寫過都一致）
   const fbTitle = e => { const f = e.type === 'input' && /^你對「.*」的意見：/.test(String(e.title || '')) && brain && brain.feedback && brain.feedback[(e.relatedIds || [])[0]];
     return f && f.title ? { ...e, title: '你對「' + (f.itemName ? f.itemName + '：' : '') + f.title + '」的意見：' + String(e.title).replace(/^你對「.*」的意見：/, '') } : e; };
-  const events = (Array.isArray(state.events) ? state.events : []).map(fbTitle).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  // J1 流程模擬審查：交入時沒有確實日子的事，事件標題內的日子標「日期屬假定」（帳本原文唔改）
+  const inputById = new Map((Array.isArray(state.inputs) ? state.inputs : []).filter(Boolean).map(i => [i.id, i]));
+  const assumedTitle = e => { if (!e || e.type !== 'input') return e; const id = [...(e.relatedIds || []), ...(e.source && e.source.kind === 'input' ? [e.source.id] : [])].find(x => inputById.has(x)); const t = id ? markAssumedDay(e.title, inputById.get(id)) : e.title; return t === e.title ? e : { ...e, title: t }; };
+  const events = (Array.isArray(state.events) ? state.events : []).map(fbTitle).map(assumedTitle).sort((a, b) => String(b.at).localeCompare(String(a.at)));
   // 只記錄（冇開 AI）嘅外殼工作唔算 AI 事件：佢哋已經記咗做創辦人輸入
   for (const r of shellRuns) if ((r.state === 'ended' || r.state === 'failed') && r.aiStarted) events.push({ id: 'ev-' + r.id, at: r.endedAt || r.startedAt, actor: 'ai', type: 'run', title: (r.state === 'failed' ? 'Zero 工作未完成：' : 'Zero 完成工作：') + (r.label || ''), relatedIds: [r.id], moduleIds: ['ai-week', 'artifacts'] });
   events.sort((a, b) => String(b.at).localeCompare(String(a.at)));
@@ -889,20 +992,24 @@ export function dashboardState(DIR, extra = {}) {
   // 排程狀態（系統頁）：邊個負責按時叫 AI 開工、上次實際觸發、下次開工；作業系統排程未安裝就冇「下次」
   const schedMark = sample ? null : scheduleMark(DIR);
   const scheduler = sample ? 'demo' : extra.scheduler === 'sim' ? 'sim' : schedMark && schedMark.mode === 'server' ? 'server' : schedMark && schedMark.mode !== 'stopped' ? 'os' : 'none';
-  const lastSched = (Array.isArray(state.runs) ? state.runs : []).filter(r => r.trigger === 'schedule').sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt))).pop() || null;
+  // 嚴重缺陷 GAP-03（系統頁同一病）：只處理收件的排程工作不當「上次排程」
+  const lastSched = (Array.isArray(state.runs) ? state.runs : []).filter(r => r && r.trigger === 'schedule' && r.type !== 'inbox').sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt))).pop() || null;
   const st = extra.schedStatus || null;
   // 舊式工作冇讀回實際排程，唔講下次時間；存在與否只影響文字
   const legacyLive = !!(st && st.ok && st.registered);
-  const ranToday = (Array.isArray(state.runs) ? state.runs : []).some(r => r && r.trigger === 'schedule' && r.slot === ymd(now));
-  const nextAt = scheduler !== 'none' && scheduler !== 'os' ? nextRunAt(rhythmOf(state), now, { ranToday }) : null;
+  const ranToday = (Array.isArray(state.runs) ? state.runs : []).some(r => isSlotRun(r, ymd(now)));
+  // 嚴重缺陷 K-11：暫停（創辦人暫停或自動停止）時不算下一次開工；系統頁按 paused 寫明恢復前不會自動開工
+  const schedulePaused = !!(state.health && (state.health.pausedByFounder || state.health.autoStopped));
+  const nextAt = !schedulePaused && scheduler !== 'none' && scheduler !== 'os' ? nextRunAt(rhythmOf(state), now, { ranToday }) : null;
   const osSched = scheduler === 'os' ? { legacy: !schedMark.mode, confirmed: legacyLive, name: schedMark.name || '', cadence: schedMark.cadence || 'daily', runTime: schedMark.runTime || '', registeredAt: schedMark.registeredAt || '', startWhenAvailable: st && st.registered ? !!st.startWhenAvailable : !!schedMark.startWhenAvailable,
     stale: scheduleStale(schedMark, rhythmOf(state)), osNext: (st && st.next) || schedMark.nextRunAt || '', osLast: (st && st.last) || '', osLastResult: st && st.last ? st.lastResult : null, missing: !!(st && st.ok && !st.registered) } : null;
   const cleanupPending = !!(schedMark && schedMark.mode === 'stopped');
-  const schedulePaused = !!(state.health && (state.health.pausedByFounder || state.health.autoStopped));
-  const due = scheduleEligibility(rhythmOf(state), now, { enabled: scheduler === 'server', sample, aiReady: !!cert, paused: schedulePaused || overviewPending, recorded: day => (Array.isArray(state.runs) ? state.runs : []).some(r => r && r.trigger === 'schedule' && r.slot === day), approvedAt: scheduler === 'server' ? schedMark.approvedAt : '', updatedAt: scheduler === 'server' ? rhythm?.updatedAt : '' });
-  const rhythmInfo = { scheduler, os: osSched, autostart: scheduler === 'server' ? { enabled: !!(schedMark.autostart && schedMark.autostart.enabled) && !(st && st.ok && st.autostart && !st.autostart.registered), registered: !!(st && st.autostart && st.autostart.registered) } : { enabled: false, registered: cleanupPending ? null : false }, cleanupPending, overviewPending, ranToday, catchUp: due.catchUp, catchUpAt: due.catchUp ? localIso(due.slot) : '', nextRunAt: nextAt ? localIso(nextAt) : '', lastScheduleAt: lastSched ? lastSched.startedAt : '', lastSchedule: lastSched ? { state: lastSched.state, skipReason: lastSched.skipReason || '', ending: lastSched.ending || '', rejected: !!lastSched.rejected, rejectReason: lastSched.rejectReason || '', label: lastSched.label || '' } : null };
+  const due = scheduleEligibility(rhythmOf(state), now, { enabled: scheduler === 'server', sample, aiReady: !!cert, paused: schedulePaused || overviewPending, recorded: (day, slot) => slotClosed(state.runs, slot, now), approvedAt: scheduler === 'server' ? schedMark.approvedAt : '', updatedAt: scheduler === 'server' ? rhythm?.updatedAt : '' });
+  const rhythmInfo = { scheduler, paused: schedulePaused, os: osSched, autostart: scheduler === 'server' ? { enabled: !!(schedMark.autostart && schedMark.autostart.enabled) && !(st && st.ok && st.autostart && !st.autostart.registered), registered: !!(st && st.autostart && st.autostart.registered) } : { enabled: false, registered: cleanupPending ? null : false }, cleanupPending, overviewPending, ranToday, catchUp: due.catchUp, catchUpAt: due.catchUp ? localIso(due.slot) : '', nextRunAt: nextAt ? localIso(nextAt) : '', lastScheduleAt: lastSched ? lastSched.startedAt : '', lastSchedule: lastSched ? { state: lastSched.state, skipReason: lastSched.skipReason || '', ending: runEnding(lastSched), unfinished: runUnfinished(lastSched), rejected: !!lastSched.rejected, rejectReason: lastSched.rejectReason || '', label: lastSched.label || '' } : null };
 
   /* 日程：14 日清單與月曆共用同一個資料入口。 */
+  // J3 單元 C（N-093）：「到公司概覽確認」連去公司概覽頁（之前 /dashboard/overview 是公司現況）
+  const OVERVIEW_PAGE = '/proofread.html';
   const actionHref = '/#next-action';
   const rhythmHref = '/dashboard/system?editRhythm=1#sys-rhythm';
   const pathHref = id => '/dashboard/path#' + encodeURIComponent(id);
@@ -922,15 +1029,15 @@ export function dashboardState(DIR, extra = {}) {
       const first = parseDay(interviews.nextOn);
       if (first) for (let d = new Date(first.getFullYear(), first.getMonth(), first.getDate() + 7); d <= to; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7)) if (d >= from && d >= today) add(ymd(d), 'interview', NAMES.d('calInterview'), { href: rhythmHref, action: NAMES.d('calChangeVisit'), planned: true });
     }
-    if (interviews && interviews.lastOn) add(interviews.lastOn, 'interview', NAMES.d('calInterviewDone'), { href: '/dashboard/overview', action: NAMES.d('toOverview'), completed: true });
+    if (interviews && interviews.lastOn) add(interviews.lastOn, 'interview', NAMES.d('calInterviewDone'), { href: OVERVIEW_PAGE, action: NAMES.d('toOverview'), completed: true });
     for (const m of milestones) {
       if (m.pathStatus === 'retired' || m.state === 'done') continue;
       if (m.trial && m.trial.until && !m.trial.verdict) add(m.trial.until, 'trial', NAMES.d('calTrial', { t: m.short }), { milestoneId: m.id, href: pathHref(m.id), action: NAMES.d('calViewPath') });
       if (m.targetDate && m.pathStatus !== 'proposed') add(m.targetDate, 'target', NAMES.d('calTarget', { t: m.short }) + (m.targetDateTentative ? '（' + NAMES.d('tentative') + '）' : ''), { milestoneId: m.id, href: changeTargetHref(m.id), action: NAMES.d('calChangeDate') });
     }
-    if (goals && goals.month && goals.month.endsOn) add(goals.month.endsOn, 'target', NAMES.d('calMonthCheck', { t: goals.month.text }), { href: '/dashboard/overview', action: NAMES.d('toOverview') });
+    if (goals && goals.month && goals.month.endsOn) add(goals.month.endsOn, 'target', NAMES.d('calMonthCheck', { t: goals.month.text }), { href: OVERVIEW_PAGE, action: NAMES.d('toOverview') });
     // 你嘅現實行動（有日子嘅）
-    for (const t of tasks) if (t.status !== 'cancelled' && t.owner === 'founder' && t.dueAt && t.column !== 'done' && t.column !== 'review') add(t.dueAt, 'action', t.title + (/T\d{2}:\d{2}/.test(t.dueAt) ? ' ' + t.dueAt.slice(11, 16) : ''), { taskId: t.id, milestoneId: t.milestoneId, href: changeTaskHref(t.id), action: NAMES.d('calChangeDate'), who: t.assignee ? { kind: 'member', name: t.assignee } : t.ownerLeft ? { kind: 'left', name: t.formerOwner } : { kind: 'me', name: '' } });
+    for (const t of tasks) if (t.status !== 'cancelled' && t.owner === 'founder' && t.dueAt && t.column !== 'done' && t.column !== 'review' && !taskUnderInactiveMilestone(state, t)) add(t.dueAt, 'action', t.title + (/T\d{2}:\d{2}/.test(t.dueAt) ? ' ' + t.dueAt.slice(11, 16) : ''), { taskId: t.id, milestoneId: t.milestoneId, href: changeTaskHref(t.id), action: NAMES.d('calChangeDate'), who: t.assignee ? { kind: 'member', name: t.assignee } : t.ownerLeft ? { kind: 'left', name: t.formerOwner } : { kind: 'me', name: '' } });
     for (const t of todo) if (t.due) add(t.due, 'decision', NAMES.d('calDecision', { t: t.text }), { href: t.href || '/', action: NAMES.d('calGoAnswer') });
     if (includeExternal && actionDate && !cancelled) add(actionDate, 'external', NAMES.d('calExternal', { t: actionText }), { href: actionHref, action: NAMES.d('calExternalAction') });
     return list.sort((a, b) => (b.overdue - a.overdue) || a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind));
@@ -938,7 +1045,8 @@ export function dashboardState(DIR, extra = {}) {
   const horizon = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 14);
   // 清單保留所有逾期項目；已作答同之後每週推算只上月曆
   const sched = calendarItems(new Date(0), horizon).filter(item => !item.planned && !item.completed);
-  if (rhythm && rhythm.runTime && scheduler !== 'none' && (scheduler !== 'os' || legacyLive)) {
+  // 嚴重缺陷 K-11 覆核：暫停時日程清單亦不列下一次開工
+  if (!schedulePaused && rhythm && rhythm.runTime && scheduler !== 'none' && (scheduler !== 'os' || legacyLive)) {
     const shown = scheduler === 'os' ? { ...rhythmOf(state), runCadence: schedMark.cadence || 'daily', runTime: schedMark.runTime || rhythm.runTime, interviewWeekday: schedMark.interviewWeekday || rhythmOf(state).interviewWeekday } : rhythmOf(state);
     const next = nextRunAt(shown, now, { ranToday });
     if (next) sched.push({ date: ymd(next), kind: 'ai', text: NAMES.d('calAiWork', { t: shown.runTime }), overdue: false, href: rhythmHref, action: NAMES.d('calChangeTime'), planned: true });
@@ -956,7 +1064,8 @@ export function dashboardState(DIR, extra = {}) {
   const active = milestones.find(m => m.state === 'active' || m.state === 'waiting' || m.state === 'blocked') || null;
   const trials = milestones.filter(m => m.pathStatus === 'trial');
   const options = (Array.isArray(state.pathOptions) ? state.pathOptions : []).filter(o => o.status === 'open' && !archivedMilestones.some(m => m.id === o.branchFromMilestoneId));
-  const teammates = Array.isArray(state.teammates) ? state.teammates : [];
+  // U14 遮蔽：畫面按沒有崗位卡呈現。
+  const teammates = [];
   const health = { ...(state.health || {}), warnings: [...((state.health || {}).warnings || [])] };
   if (parallel.over) health.warnings.push('有 ' + parallel.count + ' 個里程碑同時進行，超過兩個里程碑上限。請到待決事項決定先暫停哪一個里程碑。');
   else if (!parallel.confirmed) health.warnings.push('第二個里程碑「' + second.short + '」未經你確認已經開始');
@@ -991,7 +1100,8 @@ export function dashboardState(DIR, extra = {}) {
   const activity = {
     now: pick(active && active.state === 'blocked' ? 'blocked' : '', active && active.state === 'waiting' ? 'waiting' : '', lit('now')),
     evidence: pick(lit('evidence')),
-    decisions: pick(todo.some(t => t.state === 'overdue') ? 'blocked' : '', todo.length ? 'waiting' : '', lit('decisions')),
+    // J3 單元 C（N-030）：待決事項有逾期不寫「受阻」（受阻指工作卡住）；照「等待回覆」，該格一行照寫「已逾期 n 日」
+    decisions: pick(todo.length ? 'waiting' : '', lit('decisions')),
     paths: pick(trials.some(m => m.trial && m.trial.overdue) ? 'blocked' : '', options.length ? 'waiting' : '', lit('paths')),
     'ai-week': pick(tasks.some(t => t.column === 'blocked') ? 'blocked' : '', tasks.some(t => t.column === 'waiting') ? 'waiting' : '', lit('ai-week')),
     inputs: pick(awaiting.length ? 'waiting' : '', work.inbox.processing ? 'working' : ''),
@@ -1017,10 +1127,11 @@ export function dashboardState(DIR, extra = {}) {
   const last = extra.lastSeen;
   if (last && last.at) {
     const t = new Date(last.at).getTime();
-    const after = runs.filter(r => new Date(r.startedAt).getTime() > t && r.aiStarted !== false && r.state !== 'skipped');
+    const ran = runs.filter(r => new Date(r.startedAt).getTime() > t && r.aiStarted !== false && r.state !== 'skipped'), after = ran.filter(r => r.state !== 'running' && r.state !== 'waiting' && !r.unfinished), unfinishedN = ran.filter(r => r.unfinished || r.state === 'waiting').length;   // K-14：「完成了 n 次」只計做完的（未完成照 rhythm-lib runUnfinished）
     const msIds = new Set((state.milestones || []).map(m => m.id));
     pathTouched = [...new Set(events.filter(e => (e.type === 'path' || e.type === 'milestone') && new Date(e.at).getTime() > t).flatMap(e => (e.relatedIds || []).filter(id => msIds.has(id))))];
-    since = { at: last.at, awayDays: Number.isFinite(t) ? Math.max(0, daysBetween(new Date(last.at), now)) : 0, runs: after.length, withOutput: after.filter(r => r.artifacts > 0 || (r.ending === 'artifact')).length, waiting: todo.length, latest: (businessEvents.find(e => new Date(e.at).getTime() > t) || {}).title || '' };
+    const catchUpRun = runs.filter(r => r && r.missedAt && r.state !== 'skipped' && new Date(r.startedAt).getTime() > t).sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt))[0];
+    since = { at: last.at, awayDays: Number.isFinite(t) ? Math.max(0, daysBetween(new Date(last.at), now)) : 0, runs: after.length, unfinished: unfinishedN, withOutput: after.filter(r => r.artifacts > 0 || (r.ending === 'artifact')).length, waiting: todo.length, latest: (businessEvents.find(e => new Date(e.at).getTime() > t) || {}).title || '', catchUp: catchUpRun ? { missedAt: catchUpRun.missedAt, startedAt: catchUpRun.startedAt, state: catchUpRun.state === 'running' ? 'running' : catchUpRun.unfinished ? 'failed' : 'done' } : null };   // K-14：只有做完才寫已補做；用合併後紀錄及 rhythm-lib runUnfinished 一個判斷
   }
 
   /* 甲板 */
@@ -1041,13 +1152,13 @@ export function dashboardState(DIR, extra = {}) {
   try { startLines = fs.readFileSync(path.join(DIR.ledger, 'ai-starts.log'), 'utf8').split('\n').filter(Boolean); } catch { }
   const dayKey = ymd(today);
   const startCounts = startLines.length ? countStarts(startLines, dayKey, { runIds: runIdsOfDay(state, dayKey) }) : null;
-  const teleNow = teleOf(runs, rhythm, rhythmInfo, now, state);
-  const unreadN = todo.filter(t => t.type === 'acceptance').length;
+  const teleNow = teleOf(runs, rhythm, rhythmInfo, now, state, startCounts);
+  // 嚴重缺陷 L1-08：與衝刺停閘（pace-lib unreadCount，數所有未答驗收）同一份清單：已延後的驗收照計
+  const unreadN = todo.concat(snoozed).filter(t => t.type === 'acceptance').length;
   const pace = paceView(state, { today: dayKey, counts: startCounts, tele: teleNow, unread: unreadN });
   const stopPack = (pace.zero.autoStopped || pace.zero.paused) && pendingEntries.find(entry => entry.listed.open && ['autoStop', 'paused'].includes(entry.full?.rhythm?.kind));
   pace.zero = { ...pace.zero, autoStopReason: state.health?.autoStopReason || '', ...(stopPack ? { stopPackId: stopPack.listed.id } : {}) };
   const team = teamView(state, { today: dayKey, msTitle, tasks, working: workingTasks, counts: startCounts, actors: actorsList });
-  const readReceipt = id => /^R[\w-]{1,40}$/.test(String(id || '')) && DIR.work ? readJSON(path.join(DIR.work, id, 'receipt.json'), null) : null;
   const deliveries = deliveriesView(state, { today: dayKey, msTitle, readReceipt, todo, pace, openTodo: todo.filter(t => ['decision', 'blocking', 'path', 'autoStop', 'acceptance'].includes(t.type)).length });
 
   return {
@@ -1056,24 +1167,27 @@ export function dashboardState(DIR, extra = {}) {
     ai: { ready: !!cert, label: cert ? cert.label : '', certifiedAt: cert ? cert.certifiedAt : '', ...modelDisplay(DIR, cert), busy: !!extra.busy || !!running, running: running ? { label: running.label, startedAt: running.startedAt } : null },
     lines, orderUnconfirmed, milestones: [...milestones, ...archivedMilestones], assumptions, options, todo, brainTodo, snoozed, schedule: sched, calendar, tasks, parallel,
     brain, people: { ...(() => { const v = peopleView(state, { today: ymd(today) }); return { external: v.external, closed: v.closed, team: v.team }; })(), terms: termsView(state), ownership: ownershipOf(state), gapDays: GAP_DAYS, sync: peopleSyncView(DIR, state) },
-    teammates: teammates.map(t => { const v = team.roles.find(r => r.id === t.id); return { ...t, name: titleOf(t), title: titleOf(t), avatarKind: avatarKindFor(t), lifecycle: lifecycleOf(t), milestones: (t.milestoneIds || []).map(msTitle).filter(Boolean), activity: v ? v.activity : 'idle' }; }),
-    team, pace, deliveries, rolesSync: rolesSyncView(DIR, state),
+    teammates: [],
+    team, pace, deliveries, rolesSync: { state: 'none' },
+    // 乙段單元 7：公司現況今日一頁小卡（dailyCardOf；讀不到即不出卡，不阻整頁）
+    dailyCard: (() => { try { return sample ? null : dailyCardOf(DIR, state, dayKey); } catch { return null; } })(),
     capabilities: Array.isArray(state.capabilities) ? state.capabilities : [],
-    events: events.slice(0, 400), recent: businessEvents.slice(0, 8),
+    // 紀錄頁只交最近 400 件；eventsTotal 供畫面寫明另有幾件較早的（J1 單元 19，N-085）
+    events: events.slice(0, 400), eventsTotal: events.length, recent: businessEvents.slice(0, 8),
     inputs: { unprocessed, awaiting, recent: recentInputs, events: eventInputs, all: inputList(DIR, state, { packs: listedPacks, runs: status.runs || [] }) },
-    interviews, rhythm, rhythmInfo, tele: teleOf(runs, rhythm, rhythmInfo, now, state), sim: extra.sim || null, runs: runs.slice(0, 20), health, activity, deck, work,
+    interviews, rhythm, rhythmInfo, tele: teleNow, itemsToday: { done: (Array.isArray(state.runs) ? state.runs : []).filter(r => r && (r.workDay || workDayOf(r.startedAt)) === dayKey).reduce((n, r) => n + (Array.isArray(r.items) ? countedItems(r.items).length : 0), 0), cap: itemsCapOf(state), pace: paceKey(state) }, sim: extra.sim || null, runs: runs.slice(0, 20), health, activity, deck, work,
     artifacts: (Array.isArray(state.artifacts) ? state.artifacts : []).concat(shellRuns.filter(r => r.artifacts).map(r => ({ title: r.label, runId: r.id, at: r.endedAt || r.startedAt, milestoneId: '' }))).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 6)
   };
 }
 
 /* ---------- 即時微動畫用嘅真數據（規劃書 4.7 (3)）：下次排程 AI 工作、今日 AI 啟動次數、今日用時同費用 ----------
    頁面每秒用本機時鐘重算倒數，唔打網路；冇費用紀錄就唔寫費用。 */
-function teleOf(runs, rhythm, rhythmInfo, now, state = null) {
+function teleOf(runs, rhythm, rhythmInfo, now, state = null, counts = null) {
   const day = localIso(now).slice(0, 10);
   const today = runs.filter(r => String(r.startedAt || '').slice(0, 10) === day && r.aiStarted !== false && r.state !== 'skipped');
   const minutes = Math.round(today.reduce((a, r) => a + Math.max(0, (new Date(r.endedAt || now).getTime() - new Date(r.startedAt).getTime()) / 60000), 0));
   const costed = today.filter(r => r.aiCost && typeof r.aiCost.usd === 'number');
-  return { nextRunAt: (rhythmInfo && rhythmInfo.nextRunAt) || '', starts: today.length, cap: fuseOf(state || { company: { rhythm } }), minutes, usd: costed.length ? Math.round(costed.reduce((a, r) => a + r.aiCost.usd, 0) * 100) / 100 : null };
+  return { nextRunAt: (rhythmInfo && rhythmInfo.nextRunAt) || '', starts: counts ? counts.total : today.length, cap: fuseOf(state || { company: { rhythm } }), minutes, usd: costed.length ? Math.round(costed.reduce((a, r) => a + r.aiCost.usd, 0) * 100) / 100 : null };
 }
 
 /* ---------- 作業網資料（設計稿 2026-10-28 第 3 節；唯一定義處）：頁面只畫、唔推斷 ----------
@@ -1133,7 +1247,8 @@ function buildTodoLists(DIR, { state, milestones, company, page, now }) {
   if (sm && !sm.mode && !state.demo) add({ id: 'schedule-legacy', type: 'order', text: NAMES.ui.schedLegacyTodo, milestoneId: '', milestone: '', rec: NAMES.ui.schedReRegister, due: '', askedAt: '', waited: 0, overdueDays: 0, lane: 'main', state: 'open', href: '/dashboard/system', kind: 'schedule' });
   else if (scheduleStale(sm, rhythmOf(state))) { const r = rhythmOf(state); add({ id: 'schedule-stale', type: 'order', text: NAMES.t('schedStaleTodo', { t: r.runTime }), milestoneId: '', milestone: '', rec: NAMES.ui.schedReRegister, due: '', askedAt: '', waited: 0, overdueDays: 0, lane: 'main', state: 'open', href: '/dashboard/system', kind: 'schedule' }); }
   if (sm && sm.mode === 'stopped' && !state.demo) add({ id: 'schedule-cleanup', type: 'order', text: NAMES.ui.schedCleanupTodo, milestoneId: '', milestone: '', rec: NAMES.ui.schedRemoveAgain, due: '', askedAt: sm.stoppedAt || '', waited: 0, overdueDays: 0, lane: 'main', state: 'open', href: '/dashboard/system', kind: 'schedule' });
-  const lastSchedule = (Array.isArray(state.runs) ? state.runs : []).filter(r => r.trigger === 'schedule').sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt))).pop();
+  // 嚴重缺陷 GAP-03：只做收件的排程工作不算，否則每日工作因 AI 工具更新跳過後，一次收件就令「請重新認證」待辦消失
+  const lastSchedule = (Array.isArray(state.runs) ? state.runs : []).filter(r => r && r.trigger === 'schedule' && r.type !== 'inbox').sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt))).pop();
   const certAt = (readJSON(path.join(DIR.ledger, 'adapter-cert.json'), null) || {}).certifiedAt || '';
   if (lastSchedule && lastSchedule.skipReason === 'adapterVersionChanged' && !(certAt && new Date(certAt) > new Date(lastSchedule.startedAt))) add({ id: 'schedule-recertify', type: 'order', text: NAMES.ui.schedRecertifyTodo, milestoneId: '', milestone: '', rec: NAMES.ui.schedRecertify, due: '', askedAt: lastSchedule.startedAt || '', waited: 0, overdueDays: 0, lane: 'main', state: 'open', href: '/dashboard/system', kind: 'schedule' });
   if (company.ready && !company.confirmed) { const at = page && page.page && page.page.preparedAt || ''; add({ id: 'overview', type: 'order', text: '公司概覽及里程碑次序待確認', milestoneId: '', milestone: '', rec: '按 Zero 建議次序', due: '', askedAt: at, waited: at ? daysBetween(parseDay(at) || today, today) : 0, overdueDays: 0, lane: 'main', state: 'open', href: '/proofread.html', kind: 'overview' }); }
@@ -1162,8 +1277,9 @@ function pendingPacks(DIR) {
     const answerKey = fileKey(String(p.id));
     if (!answerCache.has(answerKey)) answerCache.set(answerKey, loadAnswers(DIR, p.id));
     const answer = answerCache.get(answerKey), a = answer.answers;
-    const merge = factMergeOn(), visible = q => !a[q.id] && (!merge || !q.closed);
-    const answered = p.questions.filter(q => a[q.id]).length;
+    const legacyRoles = Object.hasOwn(p, 'rolesSync');   // J2 U14：舊崗位確認題包當已完結（與 ask-lib listPacks 相同）
+    const merge = factMergeOn(), visible = q => !legacyRoles && !a[q.id] && (!merge || !q.closed);
+    const answered = legacyRoles ? p.questions.length : p.questions.filter(q => a[q.id]).length;
     const closed = merge ? p.questions.filter(q => q && q.closed && !q.revisedBy) : [];
     const listed = { id: p.id, title: p.title, askedBy: p.askedBy, askedAt: p.askedAt, total: p.questions.length, answered, open: p.questions.filter(visible).length, urgent: p.questions.some(q => visible(q) && (q.effect === 'now' || q.conflict)), fromRun: p.fromRun || null, helpForPackId: p.help && p.help.packId || '', isHelp: !!p.help, ...(merge && closed.length ? { closed } : {}) };
     let full = null;
@@ -1205,7 +1321,7 @@ export function pendingContext(DIR, now = clockNow()) {
   if (state.demo === true) state = resolveTimes(state, now);
   else state = applyFounderOps(state, pendingFounderOps(DIR, state));
   const entries = pendingPacks(DIR), runs = (readJSON(path.join(DIR.ledger, 'status.json'), { runs: [] }) || {}).runs || [];
-  const minutesDrafts = listOpen(DIR).filter(item => item.state === 'ready');
+  const minutesDrafts = listShown(DIR).filter(item => item.state === 'ready');
   return { state, ctx: pendingCtx(state, now, entries, runs, minutesDrafts), listed: entries.map(entry => entry.listed) };
 }
 export function pendingSummary(DIR, now = clockNow()) {
@@ -1213,7 +1329,7 @@ export function pendingSummary(DIR, now = clockNow()) {
   if (state.demo === true) state = resolveTimes(state, now);
   else state = applyFounderOps(state, pendingFounderOps(DIR, state));
   const entries = pendingPacks(DIR), runs = (readJSON(path.join(DIR.ledger, 'status.json'), { runs: [] }) || {}).runs || [];
-  return pendingFrom(state, now, entries, runs, listOpen(DIR).filter(item => item.state === 'ready'));
+  return pendingFrom(state, now, entries, runs, listShown(DIR).filter(item => item.state === 'ready'));
 }
 // Founder Desk 待決事項用（唔使計成個監察台）
 export function pendingTodo(DIR, now = clockNow()) {
@@ -1266,11 +1382,13 @@ function workOf({ shellRuns, ledgerRuns, sample, busy, observed, observeFolders,
   const sessions = [];
   for (const r of shellRuns.filter(r => r.state === 'running')) {
     const stale = now.getTime() - new Date(r.lastAt || r.startedAt).getTime() > STALE_MS;
+    // J2 過關第 3 點：外殼程序在跑而沒有開 AI（只做機械步驟、Zero 停着等你、跳過）不算工作中；外殼開 AI 期間在開工標 aiActive（run.mjs runAI）
+    if (busy && !stale && !r.aiActive) continue;
     sessions.push({ key: 'run-' + r.id, host: 'shell', kind: 'run', state: busy && !stale ? 'working' : 'unknown', title: r.label || 'Zero 團隊工作', latestRequest: '',
       lastActiveAt: r.lastAt || r.startedAt, reason: !busy ? 'Zero 團隊程序已停止，等待收尾' : stale ? '15 分鐘內沒有新進度' : 'Zero 團隊正在處理', taskIds: [], moduleIds: r.moduleIds || [], runKind: r.type, brainItem: r.brainItem || '' });
   }
   // 帳本嘅運行中 run：示範照計（虛構）；真資料要外殼程序仍在先算工作中，同一次 run 唔重複計
-  for (const r of ledgerRuns.filter(r => r.state === 'running' && (sample || busy) && !sessions.some(x => x.key === 'run-' + r.id))) {
+  for (const r of ledgerRuns.filter(r => r.state === 'running' && (sample || busy) && !shellRuns.some(x => x.id === r.id) && !sessions.some(x => x.key === 'run-' + r.id))) {
     sessions.push({ key: 'run-' + r.id, host: 'shell', kind: 'run', state: 'working', title: r.label || 'Zero 團隊工作', latestRequest: '', lastActiveAt: r.startedAt || '',
       reason: 'Zero 團隊正在處理', taskIds: Array.isArray(r.taskIds) ? r.taskIds : [], moduleIds: r.moduleIds || [] });
   }
@@ -1297,13 +1415,28 @@ function workOf({ shellRuns, ledgerRuns, sample, busy, observed, observeFolders,
   };
 }
 
-/* ---------- 「你上次嚟之後」：伺服器喺本機打開監察台首頁時寫（唯一覆寫） ---------- */
+/* ---------- 「你上次嚟之後」：伺服器喺本機打開監察台首頁時寫（唯一覆寫） ----------
+   J2 U11（N-016；需求 F01「不可因重新載入而清走」）：last-seen.json 記 at（最近一次在頁面的時間：打開時，及公司現況頁開着時每分鐘最多一次）
+   及 since（今次「上次離開之後」的基準）。打開時距上次 at 不足 30 分鐘，當作同一次查看（重新載入、轉頁再回來），基準不變；否則以上次 at 作新基準。 */
+export const SEEN_SAME_VISIT_MS = 30 * 60000;
+const seenFile = DIR => path.join(DIR.data, 'founder', 'desk', 'last-seen.json');
 export function touchLastSeen(DIR, version) {
-  const f = path.join(DIR.data, 'founder', 'desk', 'last-seen.json');
-  const prev = readJSON(f, null);
+  const f = seenFile(DIR), prev = readJSON(f, null), now = clockNow();
+  const prevAt = prev && prev.at ? new Date(prev.at).getTime() : NaN, gap = now.getTime() - prevAt;
+  const since = Number.isFinite(prevAt) && gap >= 0 && gap < SEEN_SAME_VISIT_MS ? (prev.since || prev.at) : (prev && prev.at) || null;
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, JSON.stringify({ at: localIso(), version }));
-  return prev;
+  fs.writeFileSync(f, JSON.stringify({ at: localIso(now), version, ...(since ? { since } : {}) }));
+  return since ? { at: since, version: prev.version } : null;
+}
+// 公司現況頁開着時的讀回：每分鐘最多一次更新 at，不改基準；未曾打開過（沒有檔）不寫。
+// 距上次 at 已滿 30 分鐘（分頁收起或電腦睡了才再讀回）當作新一次查看：以上次 at 作新基準，回傳 { at: 新基準 } 給伺服器更新；否則回傳 null
+export function touchSeenActive(DIR) {
+  const f = seenFile(DIR), prev = readJSON(f, null), now = clockNow();
+  const prevAt = prev && prev.at ? new Date(prev.at).getTime() : NaN, gap = now.getTime() - prevAt;
+  if (!Number.isFinite(prevAt) || gap < 60000) return null;
+  const fresh = gap >= SEEN_SAME_VISIT_MS, since = fresh ? prev.at : prev.since;
+  fs.writeFileSync(f, JSON.stringify({ ...prev, at: localIso(now), ...(since ? { since } : {}) }));
+  return fresh ? { at: since, version: prev.version } : null;
 }
 
 /* ---------- 交給 Zero 的事（0.40.0）：狀態判斷只在 inputStatus（唯一定義處）；首頁、回饋卡、真實進展頁全部只用它的結果 ----------
@@ -1313,15 +1446,15 @@ export function touchLastSeen(DIR, version) {
    回傳 { code, tag, button, steps, open, total, answered, packGone, applying, failed, legacy, textless, source }。 */
 export const INPUT_VIA = ['event', 'doc', 'debrief', 'adhoc', 'order'];
 const hasDetail = i => !!(i.read || i.reason || (Array.isArray(i.effects) && i.effects.some(e => e && (e.before || e.after || e.dueAt))));
-export function inputStatus(input, { pack = null, answers = {}, runs = [], said = '' } = {}) {
+export function inputStatus(input, { pack = null, answers = {}, runs = [], said = '' } = {}) {   // 待定清單 23b：「不採用」（how: skip）的效果不算改動
   const i = input || {}, ref = String(i.id || '').replace(/^in-/, '');
   const mine = (Array.isArray(runs) ? runs : []).filter(r => r && r.kind === 'note' && r.ref === ref);
   const last = mine[0] || null;
-  const effects = Array.isArray(i.effects) ? i.effects.filter(Boolean) : [];
+  const effects = Array.isArray(i.effects) ? i.effects.filter(e => e && e.how !== 'skip' && !e.revertedBy) : [];
   const total = pack && Array.isArray(pack.questions) ? pack.questions.length : 0;
   const answered = pack && total ? pack.questions.filter(q => answers && answers[q.id]).length : 0;
   const open = Math.max(0, total - answered);
-  const base = { open, total, answered, packGone: false, applying: false, failed: false, aiWaiting: false, source: i.source === 'chat' ? 'chat' : 'web', textless: !String(said || '').trim() };
+  const base = { open, total, answered, packGone: false, applying: false, failed: false, aiWaiting: false, pausedWaiting: false, source: i.source === 'chat' ? 'chat' : 'web', textless: !String(said || '').trim() };
   const out = (code, extra) => {
     const tag = { withdrawn: 'inStWithdrawn', working: 'inStWorking', failed: 'inStFailed', awaiting: 'inStAwaiting', updated: 'inStUpdated', noeffect: 'inStNoEffect' }[code];
     const steps = { withdrawn: ['received', 'read', 'withdrawn'], working: ['received', 'read'], failed: ['received', 'read'], awaiting: ['received', 'read', 'confirm'], updated: ['received', 'read', 'confirm', 'changed'], noeffect: ['received', 'read', 'why'] }[code];
@@ -1337,7 +1470,9 @@ export function inputStatus(input, { pack = null, answers = {}, runs = [], said 
   }
   // 未處理：最新一次工作失敗＝未能處理（可重試）；等 AI 設定＝處理中但標明；其餘處理中
   if (last && last.state === 'failed') return out('failed', { failed: true, runId: last.id || '', error: last.error || '' });
-  return out('working', { aiWaiting: !!(last && last.state === 'waiting') });
+  // 2026-12-03 第 3 日（顧問要求驗）：等待有兩個原因——AI 未設定，或你暫停了 Zero（waitingFor paused）；之前一律寫「AI 工具設定完成後…」，暫停時叫人去設定 AI
+  const waiting = !!(last && last.state === 'waiting'), paused = waiting && last.waitingFor === 'paused';
+  return out('working', { aiWaiting: waiting && !paused, pausedWaiting: paused, ...(paused ? { tag: 'inStPaused' } : waiting ? { tag: 'inStAiWait' } : {}) });
 }
 // 只認 data 資料夾內的普通檔：解析後仍在內、本身不是連結、真實路徑也在真實 data 內（不跟隨連結）
 const inside = (base, rel) => { try { const r = path.resolve(base, String(rel || '')), rb = path.resolve(base), lst = fs.lstatSync(r); return !lst.isSymbolicLink() && lst.isFile() && r.startsWith(rb + path.sep) && fs.realpathSync(r).startsWith(fs.realpathSync(rb) + path.sep) ? r : null; } catch { return null; } };
@@ -1348,19 +1483,47 @@ export function noteText(DIR, input) {
   const f = input && input.file ? inside(DIR.data, input.file) : null;
   if (!f) return '';
   const t = fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
-  const body = t.replace(/^kind:[^\n]*\n(?:[a-z]+:[^\n]*\n)*\n?/, '').split(/\n```json/)[0].trim();
+  // J3 單元 C：檔頭鍵名有大楷（例如回覆檔的 shownAt），之前只剝小楷鍵名，令「這張單不對？」及原文一格露出「shownAt: …」
+  const body = t.replace(/^kind:[^\n]*\n(?:[a-zA-Z]+:[^\n]*\n)*\n?/, '').split(/\n```json/)[0].trim();
   return /^（沒有補充）$/.test(body) ? '' : body.slice(0, 4000);
 }
 export function inputFiles(DIR, input) {
   const info = Array.isArray(input.fileInfo) ? input.fileInfo : [];
   return (Array.isArray(input.files) ? input.files : []).map((f, n) => {
     const fi = info.find(x => x && x.file === f) || {};
-    return { n, name: fileLabel(f), openable: !!inside(DIR.data, f), hasText: !!(fi.text && inside(DIR.data, fi.text)), url: fi.url || '', readOn: fi.readOn || '', gkind: fi.kind || '', convert: fi.convert || '' };
+    // J1 單元 14（SYN-G6-1）：PDF 未能讀出的頁，回饋卡照列
+    const unreadPages = (Array.isArray(fi.unreadPages) ? fi.unreadPages : []).filter(p => Number.isInteger(p) && p > 0).slice(0, 200);
+    return { n, name: fileLabel(f), openable: !!inside(DIR.data, f), hasText: !!(fi.text && inside(DIR.data, fi.text)), url: fi.url || '', readOn: fi.readOn || '', gkind: fi.kind || '', convert: fi.convert || '', ...(unreadPages.length ? { unreadPages } : {}) };
   });
 }
 const effectView = e => ({ how: String(e.how || ''), text: String(e.change || ''), before: e.before || '', after: e.after || '', targetKind: e.targetKind || '', targetId: e.targetId || '', dueAt: e.dueAt || '',
-  href: e.targetKind === 'assumption' && e.targetId ? '/dashboard/path' : (e.targetKind === 'milestone' || e.targetKind === 'station') && e.targetId ? '/dashboard/path#station-' + e.targetId : '' });
+  // J1 單元 20（N-074）：假設清單在生意大腦頁（與 desk.js 受影響項目的連結表同一去向），字眼「在生意大腦查看」
+  href: e.targetKind === 'assumption' && e.targetId ? '/dashboard/brain' : (e.targetKind === 'milestone' || e.targetKind === 'station') && e.targetId ? '/dashboard/path#station-' + e.targetId : e.targetKind === 'overview' && e.edit === 'revenue' ? '/proofread.html#edit-revenue' : '',
+  ...(e.targetKind === 'assumption' && e.targetId ? { hrefKey: 'fbOnBrain' } : {}),
+  // J1 單元 18：價錢說法的連結字眼是「改收入一格」（其他連結照舊「在業務路徑查看」）
+  ...(e.targetKind === 'overview' && e.edit === 'revenue' ? { hrefKey: 'fbEditRevenue' } : {}),
+  // J1 單元 17：留在紀錄的雜項原句及創辦人選定的日子（假定的不記），供回饋卡「補一句交 Zero」
+  ...(e.targetKind === 'misc' && typeof e.quote === 'string' && e.quote ? { quote: e.quote.slice(0, 200), ...(/^\d{4}-\d{2}-\d{2}$/.test(String(e.basisDate || '')) ? { basisDate: e.basisDate } : {}) } : {}) });
 const inputDayText = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? `${+m[2]} 月 ${+m[3]} 日` : String(d || ''); };
+// J1 流程模擬審查（2026-11-23）：交入時沒有確實日子（留空或揀「記不起確實日子」）便以收件當日暫代；標題內的日子標「日期屬假定」（帳本照舊，只改顯示）
+const ASSUMED_DAY_VIA = ['event', 'doc'];
+function markAssumedDay(title, input) {
+  if (!input || input.dateAssumed !== true || !ASSUMED_DAY_VIA.includes(input.via) || !input.eventDate) return title;
+  const day = inputDayText(input.eventDate), from = '（' + day + '）';
+  // 確認單日期題揀了確實日子（sheetDate，見 withSheetDates）：以揀定的日子為準，不標假定
+  if (input.sheetDate) return input.sheetDate === input.eventDate ? title : String(title || '').replace(from, '（' + inputDayText(input.sheetDate) + '）');
+  return String(title || '').replace(from, '（' + NAMES.ui.assumedDayNote.replace('{d}', day) + '）');
+}
+// 確認單日期題（「這件事發生在哪天？」）的答案存在該單答案檔的 sheet；帳本的輸入仍記 dateAssumed。顯示前把揀定的確實日子帶入輸入（sheetDate，只供顯示，不寫回帳本）
+function sheetChosenDay(DIR, input, loadAnswers) {
+  if (!input || input.dateAssumed !== true || !input.packId || !ASSUMED_DAY_VIA.includes(input.via)) return '';
+  let a = null; try { a = loadAnswers ? loadAnswers(DIR, input.packId) : readJSON(path.join(DIR.ledger, 'answers', input.packId + '.json'), null); } catch { a = null; }
+  const sh = a && a.sheet; return sh && sh.basisAssumed === false && isDay(String(sh.basisDate || '')) ? sh.basisDate : '';
+}
+export function withSheetDates(DIR, state) {
+  if (!state || !Array.isArray(state.inputs)) return state;
+  return { ...state, inputs: state.inputs.map(i => { const d = sheetChosenDay(DIR, i); return d ? { ...i, sheetDate: d } : i; }) };
+}
 function correctedInputTitle(input) {
   const original = input.title || '', corrections = Array.isArray(input.corrections) ? input.corrections : [];
   const firstDate = corrections.find(c => c?.how === 'date'), firstType = corrections.find(c => c?.how === 'type' && c.by !== 'zero');
@@ -1371,11 +1534,13 @@ function correctedInputTitle(input) {
     ? newType + original.slice(oldType.length) : original;
   const oldDate = firstDate?.from && inputDayText(firstDate.from);
   const newDate = firstDate && input.dateAssumed === true ? NAMES.ui.f03DateUnknown : input.eventDate && inputDayText(input.eventDate);
-  return oldDate && newDate ? title.replace('（' + oldDate + '）', '（' + newDate + '）') : title;
+  if (oldDate && newDate) return title.replace('（' + oldDate + '）', '（' + newDate + '）');
+  return firstDate ? title : markAssumedDay(title, input);
 }
-// 單件視圖：detail＝回饋卡（含原話、問題及答案）；否則列表（首頁、真實進展頁）
+// 單件視圖：detail＝回饋卡（含原話、問題及答案）；否則列表（首頁、紀錄頁輸入清單）
 // ctx：{ packs（listPacks 結果）, runs（status.json runs）, state, loadPack, loadAnswers }
 export function inputView(DIR, input, ctx = {}, { detail = false } = {}) {
+  { const d = input && !input.sheetDate ? sheetChosenDay(DIR, input, ctx.loadAnswers) : ''; if (d) input = { ...input, sheetDate: d }; }
   const lp = input.packId ? (ctx.packs || []).find(p => p.id === input.packId) : null;
   const full = detail && input.packId && ctx.loadPack ? ctx.loadPack(DIR, input.packId) : null;
   const answers = detail && input.packId && ctx.loadAnswers ? (ctx.loadAnswers(DIR, input.packId).answers || {}) : {};
@@ -1388,18 +1553,26 @@ export function inputView(DIR, input, ctx = {}, { detail = false } = {}) {
   const pending = new Set((Array.isArray(state.events) ? state.events : [])
     .filter(e => e?.type === 'inputFix' && Array.isArray(e.relatedIds) && e.relatedIds.includes(input.id))
     .flatMap(e => Array.isArray(e.affected) ? e.affected.filter(a => a && a.id != null && a.id !== '' && !kept.has(a.detailKey)).map(a => a.id) : []));
-  const effects = (Array.isArray(input.effects) ? input.effects : []).filter(Boolean).map(e => ({ ...effectView(e), ...(e.revertedBy ? { reverted: true } : {}), ...(!e.revertedBy && pending.has(e.targetId) ? { fixPending: true } : {}) }));
+  // 主線 C（2026-12-02）：改類型時外殼取消的紀錄，回饋卡照現況寫「已因改類型取消」，不再沿用「留在紀錄」原句
+  const typeOps = new Set((Array.isArray(input.corrections) ? input.corrections : []).filter(c => c?.how === 'type' && c.opId).map(c => c.opId));
+  const cancelledText = e => NAMES.t(e.targetKind === 'money' ? 'fbTypeVoided' : 'fbTypeCancelled', { t: Array.from(String(e.quote || e.change || '').trim()).slice(0, 60).join('') });
+  const effects = (Array.isArray(input.effects) ? input.effects : []).filter(Boolean).map(e => ({ ...effectView(e), ...(e.revertedBy ? { reverted: true } : {}), ...(e.revertedBy && typeOps.has(e.revertedBy) ? { text: cancelledText(e) } : {}), ...(!e.revertedBy && pending.has(e.targetId) ? { fixPending: true } : {}) }));
   const originalTitle = input.title || '', title = correctedInputTitle(input);
   const dateCorrected = (Array.isArray(input.corrections) ? input.corrections : []).some(c => c?.how === 'date');
-  const v = { id: input.id, via: input.via || '', source: status.source, receivedAt: input.receivedAt || '', date: input.eventDate || '', title, ...(dateCorrected && input.dateAssumed === true ? { dateAssumed: true } : {}), ...(title !== originalTitle ? { originalTitle } : {}), summary: input.summary || '', packId: input.packId || '',
+  const v = { id: input.id, via: input.via || '', source: status.source, receivedAt: input.receivedAt || '', date: input.eventDate || '', title, ...(dateCorrected && input.dateAssumed === true ? { dateAssumed: true } : {}),
+    // J1 單元 17：交入時由創辦人選定的日期（沒有選時 eventDate 是收件當日，屬假定，不給「補一句交 Zero」帶入）
+    ...(input.eventDate && input.dateAssumed !== true ? { dateChosen: input.eventDate } : {}), ...(title !== originalTitle ? { originalTitle } : {}), summary: input.summary || '', packId: input.packId || '',
     corrections: (Array.isArray(input.corrections) ? input.corrections : []).filter(c => c !== null && typeof c === 'object' && !Array.isArray(c) && c.by !== 'zero').map(c => ({ how: c?.how, at: c?.at })),
     status, files: inputFiles(DIR, input), effects, linkErrors: Array.isArray(input.linkErrors) ? input.linkErrors.map(x => ({ url: String(x.url || ''), kind: String(x.kind || ''), reason: String(x.reason || '') })) : [],
     unreadable: Array.isArray(input.unreadable) ? input.unreadable.map(u => ({ file: String(u.file || ''), reason: String(u.reason || '') })) : [],
     read: input.read && typeof input.read === 'object' ? { summary: String(input.read.summary || ''), highlights: (Array.isArray(input.read.highlights) ? input.read.highlights : []).map(h => ({ text: String(h.text || ''), page: h.page == null ? '' : h.page, file: String(h.file || '') })) } : null,
     moneyIssues: Array.isArray(input.moneyIssues) ? input.moneyIssues.map(issue => Object.fromEntries(['file', 'files', 'fileOk', 'what', 'amountText', 'reasonKey'].filter(key => Object.hasOwn(issue ?? {}, key)).map(key => [key, issue[key]]))) : [],
-    reason: input.reason || '', moneyNotRecorded: Number(input.moneyNotRecorded) > 0 };
+    reason: input.reason || '', ...(input.droppedNote ? { droppedNote: String(input.droppedNote) } : {}), ...(input.askHidden === true ? { askHidden: true } : {}), moneyNotRecorded: Number(input.moneyNotRecorded) > 0,
+    moneyMissing: Array.isArray(input.moneyMissing) ? input.moneyMissing.filter(key => ['amount', 'date', 'payer', 'method'].includes(key)) : [] };
   if (detail) {
-    const qa = full && Array.isArray(full.questions) ? full.questions.map(q => { const a = answers[q.id]; return { ask: String(q.ask || q.about || ''), answer: a ? String(Array.isArray(a.value) ? a.value.join('、') : a.value) : '', at: a ? a.at || '' : '', suggest: String(q.value || '') }; }) : [];
+    const qa = full && Array.isArray(full.questions) ? full.questions.map(q => { const a = answers[q.id]; return { ask: String(q.ask || q.about || ''), answer: a ? String(Array.isArray(a.value) ? a.value.join('、') : a.value) : '', at: a ? a.at || '' : '', suggest: String(q.value || ''), ...(a && a.auto === true ? { auto: true } : {}),
+      // J1 流程模擬審查（2026-11-23）：更改現有一項的行，回饋卡要寫改前及改後；只寫 ask（即現有內容）會令人以為在確認舊安排
+      change: q.row && q.row.op === 'update' && q.row.field && Object.hasOwn(q.row, 'from') && Object.hasOwn(q.row, 'to') ? { field: String(q.row.field), from: q.row.from, to: q.row.to } : null }; }) : [];
     v.said = said; v.qa = qa; v.confirmedAt = qa.map(x => x.at).filter(Boolean).sort().pop() || ''; v.packTitle = full ? full.title || '' : '';
     v.compare = (Array.isArray(input.compare) ? input.compare : []).slice(0, 3).map(item => {
       const row = item && typeof item === 'object' ? item : {}, past = Array.isArray(row.past) ? row.past : [];
@@ -1425,10 +1598,122 @@ export function autoHandledInputs(state, { now = Date.now() } = {}) {
 export const inputList = (DIR, state, ctx = {}) => (Array.isArray(state.inputs) ? state.inputs : []).filter(i => i && INPUT_VIA.includes(i.via))
   .sort((a, b) => String(b.receivedAt).localeCompare(String(a.receivedAt))).map(i => inputView(DIR, i, { ...ctx, state }));
 // 「現在開工」會做甚麼（首頁 Zero 近期工作卡）：未讀件數＋下一個對外動作；伺服器只讀算出
-export function runNowPreview(ds, { busy = false, stopped = '' } = {}) {
+export function runNowDecision({ busy = false, busyDaily = false, skip = '' } = {}) {
+  return skip ? 'skip' : busy ? (busyDaily ? 'busy' : 'queue') : 'run';
+}
+// 2026-12-04 鏈 1：自選簡報停閘（pace-lib freePlan）的取資料及「在等甚麼」一句，外殼收尾及首頁預告共用同一個判斷——
+// 之前預告只看有沒有下一個對外動作，寫「會做一次日常工作」而外殼其實不開 AI（同一動作已交過、仍在等你）
+// 只有 Zero 寫的一般決定題包（packTypeOf 為 general）才是簡報的題包：同一次工作另放的深化里程碑、紅藍對打建議等答了不算回應簡報、亦不點名（2026-12-04 真走 A 見到）
+export function freePlanOf(dirs, st) {
+  const packs = listPacks(dirs).map(p => ({ p, f: loadPack(dirs, p.id) || {} })).filter(({ f }) => SCHEMA.packTypeOf(f) === 'general')
+    .map(({ p, f }) => ({ ...p, questions: (f.questions || []).filter(Boolean).map(q => ({ id: q.id, proposal: !!q.proposal, ...(q.fill ? { fill: q.fill } : {}) })) }));
+  return freePlan(st, { packs, answers: readLog(dirs, 100000).filter(e => e && e.source === 'ask' && e.packId), unknownText: NAMES.ui.unknownLater });
+}
+// 停閘收尾寫明在等甚麼：未答的題包先，其次上次成果寫給創辦人的下一步
+export function freeWaitTextOf(dirs, plan) {
+  if (plan.waitPacks.length) return plan.waitPacks.slice(0, 2).map(t => NAMES.t('freeWait_pack', { t: clip(t, 30) })).join('；');
+  const last = plan.counted[plan.counted.length - 1], rc = last ? readJSON(path.join(dirs.work, String(last.workId || ''), 'receipt.json'), {}) || {} : {};
+  const next = (Array.isArray(rc.founderNext) ? rc.founderNext : []).map(x => typeof x === 'string' ? x : x && (x.text || x.what)).filter(Boolean);
+  return next.length ? NAMES.t('freeWait_next', { t: next.slice(0, 2).map(x => clip(x, 40)).join('；') }) : NAMES.ui.freeWait_any;
+}
+// 首頁預告用（待定清單第 19 項）：看板上 Zero 這次會先做的工作件數（判斷同 freeWaitPreview、freeDoneToday）
+export function boardFirstCount(dirs, today) {
+  const st = readJSON(path.join(dirs.ledger, 'state.json'), {}) || {};
+  const zeroOk = new Set(itemList(st, { today, forZero: true }).map(i => `${i.kind}:${i.id}`));   // 同外殼 run.mjs forZeroIds
+  return orderCanDo(st, { today, retryFailed: true }).filter(t => zeroOk.has(`todo:${t.id}`)).length;
+}
+// 首頁預告用：外殼這次會做自選簡報（沒有可做的工作）而停閘是「等你」，回在等甚麼的一句；否則回空
+export function freeWaitPreview(dirs, today) {
+  const st = readJSON(path.join(dirs.ledger, 'state.json'), {}) || {};
+  if (orderCanDo(st, { today }).length) return '';
+  const plan = freePlanOf(dirs, st);
+  return plan.mode === 'wait' ? freeWaitTextOf(dirs, plan) : '';
+}
+// 2026-12-09（乙段單元 4 真走查）：外殼每個工作日只在「當日未做任何一件」時自行準備一次（run.mjs 每日迴圈 free＝!list && !today）；
+// 當日已做過而沒有其他可做的工作，按「現在開工」不會再做（收尾寫「可以做的工作已做完」），預告卻寫「做一次日常工作」。
+// 與外殼同一判斷：沒有可做的工作清單、當日已計入至少一件，即回 true，首頁照實寫下一個工作日才重新準備
+export function freeDoneToday(dirs, today) {
+  if (!today) return false;
+  const st = readJSON(path.join(dirs.ledger, 'state.json'), {}) || {};
+  // 預告是為手動按鈕寫的：外殼手動開工會重做當日因工具失敗的工作（run.mjs retryFailed: manual），這裏同樣計入（12-09 複審）
+  if (orderCanDo(st, { today, retryFailed: true }).length) return false;
+  const items = (st.runs || []).filter(r => r && (r.workDay || workDayOf(r.startedAt)) === today).flatMap(r => (Array.isArray(r.items) ? r.items : []).filter(Boolean));
+  return countedItems(items).length > 0;
+}
+// 乙段單元 7：公司現況「等你處理」第三卡的今日一頁小卡（介面表「今日一頁小卡」一列）。只讀；用外殼同一判斷（freePlan 停閘、當日件數、可做工作清單），畫面只照畫。
+// 回 null（不出卡）或 { state: new|ask|wait|redo|fail, ... }：
+//   new 今日交出（freePlan prior 已包括確認後首件及答題後續的 briefFor）；ask／wait 已按現行做法準備過、之後沒有實質回應（有／沒有未答而答了會令 Zero 再做的題包）；
+//   redo 會重新準備（why：answered 之後有實質回應、rule 做法更新）；fail 今日開了 AI 而交不出（未能啟動不計），時間較後於今日的交出。
+//   when（redo、fail）：otherFirst 先做其他可做的工作；nextDay 當日已做過一件；nextRun 下次開工。動作從未準備過（first）而今日沒有交不出：不出卡。
+export function dailyCardOf(dirs, st, today) {
+  const s = st || {}, nea = (s.company || {}).nextExternalAction || {}, action = String(nea.text || '').trim();
+  if (!action || !today) return null;
+  const plan = freePlanOf(dirs, s), key = actionKeyOf(action);
+  const dayOf = r => String(r.workDay || workDayOf(r.startedAt) || '').slice(0, 10);
+  // 時間先後一律按時刻比（紀錄帶本機時差，字串比會錯；Fable 12-10 提交前審閱）
+  const t = v => { const x = Date.parse(String(v || '')); return Number.isFinite(x) ? x : 0; };
+  // 失敗步驟按該件在開工內的次序取（外殼 runRhythmItem：第 1 件 ai，第 n 件 ai+n）
+  const fails = (s.runs || []).filter(r => r && dayOf(r) === today).flatMap(r => (Array.isArray(r.items) ? r.items : []).map((i, k) => ({ i, k })).filter(({ i }) => i && !i.taskId && i.workId && i.action === key && i.ending === 'failed' && i.failKind && i.failKind !== 'start').map(({ i, k }) => ({ ...i, runId: r.id, stepKey: k ? 'ai' + (k + 1) : 'ai' })))
+    .sort((a, b) => t(a.endedAt || a.startedAt) - t(b.endedAt || b.startedAt));
+  const fail = fails[fails.length - 1] || null;
+  const arts = plan.prior.filter(i => i.ending === 'artifact'), art = arts[arts.length - 1] || null;
+  const newToday = art && art.workDay === today ? art : null;
+  if (plan.mode === 'none' || (plan.mode === 'first' && !fail)) return null;
+  const isDaily = id => !!id && (readJSON(path.join(dirs.work, String(id), 'run.json'), {}) || {}).dailyPage === true;
+  // 與首頁預告（freeWaitPreview、freeDoneToday）同一判斷；外殼另有「同一對象只做一件」等篩選，這裏未計（與預告同一已知限制）
+  const other = orderCanDo(s, { today, retryFailed: true }).length > 0;
+  const when = () => other ? 'otherFirst' : freeDoneToday(dirs, today) ? 'nextDay' : 'nextRun';
+  const base = { action, day: art ? art.workDay : '' };
+  if (fail && (!newToday || t(fail.endedAt || fail.startedAt) > t(newToday.at))) {
+    const run = ((readJSON(path.join(dirs.ledger, 'status.json'), { runs: [] }) || {}).runs || []).find(r => r && r.id === fail.runId) || {};
+    const step = (Array.isArray(run.steps) ? run.steps : []).find(x => x && x.key === fail.stepKey && x.state === 'failed');
+    return { ...base, state: 'fail', reason: step ? String(step.detail || '').split('（已連續')[0].slice(0, 120) : '', failDays: freeFailDays(s, { key, before: today }) + 1, when: when() };
+  }
+  if (newToday) {
+    const packs = plan.openPacks.filter(p => p.fromRun === newToday.workId), hl = (readJSON(path.join(dirs.work, newToday.workId, '01-daily-page.json'), {}) || {}).highlights || {};
+    const askN = packs.reduce((n, p) => n + (p.open || 0), 0), answered = plan.mode === 'unblock';   // 待定清單第 12 項：同日你已回應（計劃轉為按回應重做），寫明重新準備及何時
+    return { ...base, state: 'new', workId: newToday.workId, daily: isDaily(newToday.workId), todo: String(hl.todo || ''), askN, packId: packs[0] ? packs[0].id : '', ...(answered ? { answered: true, when: when() } : {}) };
+  }
+  if (plan.mode === 'wait') {
+    const redo = plan.openPacks.filter(p => p.redo);
+    // other：同日有其他可做的工作時，外殼照開 AI 做那些工作，卡不可寫「今日 Zero 不開 AI」
+    return { ...base, state: redo.length ? 'ask' : 'wait', other, waitText: freeWaitTextOf(dirs, plan), packId: redo[0] ? redo[0].id : '', askN: redo.reduce((n, p) => n + (p.open || 0), 0) };
+  }
+  // 「看上一份」只給最近交出的一份，而且它是今日一頁（不跳過較新的舊式交件）
+  const prev = art && isDaily(art.workId) ? art : null;
+  // 有按現行做法交過（rule＝FREE_RULE）而落 unblock＝之後有實質回應；一份都沒有＝做法更新了（plan.last 連很久以前的交入都計，不可用來分）
+  const why = plan.prior.some(i => i.rule === FREE_RULE && i.action === key) ? 'answered' : 'rule';
+  return { ...base, state: 'redo', why, workId: prev ? prev.workId : '', when: when() };
+}
+export function runNowPreview(ds, { busy = false, busyDaily = false, queued = false, requestPending = queued, stopped = '', today = '', skipReason = '', budgetExhausted = false, gaveUp = null, freeWait = '', freeDone = false, board = 0 } = {}) {
   // 只計「最近交給 Zero 的事」清單會顯示的輸入（每週訪問的文字答案等不在清單內，不計入）
   const listed = new Set(((ds.inputs && ds.inputs.all) || []).map(x => x && x.id));
   const unread = ((ds.inputs && ds.inputs.unprocessed) || []).filter(x => listed.has(x.id)).length;
   const na = ds.nextAction, next = na && na.text && !na.missing && !na.cancelledAt ? String(na.text) : '';
-  return { unread, next, canRun: !!(ds.ai && ds.ai.ready) && !busy && !stopped, busy: !!busy, noAI: !(ds.ai && ds.ai.ready), stopped: String(stopped || '') };
+  // J2 U1a：按「現在開工」後仍被外殼跳過（例如按下後條件剛改變）：按鈕旁寫上次沒有開始的原因，直至下一次手動開工
+  // 只認當日、屬日常工作類型（on-demand、rhythm、interview）的手動紀錄；只處理交入的（inbox）不算
+  const lastManual = (Array.isArray(ds.runs) ? ds.runs : []).filter(r => r && r.trigger === 'manual' && ['on-demand', 'rhythm', 'interview'].includes(r.type) && today && String(r.workDay || r.startedAt || '').slice(0, 10) === today).sort((a, b) => String(b.startedAt || '').localeCompare(String(a.startedAt || '')))[0];
+  const gaveUpAt = gaveUp && gaveUp.workDay === today && today ? Date.parse(gaveUp.at) : NaN;
+  const laterManual = (Array.isArray(ds.runs) ? ds.runs : []).some(r => r && r.trigger === 'manual' && Date.parse(r.startedAt) > gaveUpAt);
+  const gaveUpLast = !queued && !requestPending && Number.isFinite(gaveUpAt) && !laterManual;
+  // 細節清單第 17 項：上次沒有開始的原因現時已不成立（例如答「繼續」已恢復）而現在真的可以按時，改寫為「現在已可以再按」；有別的原因擋住時不寫（按鍵旁已寫現時原因）
+  const canRunNow = !!(ds.ai && ds.ai.ready) && !stopped && !queued && !(busy && busyDaily);
+  const lastSkipWhy = r => NAMES.ui['skip_' + r.skipReason] || r.summary || NAMES.ui.runSkipped;
+  const lastSkip = gaveUpLast ? N_('runNowLastSkipped', { r: NAMES.ui.skip_shellNoRecord }) : lastManual && lastManual.state === 'skipped' && lastManual.skipReason ? (lastManual.skipReason === skipReason ? N_('runNowLastSkipped', { r: lastSkipWhy(lastManual) }) : canRunNow ? N_('runNowLastSkippedResolved', { r: lastSkipWhy(lastManual).replace(/。$/, '') }) : '') : '';
+  // J2 試用回饋 F1（2026-11-27）：先寫今日開工的結果（因），才寫現在開工會做甚麼（果）；只取外殼紀錄，不另推測。
+  // lastWork：今日最近一次有做事的每日工作（手動或排程）；lastNoWork：之後最近一次手動按下而沒有做新工作（照外殼收尾一句，例如「今日已滿 1 件」）；
+  // itemsFull：Zero 自己的當日件數已滿（工具失敗的件不計；J2 每日件數 2026-11-28：創辦人按「現在開工」會再多做一件）
+  const dailyToday = (Array.isArray(ds.runs) ? ds.runs : []).filter(r => r && ['on-demand', 'rhythm', 'interview'].includes(r.type) && ['manual', 'schedule'].includes(r.trigger) && today && String(r.workDay || r.startedAt || '').slice(0, 10) === today).sort((a, b) => String(b.startedAt || '').localeCompare(String(a.startedAt || '')));
+  const worked = dailyToday.find(r => r.state === 'ended' && r.aiStarted !== false && String(r.summary || '').trim()), latest = dailyToday[0];
+  const idle = latest && latest !== worked && latest.trigger === 'manual' && latest.state === 'ended' && latest.aiStarted === false ? String(latest.ledgerSummary || latest.summary || '').trim() : '';
+  const it = ds.itemsToday, itemsFull = it && it.cap > 0 && it.done >= it.cap ? { n: it.cap, pace: NAMES.ui['pace_' + it.pace] || String(it.pace || '') } : null;
+  // 2026-12-09：確認後首件及答題後續交出的今日一頁是收件工作（briefFor 記號，不是每日工作的件），同樣放入首頁「Zero 交件」；
+  // 只取今日、比今日最近一次有做事的每日工作新的一份（舊的由較新的每日工作交件取代），工作夾就是收件工作本身
+  const briefRun = (Array.isArray(ds.runs) ? ds.runs : []).filter(r => r && r.briefFor && r.briefFor.workId && r.state === 'ended' && today && String(r.briefFor.at || r.endedAt || '').slice(0, 10) === today).sort((a, b) => String(b.briefFor.at || '').localeCompare(String(a.briefFor.at || '')))[0];
+  // 較新的每日工作要真有交件才取代（只做了事而沒有交件的不取代；審閱 12-09）
+  const lastBrief = briefRun && !(worked && (worked.items || []).some(i => i && i.hasDelivery) && String(worked.startedAt || '') > String(briefRun.briefFor.at || '')) ? { id: String(briefRun.id), at: String(briefRun.briefFor.at || briefRun.endedAt || ''), items: [{ n: 1, workId: String(briefRun.briefFor.workId), ending: 'artifact', hasDelivery: true }] } : null;
+  const unreadWhen = (ds.health && ds.health.pausedByFounder) || !(ds.ai && ds.ai.ready) || skipReason === 'budgetExhausted' || budgetExhausted ? 'wait' : 'auto';
+  // 待定清單第 20 項：只在你親手暫停時帶出（自動暫停時你的任何輸入即解除暫停，run.mjs applyFounderInput），給首頁補資料題寫明恢復後才再準備；直接讀 health，不經跳過原因
+  return { stoppedBy: ds.health && ds.health.pausedByFounder ? 'pausedByFounder' : '', unread, unreadWhen, next, ...(freeWait && next ? { freeWait } : {}), ...(freeDone && next && !freeWait ? { freeDone: true } : {}), ...(board > 0 ? { board } : {}), canRun: !!(ds.ai && ds.ai.ready) && !stopped && !queued && !(busy && busyDaily), busy: !!busy, busyDaily: !!busyDaily, queued: !!queued, noAI: !(ds.ai && ds.ai.ready), stopped: String(stopped || ''), lastSkip,
+    lastWork: worked ? { id: String(worked.id), at: String(worked.startedAt || ''), summary: String(worked.summary).trim(), items: worked.items || [], outputs: worked.outputs || 0, ...(worked.seconds === undefined ? {} : { seconds: worked.seconds }) } : null, lastNoWork: idle ? { at: String(latest.startedAt || ''), reason: idle } : null, lastBrief, itemsFull };
 }

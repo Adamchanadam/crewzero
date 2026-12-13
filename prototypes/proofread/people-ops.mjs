@@ -12,9 +12,10 @@ export const TEAM_TYPES = ['cofounder', 'fulltime', 'parttime', 'contractor'];
 export const TEAM_STATES = ['active', 'paused', 'left'];
 export const STATUSES = ['active', 'inactive'];
 export const ADDED_FROM = ['overview', 'milestone', 'partners', 'event', 'doc', 'chat'];
-export const MAX_ACTIVE = 80;
+// J1 單元 12（創辦人 2026-11-21 16:48「點解要設上限? 這不實用」）：聯絡人名單不設上限；交給 Zero 的名單最多 80 人，原文提到的人一定在內（actorsForAI）
+export const AI_ACTORS_MAX = 80;
 export const GAP_DAYS = 14;
-export const NAME_MAX = 20, ORG_MAX = 40, ROLE_MAX = 40;
+export const NAME_MAX = 60, ORG_MAX = 40, ROLE_MAX = 40;   // 名稱 60 字：英文正式機構名常有 40–50 字（嚴重缺陷 G7-23）
 
 // 舊顯示字串（0.38.0 前的 kind）與新代碼對應；未知字串當供應或合作方，沒有值當客戶
 const LEGACY = { '客戶': 'customer', '供應': 'partner', '投資者': 'investor', '顧問': 'advisor', '團隊成員': 'team' };
@@ -49,13 +50,31 @@ export function resolveActorId(actors, id) {
 export function taskForActor(actors, task, actorId) {
   return !!actorId && (resolveActorId(actors, task.prospectId) === actorId || (Array.isArray(task.actorIds) && task.actorIds.some(id => resolveActorId(actors, id) === actorId)));
 }
+// 嚴重缺陷 R4-09：Zero 為聯絡人建議的下一步可否「照建議開始」——名單及伺服器共用同一判斷。
+// isOpen(task)：呼叫者按 schema.unifiedStatus 判斷工作未完成。可開始＝聯絡人沒有未完成的 pn- AI 工作，亦沒有同標題（40 字）的未完成工作（任何人負責）
+export function prospectStartBlock(tasks, actors, actorId, title, isOpen) {
+  const mine = (tasks || []).filter(t => t && taskForActor(actors, t, actorId) && isOpen(t));
+  if (mine.some(t => String(t.id || '').startsWith('pn-') && ownerKind(t.owner) === 'ai')) return 'open';
+  const want = clip(String(title || '').replace(/\s+/g, ' ').trim(), 40);
+  return want && mine.some(t => clip(String(t.title || '').replace(/\s+/g, ' ').trim(), 40) === want) ? 'same' : '';
+}
 export const teamStateOf = a => (a && a.team && TEAM_STATES.includes(a.team.state)) ? a.team.state : 'active';
 // 在名單內、仍有效的對象：未合併、未標不再接觸、成員未離開
 export const isLive = a => !!a && !isMerged(a) && a.status !== 'inactive' && !(kindOf(a) === 'team' && teamStateOf(a) === 'left');
 export const liveActors = actors => (actors || []).filter(isLive);
+// J1 F6：可負責工作的同事：仍有效、在職的團隊成員（暫停或已離開的不可）。改負責人（taskOwner）、確認單預設負責人及選單同用
+export const canOwnTask = a => isLive(a) && kindOf(a) === 'team' && teamStateOf(a) === 'active';
 // 配對用名稱：name 及 aliases（已經正規化、去重）
 export const nameKeys = a => [...new Set([a && a.name, ...((a && a.aliases) || [])].map(norm).filter(Boolean))];
-export const hasKey = (a, text) => { const t = norm(text); return !!t && nameKeys(a).some(k => t.includes(k)); };
+// 名稱配對（嚴重缺陷 G7-20：無關資料令合作進度提前）：先比完全相同；過短的名稱或寫法（中文一字、英文兩個字母以下）不做包含比對，
+// 免得「明」在「明天」誤中；英文名在保留空格的原文上按詞邊界比，免得 Ben 在 benefit 誤中
+const matchableKey = k => /[^\x00-\x7f]/.test(k) ? k.length >= 2 : k.replace(/[^a-z0-9]/g, '').length >= 3;
+const asciiKeyIn = (k, raw) => new RegExp('(?<![a-z0-9])' + [...k].map(ch => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*') + '(?![a-z0-9])').test(raw);
+export const hasKey = (a, text) => {
+  const t = norm(text); if (!t) return false;
+  const raw = String(text).normalize('NFKC').toLowerCase();
+  return nameKeys(a).some(k => t === k || (matchableKey(k) && (/[^\x00-\x7f]/.test(k) ? t.includes(k) : asciiKeyIn(k, raw))));
+};
 
 // 共用名稱比對：正規化一律以本檔的 norm 為準；先精確，再以至少兩字的互相包含比對。
 // 同一名稱對上多個對象時不猜；已合併者永遠不是目標，呼叫者可再用 filter 收窄可比對範圍。
@@ -80,7 +99,8 @@ export function matchActorName(actors, name, { filter } = {}) {
 export const duplicateActor = (actors, name) => { const k = norm(name); return k ? (actors || []).find(a => nameKeys(a).includes(k)) || null : null; };
 // 疑似變體：共用比對只在唯一對象時才回傳；不再以同機構同首字猜測。
 export function similarActor(actors, cand) {
-  const hit = matchActorName(actors, cand && cand.name);
+  // J1 單元 12（OD-14）：停用、已離開的聯絡人不當作「同一人」的候選（選了只會被退回）
+  const hit = matchActorName(actors, cand && cand.name, { filter: isLive });
   return hit ? (actors || []).find(actor => actor && actor.id === hit.id) || null : null;
 }
 export const nextActorId = (inputId, qid) => 'pc-' + String(inputId || '').replace(/^in-/, '').replace(/[^\w-]/g, '').slice(0, 40) + '-' + String(qid || '').replace(/[^\w-]/g, '').slice(0, 20);
@@ -101,6 +121,7 @@ const GENERIC_EN = new Set(['daily', 'day', 'to', 'operations', 'operation', 'op
 // 英文單字：只擋明確的職能字；Target、Design、Brand 等可以是品牌名，放行
 const FUNCTION_EN = new Set(['operations', 'operation', 'ops', 'marketing', 'sales', 'strategy', 'management', 'planning', 'budget', 'finance', 'procurement', 'logistics', 'hr', 'admin', 'administration',
   'development', 'research', 'production', 'support', 'pricing', 'revenue', 'customers', 'clients', 'suppliers', 'partners', 'products', 'services', 'channels', 'resources', 'activities', 'projects']);
+const SMALL_EN = new Set(['of', 'the', 'and', 'for', 'in', 'on', 'at', 'to', 'a', 'an', 'de', 'by', 'with', 'von', 'van', 'la', 'du', 'des']);
 const FUNCTION_ZH = /正在|需要|負責|已經|為了|我們|他們|沒有|如果|因為|所以/;
 export function looksLikePhrase(name) {
   const t = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
@@ -108,7 +129,8 @@ export function looksLikePhrase(name) {
   if (FUNCTION_ZH.test(t)) return true;
   if (/[A-Za-z]/.test(t)) {
     const toks = t.toLowerCase().split(/[\s\-_/&]+/).filter(Boolean);
-    if (toks.length > 6) return true;
+    // 多於 6 個字：以空格分開的字，有小寫英文字母開頭而不是 of、the、and 一類小字的，當句子；正式名稱（每字首字大寫、連字號、中文開頭）放行（嚴重缺陷 G7-23）
+    if (toks.length > 6 && t.split(' ').some(w => /^[a-z]/.test(w) && !SMALL_EN.has(w))) return true;
     if (toks.length === 1 && FUNCTION_EN.has(toks[0])) return true;
     if (toks.length > 1 && toks.every(x => GENERIC_EN.has(x))) return true;
   }
@@ -138,7 +160,6 @@ export function checkNewActorItem(it, { actors = [], texts = [], at = '項目', 
   if (errors.length) return { status: 'error', errors };
   const name = it.name.trim();
   if (duplicateActor(actors, name)) return { status: 'drop', reason: 'duplicate' };
-  if (liveActors(actors).length >= MAX_ACTIVE) return { status: 'drop', reason: 'full' };
   const k = norm(name);
   if (!texts.some(t => norm(t).includes(k))) return { status: 'error', errors: [at + '：「' + clip(name, 20) + '」沒有逐字出現在創辦人原話或附件文字版內（只在圖片內出現的名字不接受）；沒有出現就不要建議這個對象'] };
   const item = { kind: 'newActor', name, actorKind: it.actorKind, why: it.why.trim(), ...(str(it.org, ORG_MAX) ? { org: it.org.trim() } : {}), ...(str(it.role, ROLE_MAX) ? { role: it.role.trim() } : {}), ...(it.actorKind === 'team' ? { teamType: it.teamType } : {}) };
@@ -187,7 +208,7 @@ export function applyNewActor(state, { inputId, qid, item, answer, aliasOf = '',
   }
   const id = nextActorId(inputId, qid);
   if (actors.some(a => a.id === id)) return state;            // 冪等：同一題只加一次
-  if (duplicateActor(actors, item.name) || liveActors(actors).length >= MAX_ACTIVE) return state;
+  if (duplicateActor(actors, item.name)) return state;
   // 事件加入名單照 0.43.0 寫法直接帶角色，只有約定欄位（「真實事件」N2）；角色依據及歷史只屬創辦人改正路徑（setActorRole）
   const a = { id, name: item.name, label: item.name, kind: item.actorKind, ...(item.org ? { org: item.org } : {}), ...(item.role ? { role: item.role } : {}), aliases: [], status: 'active',
     addedFrom: ADDED_FROM.includes(addedFrom) ? addedFrom : 'event', ...(isDay(today) ? { addedAt: today } : {}), ...(now ? { confirmedAt: now } : {}), fromMilestoneIds: [],
@@ -214,6 +235,8 @@ export function removeAlias(state, { id, alias, at } = {}) {
   const s = clone(state), a = s.company.actors.find(x => x.id === finalId), next = aliases.filter(x => norm(x) !== key);
   a.aliases = next;
   a.history = [...(a.history || []), { at, by: 'founder', how: 'removeAlias', field: 'aliases', from: aliases, to: next }];
+  // 嚴重缺陷 K-10 覆核：合併時被併者的別名抄到保留者名下，被併者那份仍在；一併清走，免得日後同名的新聯絡人被當成重複
+  for (const m of s.company.actors) if (m && m.id !== finalId && resolveActorId(s.company.actors, m.id) === finalId && Array.isArray(m.aliases) && m.aliases.some(x => norm(x) === key)) m.aliases = m.aliases.filter(x => norm(x) !== key);
   return { ok: true, state: s };
 }
 export function restoreAlias(state, { id, alias, at } = {}) {
@@ -230,6 +253,7 @@ export function restoreAlias(state, { id, alias, at } = {}) {
   return { ok: true, state: s };
 }
 export function applyActorOp(state, op, v = {}) {
+  if (op === 'actorAliasRemove') return removeAlias(state, { id: v.id || v.from, alias: v.alias, at: v.at || '' });
   const s = clone(state || {}); s.company = s.company || {}; const actors = Array.isArray(s.company.actors) ? s.company.actors : (s.company.actors = []);
   const get = id => actors.find(a => a && a.id === id);
   const finish = next => {
@@ -255,9 +279,10 @@ export function applyActorOp(state, op, v = {}) {
     const name = String(v.name == null ? '' : v.name).trim(), kind = v.kind;
     if (!name || name.length > NAME_MAX || !KINDS.includes(kind)) return fail(state, 'invalid');
     if (hasContactInfo(name)) return fail(state, 'contactInfo');
-    if (duplicateActor(actors, name) || liveActors(actors).length >= MAX_ACTIVE) return fail(state, 'duplicateName');
+    if (duplicateActor(actors, name)) return fail(state, 'duplicateName');
     const at = String(v.at || v.confirmedAt || ''), addedAt = at.slice(0, 10);
-    const actor = { id, name, label: name, kind, aliases: [], status: 'active', addedFrom: 'money',
+    // 加入來源：業績頁新付款人（money）；團隊頁「新增團隊成員」（team，J09 2026-12-03）
+    const actor = { id, name, label: name, kind, aliases: [], status: 'active', addedFrom: v.addedFrom === 'team' ? 'team' : 'money',
       ...(isDay(addedAt) ? { addedAt } : {}), ...(at ? { confirmedAt: at } : {}), fromMilestoneIds: [],
       ...(kind === 'team' ? { team: { type: 'parttime', state: 'active', owns: [] } } : {}) };
     actors.push(actor);
@@ -268,7 +293,7 @@ export function applyActorOp(state, op, v = {}) {
     const owner = v.owner;
     if (owner !== 'founder') {
       const finalId = resolveActorId(actors, owner), a = get(finalId);
-      if (!a || kindOf(a) !== 'team' || teamStateOf(a) !== 'active' || a.status === 'inactive') return fail(state, 'invalidOwner');
+      if (!canOwnTask(a)) return fail(state, 'invalidOwner');
       t.owner = finalId;
     } else t.owner = 'founder';
     return finish(s);
@@ -346,12 +371,13 @@ export function applyActorOp(state, op, v = {}) {
     const adds = []; for (const x of [from.name, ...(from.aliases || [])]) if (x && !keep.has(norm(x))) { keep.add(norm(x)); adds.push(x); }
     into.aliases = [...(into.aliases || []), ...adds];
     if (kindOf(into) === 'team' && from.team && from.team.owns) into.team = { ...(into.team || { type: 'parttime', state: 'active' }), owns: [...new Set([...((into.team && into.team.owns) || []), ...from.team.owns])] };
+    delete from.suggestNext;
     from.mergedInto = into.id;
     return finish(s);
   }
   return fail(state, 'unknownOp');
 }
-export const ACTOR_OPS = ['actorAdd', 'actorRename', 'actorKind', 'actorMerge', 'actorStatus', 'actorTeam', 'taskOwner'];
+export const ACTOR_OPS = ['actorAdd', 'actorRename', 'actorKind', 'actorMerge', 'actorStatus', 'actorAliasRemove', 'actorTeam', 'taskOwner'];
 
 /* ---------- 工作負責人 ---------- */
 // 約定：owner 為 'founder'／'ai'／成員編號。沒有 owner 當 'ai'（舊資料）
@@ -371,6 +397,8 @@ const dayMs = d => Date.parse(String(d).slice(0, 10) + 'T00:00:00Z');
 export const diffDays = (a, b) => (isDay(String(a).slice(0, 10)) && isDay(String(b).slice(0, 10))) ? Math.round((dayMs(a) - dayMs(b)) / 86400000) : null;
 const CONTACT_VIA = ['event', 'doc', 'debrief'];
 const stripTitle = t => String(t || '').replace(/^[^：]*：/, '');
+// J1 流程模擬審查（2026-11-23）：交入時沒有確實日子、以收件當日暫代的事（與 dash-lib 標題「日期屬假定」同一條件）
+const assumedDay = i => !!i && i.dateAssumed === true && !i.sheetDate && ['event', 'doc'].includes(i.via);
 // 一筆輸入提到哪些對象：完整名稱／別名逐一比對，若同時命中的兩個對象其中一個名稱是另一個的子字串，只算較長者
 export function actorsMentioned(actors, text) {
   const hits = liveOrAny(actors).map(a => ({ a, ks: nameKeys(a).filter(k => norm(text).includes(k)) })).filter(x => x.ks.length);
@@ -383,18 +411,21 @@ export function peopleView(state, { today = '' } = {}) {
   const contact = new Map(), docs = new Map();
   const bump = (id, c) => { const cur = contact.get(id); if (!cur || c.date > cur.date || (c.date === cur.date && c.fromInput && !cur.fromInput)) contact.set(id, c); };
   for (const i of inputs) {
-    if (!i || !(CONTACT_VIA.includes(i.via) || i.kind === 'interview')) continue;
-    const date = String(i.eventDate || i.receivedAt || '').slice(0, 10); if (!isDay(date)) continue;
+    // 嚴重缺陷 G7-19：已撤回的資料不算接觸（連到它的事件亦不算，見下）
+    if (!i || i.status === 'withdrawn' || !(CONTACT_VIA.includes(i.via) || i.kind === 'interview')) continue;
+    const date = String(i.sheetDate || i.eventDate || i.receivedAt || '').slice(0, 10); if (!isDay(date)) continue;
     for (const a of actorsMentioned(actors, (i.title || '') + ' ' + (i.summary || ''))) {
-      bump(a.id, { date, text: stripTitle(i.title), inputId: i.id, fromInput: true });
+      bump(a.id, { date, text: stripTitle(i.title), inputId: i.id, fromInput: true, ...(assumedDay(i) ? { assumed: true } : {}) });
       if (Array.isArray(i.files) && i.files.length) { const l = docs.get(a.id) || []; l.push({ inputId: i.id, title: stripTitle(i.title), count: i.files.length }); docs.set(a.id, l); }
     }
   }
   for (const e of events) {
     if (!e || e.actor !== 'founder' || !Array.isArray(e.relatedIds)) continue;
     const date = String(e.at || '').slice(0, 10); if (!isDay(date)) continue;
+    const linked = inputs.filter(x => x && e.relatedIds.includes(x.id)), inp = linked.find(x => x.status !== 'withdrawn');
+    if (linked.length && !inp) continue;   // 事件只連到已撤回的資料：不算接觸
     const seen = new Set();
-    for (const r of e.relatedIds) { const id = resolveActorId(actors, r); if (!id || seen.has(id)) continue; seen.add(id); const inp = inputs.find(x => x && e.relatedIds.includes(x.id)); bump(id, { date, text: stripTitle(inp ? inp.title : e.title), inputId: inp ? inp.id : '', fromInput: false }); }
+    for (const r of e.relatedIds) { const id = resolveActorId(actors, r); if (!id || seen.has(id)) continue; seen.add(id); bump(id, { date, text: stripTitle(inp ? inp.title : e.title), inputId: inp ? inp.id : '', fromInput: false, ...(assumedDay(inp) ? { assumed: true } : {}) }); }
   }
   // 被合併者的接觸算到最終對象
   for (const a of actors) if (isMerged(a)) { const f = resolveActorId(actors, a.id); const c = contact.get(a.id); if (f && c) bump(f, c); const d = docs.get(a.id); if (f && d) docs.set(f, [...(docs.get(f) || []), ...d]); }
@@ -404,11 +435,29 @@ export function peopleView(state, { today = '' } = {}) {
     const dd = docs.get(a.id) || [];
     return { id: a.id, name: a.name, label: a.label || a.name, kind: kindOf(a), org: a.org || '', role: a.role || '', status: a.status === 'inactive' ? 'inactive' : 'active', aliases: [...(a.aliases || [])], addedFrom: a.addedFrom || '', addedAt: a.addedAt || '',
       ...(a.team && kindOf(a) === 'team' ? { team: { type: a.team.type, state: teamStateOf(a), owns: [...(a.team.owns || [])] } } : {}),
-      lastContact: c ? { date: c.date, text: c.text, inputId: c.inputId } : null, gapDays: today && base ? diffDays(today, base) : null,
+      lastContact: c ? { date: c.date, text: c.text, inputId: c.inputId, ...(c.assumed ? { assumed: true } : {}) } : null, gapDays: today && base ? diffDays(today, base) : null,
       nextTask: mine[0] ? { id: mine[0].id, title: mine[0].title, dueAt: mine[0].dueAt || '', owner: mine[0].owner || 'founder' } : null,
       docs: dd.filter((x, i) => dd.findIndex(y => y.inputId === x.inputId) === i) };
   });
   return { actors: list, external: list.filter(x => x.kind !== 'team' && x.status === 'active'), closed: list.filter(x => x.kind !== 'team' && x.status === 'inactive'), team: list.filter(x => x.kind === 'team'), mergedCount: actors.filter(isMerged).length };
+}
+
+// J1 單元 12：交給 Zero 的名單。原文提到的人（連停用者，他們也會「又出現」）一定在內；其餘有效聯絡人按最近接觸（未接觸的按加入日期）補足至上限。
+// 不交整份：名單再長，Zero 亦不會每次多讀；外殼核對重複照舊用全份名單。
+export function actorsForAI(state, texts = [], { limit = AI_ACTORS_MAX } = {}) {
+  const actors = (((state || {}).company || {}).actors || []).filter(a => a && !isMerged(a));
+  const text = (Array.isArray(texts) ? texts : [texts]).filter(t => typeof t === 'string' && t).join('\n');
+  const mentioned = text ? actorsMentioned(actors, text) : [];
+  const seen = new Set(mentioned.map(a => a.id));
+  const view = new Map(peopleView(state).actors.map(v => [v.id, v]));
+  const recent = a => String(view.get(a.id)?.lastContact?.date || a.addedAt || '');
+  const rest = actors.filter(a => !seen.has(a.id) && isLive(a)).sort((x, y) => recent(y).localeCompare(recent(x)));
+  return [...mentioned, ...rest].slice(0, Math.max(limit, mentioned.length));
+}
+
+// J1 F12：「交給 Zero」框按 @ 揀人的名單：有效聯絡人（停用、已離開、已合併的不列），按最近接觸排（與交給 Zero 的名單同一段）
+export function pickList(state) {
+  return actorsForAI(state, [], { limit: Infinity }).map(a => ({ id: a.id, name: a.name || '', org: a.org || '', kind: kindOf(a), aliases: [...(a.aliases || [])] }));
 }
 
 // 每週訪問的十四日題：只問沒有接觸最久的一個（主線 2026-11-07 18:20 裁定）；snooze 在 state.interviews.contactSnooze[編號]

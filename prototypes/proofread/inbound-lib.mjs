@@ -8,7 +8,7 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import { fileURLToPath } from 'node:url';
 import { officeKind, writeTextSidecar } from './office-text.mjs';
 import { isPdf, writePdfSidecar } from './pdf-text.mjs';
-import { parseGoogleLink, findGoogleLinks, fetchGoogleLink } from './link-fetch.mjs';
+import { parseGoogleLink, findGoogleLinks, fetchGoogleLink, MAX_LINKS } from './link-fetch.mjs';
 import { FILE_MAX_BYTES, TOTAL_FILE_MAX_BYTES } from './limits.mjs';
 
 const KIND_OF = { doc: 'google-doc', sheet: 'google-sheet', slides: 'google-slides' };
@@ -21,7 +21,8 @@ const MAX_CONVERT = 2, CONVERT_TIMEOUT_MS = 60000;
 const writeSidecar = file => isPdf(file) ? writePdfSidecar(file) : writeTextSidecar(file);
 if (!isMainThread && workerData && workerData.crewzeroOfficeJob) {
   const r = writeSidecar(workerData.file);
-  parentPort.postMessage(r.ok ? { ok: true, kind: r.kind, sidecar: r.sidecar } : { ok: false, kind: r.kind, reason: r.reason });
+  // J1 單元 14（SYN-G6-1）：PDF 未能讀出的頁一併交回（不交全文）
+  parentPort.postMessage(r.ok ? { ok: true, kind: r.kind, sidecar: r.sidecar, ...(Array.isArray(r.unreadPages) && r.unreadPages.length ? { unreadPages: r.unreadPages } : {}) } : { ok: false, kind: r.kind, reason: r.reason });
 }
 export const convertStats = { max: 0, total: 0 };   // 測試用：同時轉換的最高份數、累計份數
 let converting = 0;
@@ -70,7 +71,16 @@ export function collectLinks(text, extra) {
     const l = parseGoogleLink(typeof u === 'string' ? u : '');
     if (l && !out.some(x => x.kind === l.kind && x.id === l.id)) out.push(l);
   }
-  return out.slice(0, 5);
+  return out.slice(0, MAX_LINKS);
+}
+// J1 單元 14（R4）：超出上限而不讀的 Google 連結（與 collectLinks 同一次序及去重），收件說明照列，收條及回饋卡寫明未讀
+export function skippedLinks(text, extra) {
+  const all = findGoogleLinks(String(text || ''), { limit: Infinity });
+  for (const u of Array.isArray(extra) ? extra : []) {
+    const l = parseGoogleLink(typeof u === 'string' ? u : '');
+    if (l && !all.some(x => x.kind === l.kind && x.id === l.id)) all.push(l);
+  }
+  return all.slice(MAX_LINKS);
 }
 
 function safeCopy(from, to, created) {
@@ -116,10 +126,11 @@ export async function receiveAttachments({ id, type, base, metaName, attachments
   const settled = await Promise.all(jobs.map(j => convertOffice(j.full)));
   jobs.forEach((j, i) => {
     const r = settled[i];
-    if (r.ok) { created.push(r.sidecar); fileInfo.push({ name: j.stored, text: path.basename(r.sidecar), convert: 'ok' }); }
+    if (r.ok) { created.push(r.sidecar); fileInfo.push({ name: j.stored, text: path.basename(r.sidecar), convert: 'ok', ...(Array.isArray(r.unreadPages) && r.unreadPages.length ? { unreadPages: r.unreadPages } : {}) }); }
     else fileInfo.push({ name: j.stored, convert: r.reason });
   });
   const found = collectLinks(text, links);
+  for (const l of skippedLinks(text, links)) linkErrors.push({ url: l.url, kind: KIND_OF[l.kind], reason: 'too-many' });
   const results = await Promise.all(found.map(async link => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crewzero-g-'));
     try { return { link, res: await fetchGoogleLink(link, { destDir: tmp, fetchImpl, maxBytes: perFile, timeoutMs: 15000, now }), tmp }; }

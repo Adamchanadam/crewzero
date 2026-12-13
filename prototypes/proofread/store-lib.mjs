@@ -25,6 +25,15 @@ export function newInputId({ now = clockNow() } = {}) {
 export const newRunId = ({ now = clockNow(), pid = process.pid } = {}) => 'R' + stamp(now) + '-' + String(pid).slice(-3);
 // 同一程序內毫秒遞增；跨程序仍只靠隨機尾碼防重。
 let lastOpMs = -Infinity;
+// 頁面讀的工作紀錄（status.json）只留最近 keep 次，但仍未處理完的輸入（openRefs：未處理或等你確認的輸入，不含 in- 開頭）的工作一律保留，
+// 最多另留 extra 筆。（2026-12-03 第 3 日 J9-1：之前一律只留 20 次，未能處理的一件被之後的工作擠走後，首頁改判「處理中」、重試回「找不到這項工作」；
+// 假 AI 真路徑重現：失敗一件再交 21 件。）純函數。
+export function trimRuns(runs, openRefs = new Set(), { keep = 20, extra = 100 } = {}) {
+  const list = Array.isArray(runs) ? runs : [], open = openRefs instanceof Set ? openRefs : new Set(openRefs || []);
+  if (list.length <= keep) return list.slice();
+  const older = list.slice(keep).filter(r => r && r.kind === 'note' && open.has(String(r.ref || ''))).slice(0, extra);
+  return [...list.slice(0, keep), ...older];
+}
 export const newOpId = ({ now = clockNow() } = {}) => {
   let t = now.getTime();
   if (t <= lastOpMs) t = lastOpMs + 1;
@@ -58,6 +67,12 @@ export function withFileLock(lockFile, fn, { waitMs = 2000, staleMs = 60000 } = 
   try { return fn(); } finally { try { fs.unlinkSync(lockFile); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
 }
 export const withFounderOpsLock = (dir, fn) => withFileLock(path.join(dir, '.founder-ops.lock'), fn);
+// J2 U3（規則 R10）：AI 啟動紀錄 ai-starts.log 的唯一寫入處（外殼、認證、情景演練共用；格式「時間\t類別\t名稱」，pace-lib countStarts 照此計）。
+// 寫不入回 { ok: false, error }：呼叫者不可開 AI（沒有紀錄的啟動不計入保險絲）。
+export function recordAiStart(ledgerDir, type, name, now = clockNow()) {
+  try { fs.mkdirSync(ledgerDir, { recursive: true }); fs.appendFileSync(path.join(ledgerDir, 'ai-starts.log'), `${localIso(now)}\t${type}\t${name}\n`); return { ok: true }; }
+  catch (e) { return { ok: false, error: String((e && (e.code || e.message)) || e) }; }
+}
 export function takeShellLock(dir, { staleMs = 1200000 } = {}) {
   const file = path.join(dir, '.lock');
   for (let i = 0; i < 2; i++) {
