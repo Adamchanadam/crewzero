@@ -280,7 +280,7 @@ footer p { margin: 3px 0; }
 @media (max-width: 600px) { .ind { grid-template-columns: minmax(0,1fr); } .pill-img { width: calc(100% + 40px); margin: -20px -20px 16px; border-radius: 16px 16px 0 0; } }
 .cmd code{overflow-wrap:anywhere}
 /* 三種 AI 工具的安裝輸入 */
-.tools { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 16px; margin-top: 28px; text-align: left; }
+.tools { display: grid; grid-template-columns: minmax(0, 640px); justify-content: center; gap: 16px; margin-top: 28px; text-align: left; }
 .tools .card { padding: 20px 22px; }
 .tools h3 { font-size: var(--fs-title); margin: 0 0 4px; }
 .tools .k { display: block; font-size: var(--fs-label); color: #8f9ab0; letter-spacing: .08em; margin: 10px 0 2px; }
@@ -307,12 +307,12 @@ footer p { margin: 3px 0; }
     <div class="art" role="img" aria-label="插圖：Zero 團隊各自做準備，統籌把做好的文件遞給你，等你決定，旁邊的信未寄出"></div>
     <div class="wrap">
       <div class="hero-copy">
-        <span class="chip"><b aria-hidden="true"></b>給已在用 Claude Code、Codex 或 Antigravity 的創辦人與小團隊 · 在你的電腦運行</span>
+        <span class="chip"><b aria-hidden="true"></b>給已在用 Claude Code 的創辦人與小團隊 · 在你的電腦運行</span>
         <h1 class="slogan" id="slogan">你定方向，<br><em>Zero 團隊推進。</em></h1>
         <p class="lead">創業起步常常孤軍作戰。Zero 是你的 AI 隊員，在背後陪你由構思開始一起打拚。Zero 團隊晚上開工，你休息時替你整理、研究、擬稿；你醒來打開 CrewZero，看 Zero 做了甚麼，再決定哪些接受、哪些退回重做。</p>
         <div class="cta"><a class="btn primary" href="#start">看看怎樣開始</a><a class="btn" href="#product">看產品畫面</a></div>
-        <p class="need">你需要：一部 Windows 電腦、Node.js（免費的程式執行環境），以及已安裝並登入的 Claude Code、Codex 或 Antigravity 其中一個。</p>
-        <div class="hero-meta"><span>不限行業</span><span>配合 Claude Code、Codex 或 Antigravity</span><span>公司紀錄留在你的電腦</span></div>
+        <p class="need">你需要：一部 Windows 電腦、Node.js（免費的程式執行環境），以及已安裝並登入的 Claude Code。</p>
+        <div class="hero-meta"><span>不限行業</span><span>配合 Claude Code</span><span>公司紀錄留在你的電腦</span></div>
       </div>
     </div>
   </section>
@@ -325,7 +325,7 @@ footer p { margin: 3px 0; }
       </div>
       <div class="compare" role="table" aria-label="自己逐次叫 AI 工具與 CrewZero 的分別">
         <div class="row head" role="row"><div role="columnheader">自己逐次叫 AI 工具</div><div role="columnheader">CrewZero</div></div>
-        <div class="row" role="row"><div role="cell"><span class="m-label m-old">自己逐次叫 AI 工具</span>每次由你開口，AI 工具才動</div><div role="cell"><span class="m-label">CrewZero</span>Zero 按你定的時間自己開工；連續兩次做不出新進展，就停下來問你</div></div>
+        <div class="row" role="row"><div role="cell"><span class="m-label m-old">自己逐次叫 AI 工具</span>每次由你開口，AI 工具才動</div><div role="cell"><span class="m-label">CrewZero</span>Zero 按你定的時間自己開工；連續兩個工作日做不出新進展，就停下來問你</div></div>
         <div class="row" role="row"><div role="cell"><span class="m-label m-old">自己逐次叫 AI 工具</span>「做完研究」就算進度</div><div role="cell"><span class="m-label">CrewZero</span>只有真實發生的事才算進度，例如簽約、付款；寫好文件只是工作</div></div>
         <div class="row" role="row"><div role="cell"><span class="m-label m-old">自己逐次叫 AI 工具</span>權限靠你每次記得講</div><div role="cell"><span class="m-label">CrewZero</span>三種權限：Zero 自己做／做完通知你／必須先問你</div></div>
         <div class="row" role="row"><div role="cell"><span class="m-label m-old">自己逐次叫 AI 工具</span>逐題打字</div><div role="cell"><span class="m-label">CrewZero</span>Zero 先擬好，你按一下改、拖動排序、整頁確認；每次顯示三題</div></div>
@@ -417,7 +417,7 @@ footer p { margin: 3px 0; }
         <h3 id="pd-title">公司現況</h3>
         <ul id="pd-points"><li>頁頂一排數字：目前目標、本月收入及淨額、付款客戶、待決事項。</li><li>業務路徑一行看到目前在第幾個里程碑，以及下一個對外動作。</li><li>生意模式圖：每一格的假設走到哪一步，由假設、口頭表示到形成依賴。</li></ul>
       </div>
-      <p class="stage-note">全部在同一個頁面。每日只需在 AI 對話輸入打開 CrewZero 的指令，先看到公司現況，待決事項也在頁內（三種工具的寫法見<a href="#tools">怎樣開始</a>）。</p>
+      <p class="stage-note">全部在同一個頁面。每日只需在 AI 對話輸入打開 CrewZero 的指令，先看到公司現況，待決事項也在頁內（寫法見<a href="#tools">怎樣開始</a>）。</p>
     </div>
   </section>
 
@@ -450,7 +450,7 @@ footer p { margin: 3px 0; }
         <div class="card"><h3>只有一層</h3><p>只有 Zero 統籌和各崗位，不設部門，崗位之下也沒有子崗位。你只需要認識幾位隊員，不用管組織圖。</p></div>
         <div class="card"><h3>先驗收，才接手</h3><p>新崗位先交一件啟用任務，你接受才負責那個里程碑。做得不好，寫一句原因退回，Zero 按原因重做。</p></div>
         <div class="card"><h3>每件工作交代齊全</h3><p>交給崗位的每件工作都附完整工作說明：目標、範圍、來源、進度、權限、第一步、交付要求和停止條件。</p></div>
-        <div class="card"><h3>步伐由你定</h3><p>標準每日 1 件，加速最多 3 件；衝刺連續做到需要你決定，或當日做滿 10 件，最長兩星期。每日次數上限只作保險絲。</p></div>
+        <div class="card"><h3>步伐由你定</h3><p>標準每日最多 3 件，加速最多 5 件；你按「現在開工」可隨時多做一件；衝刺連續做到需要你決定，或當日做滿 9 件，最長兩星期。每日次數上限只作保險絲。</p></div>
       </div>
       <p class="tools-note">衝刺期間，如有超過 10 份產出等你驗收，或兩日沒有收到你的回覆，Zero 會自動暫停，你回覆後自動恢復。</p>
 
@@ -490,7 +490,7 @@ footer p { margin: 3px 0; }
       <blockquote><small>我們相信</small><span id="h-vision">生意目標是起點，真實發生的事決定下一步。<br>Zero 可以自己動，但不會白做，也不會越權。</span></blockquote>
       <div class="pillars">
         <div class="card pillar"><img class="pill-img" src="assets/scene-goal.webp" width="1536" height="1024" alt="" loading="lazy"><h3>有目標</h3><p>先問清楚目前目標與里程碑；里程碑只認公司以外真實發生的事，例如簽約、付款、對方書面答覆。</p></div>
-        <div class="card pillar"><img class="pill-img" src="assets/scene-rhythm.webp" width="1536" height="1024" alt="" loading="lazy"><h3>有節奏</h3><p>Zero 按你定的時間自己開工；連續兩次做不出新進展，就停下來問你。</p></div>
+        <div class="card pillar"><img class="pill-img" src="assets/scene-rhythm.webp" width="1536" height="1024" alt="" loading="lazy"><h3>有節奏</h3><p>Zero 按你定的時間自己開工；連續兩個工作日做不出新進展，就停下來問你。</p></div>
         <div class="card pillar"><img class="pill-img" src="assets/scene-boundary.webp" width="1536" height="1024" alt="" loading="lazy"><h3>有邊界</h3><p>對外發送、花錢、承諾、改路線，一律先問你；Zero 不會代你答應、簽署或付款。</p></div>
         <div class="card pillar"><img class="pill-img" src="assets/scene-evidence.webp" width="1536" height="1024" alt="" loading="lazy"><h3>有證據</h3><p>只有你的確認或對方的證明才算進展；做好文件只是工作，不等於有人需要。</p></div>
       </div>
@@ -507,11 +507,11 @@ footer p { margin: 3px 0; }
       <div class="phases">
         <div class="card phase"><span class="pn">第 1 步 · 約 5 分鐘</span>
           <button class="thumb" type="button" data-lb="assets/step-install.webp" data-cap="安裝後：頁面提示「AI 工具未設定」，按「前往設定」" aria-label="放大：安裝後的畫面"><img src="assets/step-install.webp" alt="" loading="lazy"></button>
-          <h3>安裝</h3><p>先安裝插件（每部電腦一次），再在項目的 AI 對話輸入安裝指令（三種工具的寫法見下方）；答「好」。每日自動開工可以當場批准，也可以之後到系統分頁開啟。</p>
+          <h3>安裝</h3><p>先安裝插件（每部電腦一次），再在項目的 AI 對話輸入安裝指令（寫法見下方）；答「好」。每日自動開工可以當場批准，也可以之後到系統分頁開啟。</p>
           <p class="next"><b>下一步</b>按「前往設定」</p></div>
         <div class="card phase"><span class="pn">第 2 步 · 約 3 分鐘</span>
-          <button class="thumb" type="button" data-lb="assets/step-setup.webp" data-cap="AI 工具設定：選擇 AI 工具並按「認證並使用」" aria-label="放大：AI 工具設定"><img src="assets/step-setup.webp" alt="" loading="lazy"></button>
-          <h3>設定 AI 工具</h3><p>按「前往設定」，選擇你用的 AI 工具（Claude Code、Codex 或 Antigravity），按「認證並使用」；系統逐項檢查，全部通過就可以告訴 Zero。</p>
+          <button class="thumb" type="button" data-lb="assets/step-setup.webp" data-cap="AI 工具設定：按「認證並使用」" aria-label="放大：AI 工具設定"><img src="assets/step-setup.webp" alt="" loading="lazy"></button>
+          <h3>設定 AI 工具</h3><p>按「前往設定」，再按「認證並使用」；系統逐項檢查，全部通過就可以告訴 Zero。</p>
           <p class="next"><b>下一步</b>按「告訴 Zero」</p></div>
         <div class="card phase"><span class="pn">第 3 步 · 第一日</span>
           <button class="thumb" type="button" data-lb="assets/step-intake.webp" data-cap="告訴 Zero：和 Zero 一起想，由一句構思開始，分五步填好生意模式圖" aria-label="放大：告訴 Zero 畫面"><img src="assets/step-intake.webp" alt="" loading="lazy"></button>
@@ -525,15 +525,9 @@ footer p { margin: 3px 0; }
       <div class="tools" id="tools">
         <div class="card"><h3>Claude Code</h3><p>已安裝並登入的 Claude Code。</p>
           <span class="k">安裝插件（在對話輸入）</span><p><code>/plugin marketplace add Adamchanadam/crewzero</code> 再 <code>/plugin install crewzero@crewzero</code></p>
-          <span class="k">指令叫法</span><p><code>/crewzero:install</code> <code>/crewzero:dashboard</code> <code>/crewzero:discuss</code> <code>/crewzero:update</code> <code>/crewzero:extend</code></p></div>
-        <div class="card"><h3>Codex</h3><p>已安裝並登入的 OpenAI Codex CLI。</p>
-          <span class="k">安裝插件（在命令列輸入）</span><p><code>codex plugin marketplace add Adamchanadam/crewzero</code> 再 <code>codex plugin add crewzero@crewzero</code></p>
-          <span class="k">指令叫法</span><p><code>$crewzero:install</code> <code>$crewzero:dashboard</code> <code>$crewzero:discuss</code> <code>$crewzero:update</code> <code>$crewzero:extend</code></p></div>
-        <div class="card"><h3>Antigravity</h3><p>已安裝並登入的 Google Antigravity CLI（<code>agy</code>），以及 Git。</p>
-          <span class="k">安裝插件（在命令列輸入）</span><p><code>git clone https://github.com/Adamchanadam/crewzero</code> 再 <code>agy plugin install crewzero/prototypes/proofread/adapters/claude-code/crewzero</code></p>
-          <span class="k">指令叫法</span><p><code>/install</code> <code>/dashboard</code> <code>/discuss</code> <code>/update</code> <code>/extend</code></p></div>
+          <span class="k">指令叫法</span><p><code>/crewzero:install</code> <code>/crewzero:dashboard</code> <code>/crewzero:discuss</code> <code>/crewzero:update</code></p></div>
       </div>
-      <p class="tools-note">三種工具用同一份插件、同一套頁面與資料，都提供情景演練及紅藍對打；使用 Antigravity 時只可網上搜尋，不能開啟網頁全文。</p>
+      <p class="tools-note">第一版只支援 Claude Code：Zero 的背景工作要擋住讀取工作資料夾以外的檔，暫時只有 Claude Code 經實測做得到。</p>
     </div>
   </section>
 
@@ -544,9 +538,9 @@ footer p { margin: 3px 0; }
         <h2 id="h-faq">用之前，你可能想知道。</h2>
       </div>
       <div class="facts">
-        <div class="card"><h3>AI 工具用量</h3><ul><li>Zero 工作用你自己的 Claude Code、Codex 或 Antigravity 帳戶額度。</li><li>標準每日做 1 件，可在系統分頁改為加速或衝刺；每日開工次數另設保險絲（標準 40 次、加速 50 次、衝刺 80 次），只用來防止失控，每件工作都有時限。</li><li>今日用量會顯示 Zero 今日工作了多少次，其中校對幾次。</li><li>系統分頁列出每次開工的時間、用時與結果。</li></ul></div>
-        <div class="card"><h3>資料去了哪裏</h3><ul><li>公司紀錄存放在你項目內的 crewzero 資料夾（由 startup-os 轉用的項目是 startup-os 資料夾）。</li><li>Zero 工作時，相關內容交給你選用的 AI 工具處理；商機掃描等工作會上網讀取公開資料（使用 Antigravity 時只作網上搜尋，不開啟網頁全文）。</li><li>CrewZero 不會把你的資料發送給其他人。</li></ul></div>
-        <div class="card"><h3>想停下來，或者出錯</h3><ul><li>連續兩次做不出新進展，Zero 會停下來問你，你可以選擇暫停。</li><li>不想 Zero 自動開工：到系統分頁按「停止自動開工」，隨時可以再開啟；系統分頁也可以暫停或恢復 Zero，團隊分頁可以單獨暫停某個崗位。</li><li>工作出錯會寫明原因，可按「重試」。完全移除：先停止自動開工，再刪除項目內的 crewzero 資料夾（由 startup-os 轉用的項目是 startup-os 資料夾）。</li></ul></div>
+        <div class="card"><h3>AI 工具用量</h3><ul><li>Zero 工作用你自己的 Claude Code 帳戶額度。</li><li>標準每日最多做 3 件，可在系統分頁改為加速或衝刺；每日開工次數另設保險絲（標準 40 次、加速 50 次、衝刺 80 次），只用來防止失控，每件工作都有時限。</li><li>今日用量會顯示 Zero 今日工作了多少次，其中校對幾次。</li><li>系統分頁列出每次開工的時間、用時與結果。</li></ul></div>
+        <div class="card"><h3>資料去了哪裏</h3><ul><li>公司紀錄存放在你項目內的 crewzero 資料夾。</li><li>Zero 工作時，相關內容經 Claude Code 送到其服務供應商 Anthropic 處理；商機掃描等工作會上網讀取公開資料。</li><li>除此之外，CrewZero 不會把你的資料發送給其他人；沒有使用統計，開發者亦收不到你的資料。</li></ul></div>
+        <div class="card"><h3>想停下來，或者出錯</h3><ul><li>連續兩個工作日做不出新進展，Zero 會停下來問你，你可以選擇暫停。</li><li>不想 Zero 自動開工：到系統分頁按「停止自動開工」，隨時可以再開啟；系統分頁也可以暫停或恢復 Zero，團隊分頁可以單獨暫停某個崗位。</li><li>工作出錯會寫明原因，可按「重試」。完全移除：在生意資料夾的 AI 對話說「照 crewzero/START-HERE.md 移除 CrewZero」，AI 工具會逐項列出要移除的東西，你答「好」才做；想保留公司資料，先把 crewzero/data/ 複製到別處。詳細步驟見 <a href="https://github.com/Adamchanadam/crewzero#關閉及移除">GitHub 說明頁</a>。</li></ul></div>
       </div>
     </div>
   </section>
