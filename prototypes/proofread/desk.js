@@ -1778,7 +1778,8 @@ section.block-card{border-color:rgba(255,236,214,.1)!important}
     else if (s.code === 'working') line = s.applying ? U.inLineApplying : s.packGone ? U.inLinePackGone : s.pausedWaiting ? U.inLinePausedWait : s.aiWaiting ? U.inLineAiWait : U.inLineWorking;
     else if (s.code === 'failed') line = U.inLineFailed;
     else if (s.code === 'withdrawn') line = U.r37LineWithdrawn;
-    else if ((s.code === 'updated' || s.code === 'noeffect') && (v.moneyNotRecorded || (v.status && v.status.moneyNotRecorded))) line = U.mnyNotRecorded;
+    // J6（需求 H03）：只貼收據文字而不齊時，寫明缺哪幾樣（伺服器交回 moneyMissing）及補救方法
+    else if ((s.code === 'updated' || s.code === 'noeffect') && (v.moneyNotRecorded || (v.status && v.status.moneyNotRecorded))) line = v.moneyMissing && v.moneyMissing.length ? N.t('mnyNotRecordedMissing', { f: v.moneyMissing.map(function (k) { return U['mnyField' + k]; }).filter(Boolean).join('、') }) : U.mnyNotRecorded;
     else if (s.code === 'noeffect') line = N.fix(v.reason) || U.eventNoChange;
     else line = v.effects.filter(function (e) { return e.how !== 'skip' && (s.code !== 'updated' || !e.reverted); }).map(function (e) { return e.targetKind === 'followUp' && e.dueAt ? N.t('fbFollowUp', { d: zhDay(e.dueAt), t: N.fix(e.text) }) : e.before && e.after ? N.fix(e.text) + '：' + e.before + ' → ' + e.after : N.fix(e.text); }).filter(Boolean).join('；') || (s.code === 'updated' ? U.inStUpdated : U.fbRecorded);
     return (v.files.length ? N.t('inFilesN', { n: v.files.length }) + ' · ' : '') + clip(line, 120);
@@ -1844,7 +1845,9 @@ section.block-card{border-color:rgba(255,236,214,.1)!important}
       if (x.kind === 'term' && x.detailKey === 'f03AliasKept') return el('li', null, title, detail ? ' ' + N.fix(detail) : '', el('p', null, U.f03TermAliasNote));
       if (x.restoreOp && typeof x.restoreOp === 'object' && !Array.isArray(x.restoreOp)) {
         var row = el('li', { 'data-f03-affected': '' }, el('b', null, title), reason ? el('p', null, reason) : null, detail ? el('p', null, N.fix(detail)) : null);
-        function value(v) { return v == null || v === '' ? U.f03Empty : N.fix(typeof v === 'object' ? JSON.stringify(v) : String(v)); }
+        // J5 單元 H：值要白話——假設級別寫名稱；清單逐項列出；物件取其文字，取不到寫「多項資料」，不顯示大括號原文
+        function plain(v) { return v == null ? '' : typeof v === 'object' ? String(v.text || v.title || v.name || v.short || v.line || '') : String(v); }
+        function value(v) { var g = x.kind === 'assumption' ? ['guess', 'said', 'did', 'paid', 'stuck'].indexOf(v) : -1; if (g >= 0 && N.dash && N.dash['ev_' + g]) return N.dash['ev_' + g]; if (v == null || v === '' || Array.isArray(v) && !v.length) return U.f03Empty; var s = Array.isArray(v) ? v.map(plain).filter(Boolean).join('、') : plain(v); return s ? N.fix(s) : U.f03ObjectValue; }
         [[U.f03Before, x.before], [U.f03Wrote, x.wrote], [U.f03Now, x.now]].forEach(function (pair, i) { row.append(el('div', null, opts && opts.withdrawal && i === 1 ? el('s', null, pair[0] + '：' + value(pair[1])) : [el('b', null, pair[0] + '：'), opts && opts.withdrawal && i === 2 ? el('span', { style: 'color:var(--mint)' }, value(pair[1])) : value(pair[1])])); });
         var message = el('p', { role: 'status' });
         var keep = el('button', { type: 'button', cls: 'btn', style: 'min-height:44px', onclick: function () { row.remove(); } }, U.f03Keep);

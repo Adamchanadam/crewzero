@@ -5,12 +5,24 @@
 - 介紹頁：https://adamchanadam.github.io/crewzero/
 - 原始碼及版本說明：https://github.com/Adamchanadam/crewzero
 
-## 0.50.0 預覽版（2026-12-12）
+## 0.51.0（2026-12-14）
 
-以下四項已用真實 AI 及真瀏覽器逐項試過；其他功能未逐項試過，見「已知限制」。
+以下功能已用真實 AI 及真瀏覽器逐項試過：
 
-- **已驗過：**開局（建立公司概覽）；交入一件事 → 確認單 → 你確認後才寫入；每日開工的「今日一頁」（Zero 先研究、程式照紀錄印事實、Zero 寫判斷及建議）及驗收；待決事項及每週訪問（文字答案經確認單才寫入；下一個對外動作的完成、改期、取消及還原；Zero 提議修改公司資料時附出處，你可採用、不採用或在題內自己改，不採用的不會再提；相片自動縮小後才交給 Zero）。
-- **已知限制（之後逐條驗）：**更正及撤回、業績及延伸功能、生意大腦（連人物及團隊頁、會後紀錄）、會議紀錄及和 Zero 討論、出錯及中斷時的處理，沿用起點版本，未逐條驗過；你以一般問題答過的事，公司資料清單仍顯示「未定」，可在公司概覽頁自己改；取消下一個對外動作後，「還原」一行偶然即時消失（紀錄不受影響，可按「採用建議」或自己寫回）；「不明白這項？」的解釋未附該項題目原文，會較概括；只支援 Claude Code 及 Windows。
+- 開局：建立公司概覽。
+- 交入一件事：要你決定的改動先出確認單，你確認後才寫入。
+- 每日開工的「今日一頁」及驗收：Zero 先研究，程式照紀錄印事實，Zero 再寫判斷及建議。
+- 待決事項及每週訪問：文字答案經確認單才寫入；下一個對外動作可按完成、改期、取消及還原；Zero 提議改公司資料時附出處，你可採用、不採用或自己改，不採用的不會再提；較大的相片先自動縮小才交給 Zero。
+- 更正及撤回：撤回一次輸入，它改過的項目會還原；之後再改過的，或所屬里程碑已封存等不能還原的，留給你定並寫明原因；可改日期、改類型。
+- 業績：收入、支出、淨額、付款客戶按整個月計，資金注入另列、不計入收入；按篩選列出的就是該格計入的紀錄；交收據給 Zero 可附相片，或只貼收據文字。
+
+已知限制：
+
+- 生意大腦（連人物及團隊頁、會後紀錄）、會議紀錄及和 Zero 討論、出錯及中斷時的處理，沿用起點版本，未逐項試過。
+- 只貼收據文字時，金額要連貨幣寫，例如「HK$300」；「付 300」「80$」「300 HKD 2 件」一類寫法不當金額，畫面會叫你補寫。
+- 撤回改了下一個對外動作的輸入後，Zero 按舊動作出的補資料題仍在待決事項，答「不知道」即可。
+- 用一般問題答過的事，公司資料清單仍顯示「未定」，可在公司概覽頁自己改。
+- 只支援 Claude Code 及 Windows。
 
 ## 你需要
 
@@ -45,7 +57,7 @@
   - 你貼上 Google 文件、試算表或簡報連結時，從 `docs.google.com` 下載匯出副本，存為附件。
   - Zero 在產出引用的外部網址，以 HTTPS 試開一次，確認能否開啟，不讀取或儲存網頁內容；本機及私人網段的位址一律不連線。
   - 認證 AI 工具時，連線 `https://example.com/`，確認這部電腦能上網。
-- **不收集使用資料**：CrewZero 沒有使用統計，亦不會把你的資料傳給開發者。頁面上的「給意見」及「支持 CrewZero」只是連結，你按下才會開啟。
+- **給意見**：CrewZero 沒有使用統計。頁面上的「給意見」會先列出要送出的內容（評分、你寫的意見、使用階段、版本及 AI 工具名稱），你按送出，才經瀏覽器交到開發者的 Google 表單。「支持 CrewZero」只是連結。
 
 ## 關閉及移除
 
@@ -79,11 +91,11 @@ CrewZero is a local AI team for founders who already use Claude Code (the first 
 What CrewZero does on your computer:
 
 - Creates a `crewzero/` folder inside the business folder you choose. Program files and company data stay there; updates replace program files only and never change `crewzero/data/`.
-- Runs a local web server on 127.0.0.1, starting at port 4400 (up to 4409). The first version does not offer phone access, so it never listens on your home or office network.
+- Runs a local web server on 127.0.0.1, starting at port 4400 (up to 4409). Only when you choose "用手機開" (open on phone) under "更多" in the page header does it also listen on a private address of your home or office network, for paired devices only. Pairing can be revoked at any time, and phone access closes after 30 minutes without use.
 - Starts your signed-in Claude Code command-line tool to do Zero's work. Before starting it, CrewZero removes environment variables whose names contain TOKEN, KEY, SECRET, PASSWORD, CREDENTIAL, BEARER or OAUTH, or start with CLAUDE. Work content is sent to that tool's provider under that tool's terms. The AI tool may search and read the web.
 - Daily auto-start is run by the CrewZero server after you turn it on in the System tab. The first version does not open CrewZero at login: after restarting the computer, say "打開 CrewZero" in the AI conversation so that Zero starts on schedule.
 - CrewZero's own code makes only three kinds of network requests: it downloads export copies of Google Docs, Sheets or Slides links that you paste (docs.google.com only); it opens each external source link cited by Zero once over HTTPS to check that the link works, without reading or storing the page and never contacting local or private addresses; and it checks `https://example.com/` while certifying an AI tool, to confirm that the computer is online.
-- No analytics. Nothing is sent to the developer.
+- No analytics. The "給意見" (feedback) button first lists what will be sent (rating, your comment, usage stage, version and AI tool name); it is sent to the developer's Google Form through your browser only when you press send.
 
 To close CrewZero, ask the AI conversation in your business folder to run `node crewzero/stop.mjs .` (it does not close while Zero is working). To remove it, ask that conversation to follow the "關閉及移除" section of `crewzero/START-HERE.md`: run `node crewzero/stop.mjs . --where` (closes CrewZero and lists the locations to delete), run `node crewzero/adapters/scheduler/install-schedule.mjs --remove` if you turned on opening at login, move the `crewzero` folder (program, company data and update backups), the pairing folder and the Claude Code project folders it lists to the Recycle Bin, and only when no business folder uses CrewZero any more, enter `/plugin uninstall crewzero@crewzero` in Claude Code.
 

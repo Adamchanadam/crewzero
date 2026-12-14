@@ -4,11 +4,12 @@
 //   (b) 原型現有檔：company/page.json（公司概覽）、ledger/confirmed.json（成頁確認）、asks/（問題包）、ledger/status.json（AI 工作）、adapter-cert.json（AI 設定）
 // 示範帳本（state.demo = true）嘅時間寫成相對值（例如 "@-3d"、"@+5d 21:00"、"@wed"），讀嘅時候按今日推算，示範資料唔會過期。
 import { writeNextAction } from './next-action-lib.mjs';
+import { typeFixed } from './form-type.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { itemList, activeDealActors, applyChange, milestoneInactive } from './item-ops.mjs';
+import { itemList, activeDealActors, applyChange, milestoneInactive, demoteNextMilestone } from './item-ops.mjs';
 export { milestoneInactive };
 import { listShown } from './minutes-lib.mjs';
 import { factKey } from './fact-ops.mjs';
@@ -21,7 +22,7 @@ import { applyTermOp } from './terms-ops.mjs';
 import { rhythmOf, nextRunAt, nextWeekday, isRunDay, scheduleEligibility, slotClosed, isSlotRun, runEnding, runUnfinished } from './rhythm-lib.mjs';
 import { PACES, PACE_KEYS, PACE_ESTIMATE, PACE_OPS, paceKey, fuseOf, itemsCapOf, countedItems, countStarts, runIdsOfDay, workDayOf, proofreadStarts, applyPaceOps, addDays, SPRINT_MAX_DAYS, sprintDefaultUntil, unreadCount, freePlan, orderCanDo, actionKeyOf, freeFailDays, FREE_RULE } from './pace-lib.mjs';
 import { readMoney, listImportBatches } from './money-store.mjs';
-import { samePeriodMetrics, compareMonths, cashRunway, goalProgress, trend as moneyTrend, topUnlistedPayers, payerStats, monthMetrics, liveRecords, hasEvidence, recordFlags, openImportBatches } from './money-lib.mjs';
+import { samePeriodMetrics, monthCountedIds, compareMonths, cashRunway, goalProgress, trend as moneyTrend, topUnlistedPayers, payerStats, monthMetrics, liveRecords, hasEvidence, recordFlags, openImportBatches } from './money-lib.mjs';
 import { readCanvas } from './canvas-store.mjs';
 import { factMergeOn } from './features.mjs';
 
@@ -217,12 +218,7 @@ export function applyFounderOps(state, ops = []) {
       else if (item.op === 'taskCancel') target.cancelledAt = at;
       else if (item.op === 'milestoneUndone') {
         for (const k of ['doneAt', 'doneEvidence', 'doneInputId', 'doneCounterpartIds']) delete target[k];
-        const next = (out.milestones || []).filter(m => (m.lineId || 'main') === (target.lineId || 'main') && (m.order || 0) > (target.order || 0) && m.pathStatus === 'confirmed' && m.state !== 'done' && !m.archivedAt && !m.pendingReview).sort((a, b) => (a.order || 0) - (b.order || 0))[0];
-        if (['active', 'waiting', 'blocked'].includes(next?.state) && !next.parallelConfirmedAt) {
-          const previousState = next.state;
-          next.state = 'not_started';
-          next.history = [...(next.history || []), { at, by: 'system', how: 'state', field: 'state', from: previousState, to: 'not_started', source: { kind: 'op', id: item.id } }];
-        }
+        demoteNextMilestone(out.milestones, target, { at, source: { kind: 'op', id: item.id } });
       }
       else if (item.op === 'milestoneArchive') target.archivedBy = 'founder';
       else if (item.op === 'milestoneRestore') { delete target.archivedAt; delete target.archivedBy; }
@@ -373,6 +369,7 @@ export function moneyView(DIR, { today, full = false } = {}) {
   const target = quarter.target && typeof quarter.target === 'object' ? quarter.target : null;
   const goal = target && isDay(quarter.endsOn || pageEnds) ? goalProgress(target, money.records, quarter.endsOn || pageEnds, money.mainCurrency, money.links) : null;
   const live = liveRecords(money.records);
+  const noEvidenceIds = live.filter(record => !record.refundOf && !hasEvidence(record)).map(record => record.id);
   let waiting = 0, packs = [];
   try { packs = listPacks(DIR); } catch { }
   for (const item of packs) {
@@ -388,14 +385,15 @@ export function moneyView(DIR, { today, full = false } = {}) {
     prev: period.prev,
     cutoff: period.cutoff,
     cmp: {
-      income: compareMonths(period.cur.income, period.prev.income),
-      net: compareMonths(period.cur.net, period.prev.net),
-      payers: compareMonths(period.cur.payers, period.prev.payers)
+      income: compareMonths(period.curToDate.income, period.prev.income),
+      expense: compareMonths(period.curToDate.expense, period.prev.expense),
+      net: compareMonths(period.curToDate.net, period.prev.net),
+      payers: compareMonths(period.curToDate.payers, period.prev.payers)
     },
     runway: cashRunway(money.balance, money.records, at, money.mainCurrency),
     goal,
     waiting,
-    noEvidence: live.filter(record => !record.refundOf && !hasEvidence(record)).length,
+    noEvidence: noEvidenceIds.length,
     // J1 單元 4（SYN-L-4）：業績帳本讀不到時照實標明，畫面提示（不可只顯示待入帳的幾筆當作全部）
     unreadable: (saved.problems || []).some(problem => problem.file === 'money.json')
   };
@@ -410,6 +408,8 @@ export function moneyView(DIR, { today, full = false } = {}) {
   return {
     ...base,
     records: money.records,
+    // J6 單元 B：三個篩選列出的就是該格實際計入的紀錄
+    ids: { ...monthCountedIds(money.records, period.month, money.mainCurrency), evidence: noEvidenceIds },
     flags: recordFlags(money.records, { undoneBatches: listImportBatches(DIR).batches.filter(batch => batch.state === 'undone').map(batch => batch.id) }),
     openBatches: openImportBatches(listImportBatches(DIR).batches, money.mainCurrency),
     trend: moneyTrend(money.records, period.month, 6, money.mainCurrency, money.links),
@@ -1559,7 +1559,7 @@ export function inputView(DIR, input, ctx = {}, { detail = false } = {}) {
   const effects = (Array.isArray(input.effects) ? input.effects : []).filter(Boolean).map(e => ({ ...effectView(e), ...(e.revertedBy ? { reverted: true } : {}), ...(e.revertedBy && typeOps.has(e.revertedBy) ? { text: cancelledText(e) } : {}), ...(!e.revertedBy && pending.has(e.targetId) ? { fixPending: true } : {}) }));
   const originalTitle = input.title || '', title = correctedInputTitle(input);
   const dateCorrected = (Array.isArray(input.corrections) ? input.corrections : []).some(c => c?.how === 'date');
-  const v = { id: input.id, via: input.via || '', source: status.source, receivedAt: input.receivedAt || '', date: input.eventDate || '', title, ...(dateCorrected && input.dateAssumed === true ? { dateAssumed: true } : {}),
+  const v = { id: input.id, via: input.via || '', ...(typeFixed(input) ? { typeFixed: true } : {}), source: status.source, receivedAt: input.receivedAt || '', date: input.eventDate || '', title, ...(dateCorrected && input.dateAssumed === true ? { dateAssumed: true } : {}),
     // J1 單元 17：交入時由創辦人選定的日期（沒有選時 eventDate 是收件當日，屬假定，不給「補一句交 Zero」帶入）
     ...(input.eventDate && input.dateAssumed !== true ? { dateChosen: input.eventDate } : {}), ...(title !== originalTitle ? { originalTitle } : {}), summary: input.summary || '', packId: input.packId || '',
     corrections: (Array.isArray(input.corrections) ? input.corrections : []).filter(c => c !== null && typeof c === 'object' && !Array.isArray(c) && c.by !== 'zero').map(c => ({ how: c?.how, at: c?.at })),

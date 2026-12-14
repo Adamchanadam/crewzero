@@ -462,7 +462,7 @@ details.calm summary .lead{margin:0}
     return fnv(JSON.stringify(Object.assign({}, pack, { questions: qs.map(function (q) { if (!q || typeof q !== 'object') return q; var r = {}; Object.keys(q).forEach(function (k) { if (k !== 'closed' && k !== 'reopened') r[k] = q[k]; }); return r; }) })));
   }
   // J3 單元 A（SYN-G3-11）：每題的內容簽號（同 packHash 去掉 closed、reopened）；草稿換版時逐題比對，內容改了的題不沿用舊作答
-  function questionSigs(pack) { var out = {}; ((pack && Array.isArray(pack.questions)) ? pack.questions : []).forEach(function (q) { if (!q || typeof q !== 'object' || q.id == null) return; var r = {}; Object.keys(q).forEach(function (k) { if (k !== 'closed' && k !== 'reopened') r[k] = q[k]; }); out[q.id] = fnv(JSON.stringify(r)); }); return out; }
+  function questionSigs(pack) { var out = {}; ((pack && Array.isArray(pack.questions)) ? pack.questions : []).forEach(function (q) { if (!q || typeof q !== 'object' || q.id == null) return; var r = {}; Object.keys(q).forEach(function (k) { if (k !== 'closed' && k !== 'reopened' && k !== 'voided') r[k] = q[k]; }); out[q.id] = fnv(JSON.stringify(r)); }); return out; }
   var toastTimer = null;
   function toast(t) { var el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(function () { el.hidden = true; }, 4000); }
   function announce(t) { var l = $('#live'); l.textContent = ''; setTimeout(function () { l.textContent = t; }, 30); }
@@ -818,7 +818,9 @@ details.calm summary .lead{margin:0}
   // 還原格式待地基線定稿
   function restoreNextAction(target, opId) { return post('/api/founder-op', { op: 'restore', target: target, value: { of: 'cancelNext', opId: opId } }); }
   function nextActionCard(next, todo, byId) {
-    if (next && !next.missing && !next.cancelledAt && !next.completedLink && !next.pendingUpdate) V.cancelledNext = null;
+    // 取消後讀回的資料可能早於取消（輪詢在途）：見過卡已變待你定，之後再見未取消的動作，才清走還原一行（待定清單 2026-12-13 第 1 項）
+    if (V.cancelledNext && (!next || next.missing || next.cancelledAt)) V.cancelledNext.seen = true;
+    if (next && !next.missing && !next.cancelledAt && !next.completedLink && !next.pendingUpdate && V.cancelledNext && V.cancelledNext.seen) V.cancelledNext = null;
     if (!next && !V.cancelledNext) return null;
     next = next || { missing: true };
     var draft = V.nextDraft || {};
@@ -1357,7 +1359,7 @@ details.calm summary .lead{margin:0}
     return h('div', { class: 'att-row', id: 'fb-minutes' }, h('span', { class: 'attach' }, T('minFeedbackVersion', { n: linked.version || minutes.version || 1 })),
       h('a', { class: 'btn link', href: '#/minutes/' + linked.id }, N.t('minOpen')), previousHref ? h('a', { class: 'btn link quiet', href: previousHref }, N.t('minPrevious')) : null, revise);
   }
-  function f03Panel(inputId, title, date, sheet) {
+  function f03Panel(inputId, title, date, sheet, fixedType) {
     var box = h('div', { id: sheet ? 'f03-sheet' : 'f03-feedback', style: 'margin-top:12px;min-width:0' });
     var menu = h('div', { id: 'f03-menu', hidden: true, style: 'margin-top:10px;padding:12px;border:1px solid #e88d4f;border-radius:12px' });
     var detail = h('div', { id: 'f03-detail', style: 'margin-top:12px' });
@@ -1395,7 +1397,7 @@ details.calm summary .lead{margin:0}
       } else {
         [['restore', 'f03RestoredBefore'], ['cancel', 'f03RestoredCancelled'], ['void', 'f03RestoredVoided']].forEach(function (group) { var items = restored.filter(function (x) { return x && x.action === group[0]; }); if (items.length) restoredBox.append(h('h3', null, N.ui[group[1]]), h('ul', null, items.map(function (x) { return h('li', null, N.fix(x.title || '')); }))); });
       }
-      var affected = DESK.renderAffected(result.affected, false, { withdrawal: how === 'withdraw' }); if (affected) { affected.firstElementChild.textContent = how === 'withdraw' ? T('r1bAffectedCount', { n: result.affected.length }) : N.ui.f03Affected; resultBox.append(affected); }
+      var affected = DESK.renderAffected(result.affected, false, { withdrawal: how === 'withdraw' }); if (affected) { affected.firstElementChild.textContent = how === 'withdraw' ? T(result.affected.some(function (x) { return x && x.kind === 'milestone'; }) ? 'r1bAffectedMilestone' : 'r1bAffectedCount', { n: result.affected.length }) : N.ui.f03Affected; resultBox.append(affected); }
     }
     var refreshGeneration = 0;
     function refreshFeedback() {
@@ -1443,8 +1445,9 @@ details.calm summary .lead{margin:0}
         }).then(function (result) {
           if (!box.isConnected) return;
           if (result) { showResult(result, how); setBusy(false); if (result.blocked !== 'typeNeedsReview') refreshFeedback(); return; }
-          if (++tries < 30) setTimeout(check, 2000); else { resultBox.textContent = N.ui.f03Timeout; setBusy(false); }
-        }).catch(function () { if (!box.isConnected) return; if (++tries < 30) setTimeout(check, 5000); else { resultBox.textContent = N.ui.f03Timeout; setBusy(false); } });
+          // J5 單元 I（N-082）：查 30 次後不放棄，寫明仍在處理並放慢續查（頁面仍在時）
+          if (++tries < 30) setTimeout(check, 2000); else { resultBox.textContent = N.ui.f03StillWorking; setBusy(false); setTimeout(check, 15000); }
+        }).catch(function () { if (!box.isConnected) return; if (++tries < 30) setTimeout(check, 5000); else { resultBox.textContent = N.ui.f03StillWorking; setBusy(false); setTimeout(check, 15000); } });
       }
       check();
     }
@@ -1483,7 +1486,7 @@ details.calm summary .lead{margin:0}
     if (sheet) box.append(h('button', { type: 'button', class: P.type === 'changeList' ? 'btn link small' : 'btn', id: 'f03-open-sheet', style: P.type === 'changeList' ? null : 'min-height:44px', onclick: function () { open('withdraw'); } }, P.type === 'changeList' ? N.ui.f03WithdrawSmall : N.ui.f03Withdraw));
     else {
       box.append(h('button', { type: 'button', class: 'btn', id: 'f03-open', onclick: function () { menu.hidden = !menu.hidden; } }, N.ui.f03Open + ' \u25be'));
-      menu.append(h('b', null, N.ui.f03Menu), ...[['date', 'f03Date', 'r1bDateNote'], ['type', 'f03Type', 'f03TypeNote'], ['withdraw', 'f03Withdraw', 'f03WithdrawNote']].map(function (v) { return h('button', { type: 'button', class: 'btn', 'data-f03-action': v[0], style: 'display:flex;align-items:flex-start;justify-content:flex-start;gap:10px;width:100%;height:auto;min-height:44px;margin-top:6px;padding:10px 12px;text-align:left;white-space:normal', onclick: function () { open(v[0]); } }, h('span', { class: 'dot', 'aria-hidden': 'true', style: 'flex:none;width:9px;height:9px;border-radius:50%;border:1px solid var(--muted);margin-top:6px' }), h('span', { style: 'min-width:0' }, h('b', null, N.ui[v[1]]), h('span', { class: 'small muted', style: 'display:block' }, N.ui[v[2]]))); }));
+      menu.append(h('b', null, N.ui.f03Menu), ...[['date', 'f03Date', 'r1bDateNote'], ['type', 'f03Type', 'f03TypeNote'], ['withdraw', 'f03Withdraw', 'f03WithdrawNote']].filter(function (v) { return !(fixedType && v[0] === 'type'); }).map(function (v) { return h('button', { type: 'button', class: 'btn', 'data-f03-action': v[0], style: 'display:flex;align-items:flex-start;justify-content:flex-start;gap:10px;width:100%;height:auto;min-height:44px;margin-top:6px;padding:10px 12px;text-align:left;white-space:normal', onclick: function () { open(v[0]); } }, h('span', { class: 'dot', 'aria-hidden': 'true', style: 'flex:none;width:9px;height:9px;border-radius:50%;border:1px solid var(--muted);margin-top:6px' }), h('span', { style: 'min-width:0' }, h('b', null, N.ui[v[1]]), h('span', { class: 'small muted', style: 'display:block' }, N.ui[v[2]]))); }));
       box.append(menu);
     }
     box.append(detail, resultBox); return box;
@@ -1615,7 +1618,7 @@ details.calm summary .lead{margin:0}
     else if (s.steps.indexOf('why') >= 0) { stage = -1; text = U.flowNoChange; action = DESK.nextBlock(pendingNumber(st), { primary: true }); }
     var panel = stage ? h('div', { class: 'flow-next', id: 'flow-next', 'data-stage': String(stage) }, stage > 0 ? flowStrip(stage, allAuto) : null, h('p', { id: 'flow-next-text' }, text), action) : null;
     return h('section', { class: 'layer accent' + (s.code === 'updated' ? ' ok' : ''), id: 'fb-card', 'data-input': v.id, 'data-state': s.code }, h('span', { class: 'eyebrow' }, crumbSegments(U.fbEyebrow.split(' · '))), first, h('h2', { class: 'layer-title' }, title), head2, panel,
-      h('ol', { class: 'fb-steps' }, rows), !v.__local && ['withdrawn', 'working', 'failed', 'awaiting'].indexOf(s.code) < 0 ? f03Panel(v.id, title, v.eventDate || v.date, false) : null, h('div', { class: 'foot', id: 'fb-back-foot', hidden: action && stage !== 3 ? true : null }, h('a', { class: 'btn', id: 'fb-back', href: back || '#/' }, back ? T('fbBackTo', { p: N.dash.log }) : U.fbBack)));
+      h('ol', { class: 'fb-steps' }, rows), !v.__local && ['withdrawn', 'working', 'failed', 'awaiting'].indexOf(s.code) < 0 ? f03Panel(v.id, title, v.eventDate || v.date, false, v.typeFixed === true) : null, h('div', { class: 'foot', id: 'fb-back-foot', hidden: action && stage !== 3 ? true : null }, h('a', { class: 'btn', id: 'fb-back', href: back || '#/' }, back ? T('fbBackTo', { p: N.dash.log }) : U.fbBack)));
   }
   // 四步進度：交給 Zero → Zero 整理 → 你確認 → 已記入（回饋卡及確認單共用；J1 F10）
   function flowStrip(stage, auto) {
@@ -2295,9 +2298,10 @@ details.calm summary .lead{margin:0}
                   return;
                 }
                 if (run && run.state === 'done' && run.result && typeof run.result.summary === 'string' && run.result.summary) { msg.replaceChildren(run.result.summary); return; }
-                if (++attempts < 30) V.pollTimer = setTimeout(check, 2000); else unconfirmed();
+                // J5 單元 I（N-041）：查 30 次後不叫重新載入，寫明仍在處理並放慢續查
+                if (++attempts < 30) V.pollTimer = setTimeout(check, 2000); else { msg.replaceChildren(N.ui.amStillWorking); V.pollTimer = setTimeout(check, 15000); }
               });
-            }).catch(function () { if (gen !== V.routeGen) return; if (++attempts < 30) V.pollTimer = setTimeout(check, 5000); else unconfirmed(); });
+            }).catch(function () { if (gen !== V.routeGen) return; if (++attempts < 30) V.pollTimer = setTimeout(check, 5000); else { msg.replaceChildren(N.ui.amStillWorking); V.pollTimer = setTimeout(check, 15000); } });
           }
           check();
         }).catch(function (e) {
@@ -2353,6 +2357,8 @@ details.calm summary .lead{margin:0}
         var first = questions.findIndex(function (q) { return !touched(q); });
         if (!continuation && questions.some(touched)) S.resume = questions.filter(touched).length;
       }
+      // 待定清單 2026-12-13 第 3 項：Zero 的公司資料提議出題後現行值已改，伺服器顯示時標 voided：自動記作「已作廢」（外殼照作廢處理，不寫入），不用創辦人再答
+      questions.forEach(function (q) { if (!q || !q.proposal) return; if (q.voided) { S.edits[q.id] = N.ui.prVoidedAns; S.ok[q.id] = true; delete S.adopted[q.id]; } else if (S.edits[q.id] === N.ui.prVoidedAns) { delete S.edits[q.id]; delete S.ok[q.id]; } });
       if (P.sheet) u02ClearStaleBusy(V.status);
       if (P.sheet && r[0].sheetResult) { var reviewStamp = JSON.stringify([r[0].sheetResult.at || '', r[0].sheetResult.changed || [], r[0].sheetResult.invalid || []]); if (S.sheetReviewStamp !== reviewStamp) { S.sheetReviewStamp = reviewStamp; S.sheetReviewed = {}; (r[0].sheetResult.changed || []).forEach(function (x) { if (S.sheetAnswers) delete S.sheetAnswers[x.rowId]; }); } }
       if (P.sheet && r[0].sheetResult && (u02Changed(r[0].sheetResult).length || (r[0].sheetResult.invalid || []).length)) S.sent = null;
@@ -2576,6 +2582,7 @@ details.calm summary .lead{margin:0}
       h('div', { class: 'dq-head' }, h('span', { class: 'dq-n', 'data-of': !P.sheet ? String(shown().length) : null }, String(i + 1)), questionHeading(q.ask, prefixCount),
         q.effect === 'now' ? tag(N.ui.nowAfter, 'eff') : null, done ? tag(N.ui.answered, 'qdone') : tag(N.ui.unanswered, 'qn')));
     var body = h('div', { class: 'dq-body' });
+    if (q.voided && q.proposal) { body.append(h('div', { class: 'why conflict', 'data-voided': q.proposal.id }, N.t('prVoided', { field: q.about || '' }))); c.append(body); return c; }
     if (Array.isArray(q.misc) && q.misc.length) body.append.apply(body, q.misc.map(function (item) {
       var status = h('span', { class:'small muted', role:'status' });
       return h('div', { class:'srow lite', 'data-r7-misc':item.id }, h('p', { class:'r4-quote' }, item.text),
@@ -3134,7 +3141,8 @@ details.calm summary .lead{margin:0}
     groups.forEach(function (group, g) {
       var start = g * 3 + 1, end = start + group.length - 1;
       if (locked) return;
-      var complete = group.every(touched) && !(S.open && group.some(function (q) { return S.open === 'w~' + q.id; }));
+      // 待定清單 2026-12-13 第 3 項：有作廢提議題的一組不收起，打開即見「這題作廢，沒有改動」
+      var complete = group.every(touched) && !group.some(function (q) { return q.voided && q.proposal; }) && !(S.open && group.some(function (q) { return S.open === 'w~' + q.id; }));
       if (complete && S.editingGroup !== g) {
         list.append(h('section', { class: 'layer u03-summary' }, h('div', { class: 'foot' }, h('b', null, T(start === end ? 'a2GroupOne' : 'u03GroupDone', { a: start, b: end })), h('button', { type: 'button', class: 'btn small', onclick: function () { S.editingGroup = g; renderAsk(); } }, N.ui.u03Edit)),
           h('ul', { class: 'qa' }, group.map(function (q) { return h('li', null, N.fix(questionText(q)) + '：', h('span', { class: 'r5-answer' }, overdueDisplay(q, overdueInfo(q) ? overdueAnswer(q) : q.kind === 'money' ? S.money[q.id] : {value:cur(q)}), S.adopted[q.id] && hasSuggestion(q) ? N.ui.r5Suggested : '')); }))));
@@ -3175,6 +3183,7 @@ details.calm summary .lead{margin:0}
       if (overdueInfo(q)) { var overdue = overdueAnswer(q); overdue.blank = !overdue.value; overdue.changed = !!overdue.value && !(S.overdue[q.id] || {}).accepted; return overdue; }
       var blank = !touched(q) && (q.value == null || q.value === '' || Array.isArray(q.value) && !q.value.length || manualQuestion(q) || P.peopleSync), v = blank ? '' : cur(q), answer = { id: q.id, value: v, ai: q.value, changed: !blank && !same(v, q.value), blank: blank }, money = q.kind === 'money' && S.money[q.id];
       if (money && money.edit) answer.edit = money.edit;
+      if (q.voided && q.proposal && v === N.ui.prVoidedAns) answer.voided = true; // 待定清單 2026-12-13 第 3 項：外殼按這個標記作廢，不看字眼
       var needs = selectedNeeds(q), fields = S.peopleFields[q.id] || {};
       if (needs.indexOf('role') >= 0) answer.role = String(fields.role || '').trim();
       if (needs.indexOf('teamType') >= 0) answer.teamType = fields.teamType;
@@ -4028,9 +4037,12 @@ details.calm summary .lead{margin:0}
         if (d !== lastDay) { body.push(h('div', { class: 'log-day' }, d)); lastDay = d; }
         var runBox = h('div');
         var changedAny = g.items.some(function (e) { return e.changed; });
-        body.push(h('section', { class: 'layer log-item' + (changedAny ? ' chg' : '') },
-          h('span', { class: 'eyebrow' }, hm(g.at) + ' · ' + T('answeredN', { n: g.items.filter(function (e) { return e.qid !== 'rest'; }).length }), ' ', tag(/^device:/.test(g.via) ? N.ui.sentViaPhone : /^browser:/.test(g.via) ? N.ui.sentViaBrowser : N.ui.sentViaTerminal)),
+        // J5 單元 A：確認單所屬的輸入已撤回，寫明這組答案已不生效
+        var withdrawnGroup = g.items.some(function (e) { return e.withdrawn === true; });
+        body.push(h('section', { class: 'layer log-item' + (changedAny ? ' chg' : '') + (withdrawnGroup ? ' log-withdrawn' : '') },
+          h('span', { class: 'eyebrow' }, hm(g.at) + ' · ' + T('answeredN', { n: g.items.filter(function (e) { return e.qid !== 'rest'; }).length }), ' ', tag(/^device:/.test(g.via) ? N.ui.sentViaPhone : /^browser:/.test(g.via) ? N.ui.sentViaBrowser : N.ui.sentViaTerminal), withdrawnGroup ? ' ' : null, withdrawnGroup ? tag(N.ui.logWithdrawnTag) : null),
           h('h2', { class: 'layer-title' }, N.fix(g.title)),
+          withdrawnGroup ? h('p', { class: 'small muted', 'data-log-withdrawn': '1' }, N.ui.logWithdrawnNote) : null,
           h('ul', { class: 'qa' }, g.items.map(function (e) {
             return h('li', null, h('div', { class: 'q' }, N.fix(e.question)),
               h('div', { class: 'a' }, h('span', null, e.amend === true ? T('amDone', { old: e.from, new: e.answer }) : e.source === 'proofread' ? N.fix(e.answer) : answerText(e.answer)), e.changed ? tag(N.ui.changed, 'mine') : e.confirmedSame ? tag(N.ui.confirmedSame, 'mine') : e.changed === false ? h('span', { class: 'adopted' }, N.ui.adopted) : null, e.effect === 'now' ? tag(N.ui.now, 'eff') : null),

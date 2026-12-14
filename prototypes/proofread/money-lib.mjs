@@ -47,38 +47,128 @@ export function toCents(value, currency = '') {
 
 // 核對 AI 從收據提出的一項入帳建議；只整理輸入，不讀寫檔案。
 // 原話逐字寫明這一日（YYYY-MM-DD、YYYY/M/D、「M 月 D 日」、「YYYY 年 M 月 D 日」；「7/12」一類有歧義，不認）
-export function dayInText(day, text) {
+// J6 單元 F（需求 H03；Fable 根因檢查 2026-12-13）：只貼收據文字時，四樣要「寫明在原話」。先統一寫法（全形轉半形、換行統一），
+// 金額只認「貨幣標記連一個完整數字」整件，標記有方向；日期認常見寫法，沒有年份只認交入那一年；對方及付款方式不分大小寫、空白。
+const textNorm = text => String(text || '').replace(/，/g, '、').replace(/\r\n?|[\u2028\u2029]/g, '\n').normalize('NFKC');
+const looseNorm = text => textNorm(text).toLowerCase().replace(/[ \t　]+/g, ' ').trim();
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+const MON_RE = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+// 原話寫明的日子：[年 或 null, 月, 日]。有年份：YYYY-M-D、YYYY/M/D、YYYY.M.D、YYYY 年 M 月 D 日（日／號）、D/M/YYYY、D-M-YYYY（香港寫法）、
+// 「13 Dec 2026」「Dec 13, 2026」；沒有年份：「M 月 D 日／號」。「7/12」一類沒有年份的斜線寫法有歧義，不認。
+const monthOf = mo => MONTHS[mo.slice(0, 4).toLowerCase()] || MONTHS[mo.slice(0, 3).toLowerCase()];
+const DATE_RULES = [
+  [/(?<!\d)(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日號号]/g, g => [g[1], g[2], g[3]]],
+  [/(?<!\d)(\d{4})([-\/.])(\d{1,2})\2(\d{1,2})(?![\d.]\d|\d)/g, g => [g[1], g[3], g[4]]],
+  [/(?<!\d)(\d{1,2})([-\/])(\d{1,2})\2(\d{4})(?!\d)/g, g => [g[4], g[3], g[1]]],
+  [new RegExp('(?<![\\d\\w])(\\d{1,2})\\s+' + MON_RE + '\\.?,?\\s+(\\d{4})(?!\\d)', 'gi'), g => [g[3], monthOf(g[2]), g[1]]],
+  [new RegExp('(?<![A-Za-z])' + MON_RE + '\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})(?!\\d)', 'gi'), g => [g[3], monthOf(g[1]), g[2]]],
+  [/(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*[日號号]/g, g => [null, g[1], g[2]]]
+];
+const TIME_RE = /(?<!\d)\d{1,2}:\d{2}(?::\d{2})?(?!\d)/g;
+function datesInText(text) {
+  let src = textNorm(text); const out = [];
+  for (const [re, pick] of DATE_RULES) src = src.replace(re, (...g) => { const [y, m, d] = pick(g); out.push([y == null ? null : Number(y), Number(m), Number(d)]); return ' '; });
+  return out;
+}
+// 遮去日期及時間（換成同長度的空格），免得其中的數字被當作金額或搶走旁邊的貨幣標記
+function maskDatesTimes(src) {
+  const blank = m => ' '.repeat(m.length);
+  for (const [re] of DATE_RULES) src = src.replace(re, blank);
+  return src.replace(TIME_RE, blank);
+}
+// day 是否寫明在原話。沒有年份的寫法只認交入那一年（refDay 的年份；交入月份早於該月日時，亦認上一年，例如一月貼上年十二月的收據）。
+export function dayInText(day, text, refDay = '') {
   if (!validDate(day)) return false;
-  const [y, m, d] = String(day).split('-').map(Number), src = String(text || '');
-  // 有年份的日期（YYYY-M-D、YYYY/M/D、YYYY 年 M 月 D 日）逐個比對三部分；比對完就從原文拿走，免得其中的「M月D日」再被當作沒有年份的寫法（嚴重缺陷 G1-03）
-  const FULL = /(?<!\d)(\d{4})(?:([-\/])(\d{1,2})\2(\d{1,2})(?!\d)|\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日)/g;
-  if ([...src.matchAll(FULL)].some(x => Number(x[1]) === y && Number(x[3] || x[5]) === m && Number(x[4] || x[6]) === d)) return true;
-  return new RegExp(`(?<!\\d)${m}\\s*月\\s*${d}\\s*日`).test(src.replace(FULL, ' '));
+  const [y, m, d] = String(day).split('-').map(Number);
+  const ref = validDate(refDay) ? String(refDay).split('-').map(Number) : null;
+  return datesInText(text).some(([ty, tm, td]) => tm === m && td === d && (ty != null ? ty === y : !!ref && (y === ref[0] || (y === ref[0] - 1 && (m > ref[1] || (m === ref[1] && d > ref[2]))))));
+}
+// 金額：只認「貨幣標記連一個完整數字」整件。標記方向：「元／蚊」只跟前面的數；「$」類符號只跟後面的數；幣別代號及中文幣名可在前或後，
+// 中文幣名先配慣常的一邊（港幣、人民幣在前；港元、美元在後），那邊沒有數字才配另一邊；代號配較貼近的一邊，兩邊一樣近不認。「USD $300」「$300（美元）」一類疊寫合併，幣別不同即不認。
+// 完整數字：後面緊接數字、緊貼的萬／千／百／億／k／m、%、時間或日期分隔符、空格加正好三位數（「1 200」）的，都不當金額（日期及時間已先遮去）。
+const MONEY_CODES = ['HKD', 'USD', 'CNY', 'RMB', 'TWD', 'EUR', 'GBP', 'JPY', 'SGD', 'MOP', 'AUD', 'CAD'];
+const MONEY_SYMBOLS = [['MOP$', ['MOP']], ['HK$', ['HKD']], ['US$', ['USD']], ['NT$', ['TWD']], ['A$', ['AUD']], ['S$', ['SGD']], ['C$', ['CAD']], ['$', null], ['¥', ['CNY', 'JPY']], ['€', ['EUR']], ['£', ['GBP']]];
+const MONEY_WORDS = [['港幣', ['HKD']], ['港币', ['HKD']], ['港元', ['HKD']], ['美元', ['USD']], ['美金', ['USD']], ['人民幣', ['CNY']], ['人民币', ['CNY']], ['新台幣', ['TWD']], ['歐元', ['EUR']], ['英鎊', ['GBP']], ['日圓', ['JPY']], ['日元', ['JPY']], ['澳元', ['AUD']]];
+const wordAfterNumber = token => /[元圓]$/.test(token);   // 港元、美元……慣常寫在數字後；港幣、人民幣……慣常寫在數字前
+const MONEY_SUFFIX = [['元', null], ['蚊', null]];
+const escRe = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const MARK_RE = new RegExp([...MONEY_WORDS, ...MONEY_SUFFIX, ...MONEY_SYMBOLS].map(([t]) => escRe(t)).sort((a, b) => b.length - a.length).join('|') + '|(?<![A-Za-z])(?:' + MONEY_CODES.join('|') + ')(?![A-Za-z])', 'gi');
+const NUM_TOKEN = /(?<!\d)(?<!\d[.,])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/g;
+const numComplete = rest => !/^(?:[.,]?\d|萬|万|千|百|億|亿|[kKmM](?![A-Za-z])|[ \t]*%|:\d|[-\/]\d|[ \t]\d{3}(?!\d))/.test(rest);
+function amountsInText(text) {
+  const src = maskDatesTimes(textNorm(text)), nums = [];
+  for (const m of src.matchAll(NUM_TOKEN)) if (numComplete(src.slice(m.index + m[0].length, m.index + m[0].length + 6)) && toCents(m[0].replace(/,/g, ''))) nums.push({ at: m.index, end: m.index + m[0].length, cents: toCents(m[0].replace(/,/g, '')), marks: [] });
+  const marks = [];
+  for (const m of src.matchAll(MARK_RE)) {
+    let token = m[0], at = m.index, kind, cur;
+    const up = token.toUpperCase();
+    if (MONEY_CODES.includes(up)) { kind = 'code'; cur = [up === 'RMB' ? 'CNY' : up]; }
+    else if (MONEY_SUFFIX.some(([t]) => t === token)) { kind = 'suffix'; cur = null; }
+    else if (MONEY_WORDS.some(([t]) => t === token)) { kind = 'word'; cur = MONEY_WORDS.find(([t]) => t === token)[1]; }
+    else {
+      kind = 'symbol'; cur = (MONEY_SYMBOLS.find(([t]) => t === up) || [, null])[1];
+      // 「FPS$300」「Visa$300」：符號前緊貼英文字母時，只當「$」（不限幣別），不當新加坡元等
+      if (token.length > 1 && /[A-Za-z]/.test(src[at - 1] || '')) { at += token.length - 1; token = '$'; cur = null; }
+    }
+    marks.push({ at, end: m.index + m[0].length, kind, cur, token });
+  }
+  const gapLeft = pos => { let i = pos; while (i > 0 && /[ \t]/.test(src[i - 1])) i--; if (/[(（]/.test(src[i - 1] || '')) { i--; while (i > 0 && /[ \t]/.test(src[i - 1])) i--; } return i; };
+  const gapRight = pos => { let i = pos; while (i < src.length && /[ \t]/.test(src[i])) i++; return i; };
+  const numEndingAt = pos => nums.find(n => n.end === pos), numStartingAt = pos => nums.find(n => n.at === pos);
+  for (const mk of marks) {
+    const leftPos = gapLeft(mk.at), left = numEndingAt(leftPos);
+    let rightPos = gapRight(mk.end), right = numStartingAt(rightPos);
+    // 疊寫：代號或中文幣名後面緊接「$」類符號（「USD $300」「港幣$300」），一併算作那個數字的標記
+    if (!right && (mk.kind === 'code' || mk.kind === 'word')) { const sym = marks.find(x => x.kind === 'symbol' && x.at === rightPos); if (sym) right = numStartingAt(gapRight(sym.end)); }
+    let target = null;
+    if (mk.kind === 'suffix') target = left;
+    else if (mk.kind === 'symbol') target = right;
+    else if (mk.kind === 'word') target = wordAfterNumber(mk.token) ? (left || right) : (right || left);
+    else if (left && right) { const dl = mk.at - left.end, dr = right.at - mk.end; target = dl < dr ? left : dr < dl ? right : null; }
+    else target = left || right;
+    if (target) target.marks.push(mk.cur);
+  }
+  const found = [];
+  for (const n of nums) {
+    if (!n.marks.length) continue;
+    let currencies = null, conflict = false;
+    for (const cur of n.marks) { if (!cur) continue; if (!currencies) currencies = cur; else { const both = currencies.filter(x => cur.includes(x)); if (!both.length) conflict = true; currencies = both; } }
+    if (!conflict) found.push({ cents: n.cents, currencies });
+  }
+  return found;
 }
 export const TEXT_MONEY_FIELDS = ['amount', 'date', 'payer', 'method'];
 // 創辦人只貼文字、沒有附件的款項：金額、日期、對方、付款方式四樣都要逐字見於原話，才可出入帳行（創辦人 2026-12-01 13:2x 揀 B；仍經確認單）。
 // 由外殼逐樣核對，不信 AI 自報；回傳缺哪幾樣（TEXT_MONEY_FIELDS），畫面照列。不從自由文字猜（R5）。
-export function textMoneyItem(it, saidText) {
-  const item = plain(it) ? it : {}, said = String(saidText || ''), plainSaid = said.replace(/[,，]/g, '');
+// 付款方式：不分大小寫及空白；常見同義寫法互認（例如 FPS＝轉數快）
+const METHOD_SAME = [['fps', '轉數快', '转数快'], ['現金', 'cash', '现金'], ['轉帳', '轉賬', '轉數', 'bank transfer', '转账'], ['支票', 'cheque'], ['信用卡', 'credit card', 'visa', 'mastercard'], ['八達通', 'octopus'], ['支付寶', 'alipay', 'alipayhk'], ['微信支付', 'wechat pay', 'wechatpay'], ['payme']];
+function methodSaid(said, method) {
+  const text = looseNorm(said), want = looseNorm(method);
+  if (text.includes(want)) return true;
+  const group = METHOD_SAME.find(list => list.includes(want));
+  return !!group && group.some(alt => text.includes(alt));
+}
+export function textMoneyItem(it, saidText, { refDay = '' } = {}) {
+  const item = plain(it) ? it : {}, said = String(saidText || '');
   const errors = [], missing = [];
   const dir = item.dir;
   if (dir !== 'in' && dir !== 'out') errors.push('dir 只可寫 in（收入）或 out（支出）');
   let amountText = typeof item.amount === 'number' && Number.isFinite(item.amount) ? String(item.amount) : typeof item.amount === 'string' ? item.amount.trim() : '';
-  const statedCurrency = typeof item.currency === 'string' ? item.currency.trim() : '', compactAmount = amountText.replace(/[\s,]/g, '');
+  const statedCurrency = typeof item.currency === 'string' ? item.currency.trim().toUpperCase() : '', compactAmount = amountText.replace(/[\s,]/g, '');
   amountText = compactAmount.replace(/^(?:HK\$|US\$|NT\$|RMB\s*|[A-Z]{3}\s*)/i, '');
   const amountCents = compactAmount ? toCents(compactAmount, statedCurrency) : null;
   // 原文出現過的每個數換成分，與 AI 給的金額比；不用 AI 的字串砌比對式（嚴重缺陷 G1-01：1200.5 對不上 1,200.50；G1-02：怪格式令整份交入出錯）
-  const saidCents = new Set((plainSaid.match(/(?<![\d.])(?:0\.\d+|[1-9]\d*(?:\.\d+)?)(?![\d]|\.\d)/g) || []).map(n => toCents(n)).filter(Boolean));
-  const amountSaid = Number.isSafeInteger(amountCents) && saidCents.has(amountCents);
+  // 原文在該數前後寫明幣別時，要與 AI 給的幣別相同（J6 單元 F）
+  const amountSaid = Number.isSafeInteger(amountCents) && amountsInText(said).some(found => found.cents === amountCents && (!found.currencies || found.currencies.includes(statedCurrency)));
   if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || !amountSaid) missing.push('amount');
   const date = typeof item.date === 'string' ? item.date.trim() : '';
-  if (!dayInText(date, said)) missing.push('date');
+  if (!dayInText(date, said, refDay)) missing.push('date');
   const payer = typeof item.payer === 'string' ? item.payer.trim() : '';
-  if (!payer || !said.includes(payer)) missing.push('payer');
+  if (!payer || !looseNorm(said).includes(looseNorm(payer))) missing.push('payer');
   const method = typeof item.method === 'string' ? item.method.trim() : '';
-  if (!method || !said.includes(method)) missing.push('method');
-  const currency = typeof item.currency === 'string' ? item.currency.trim() : '';
-  if (!/^[A-Z]{3}$/.test(currency)) errors.push('currency 要寫三個英文大寫字母的幣別代號，例如 HKD');
+  if (!method || !methodSaid(said, method)) missing.push('method');
+  const currency = statedCurrency;
+  if (!/^[A-Z]{3}$/.test(currency)) errors.push('currency 要寫三個英文字母的幣別代號，例如 HKD');
   const what = typeof item.what === 'string' ? item.what.trim() : '';
   if (!what) errors.push('what 要寫內容，不可留空');
   if (errors.length || missing.length) return { ok: false, errors, missing };
@@ -261,7 +351,8 @@ export function hasEvidence(record) {
 
 // 核對一筆業績紀錄是否符合共用接口。
 export function validateRecord(record) {
-  const errors = [];
+  // fields：創辦人在「記一筆」看得到的欄出錯時記下欄名（J6 單元 C，SYN-G4-4：寫明哪一欄）
+  const errors = [], fields = new Set();
   if (!plain(record)) return { ok: false, errors: ['紀錄不是物件'] };
   const textFields = [
     ['id', '紀錄編號'], ['dir', '方向'], ['currency', '貨幣'], ['date', '日期'], ['counterpartId', '對方編號'],
@@ -273,19 +364,19 @@ export function validateRecord(record) {
   if (own(record, 'refundOf') && typeof record.refundOf !== 'string') errors.push('退款原紀錄必須是文字');
   if (typeof record.id === 'string' && !/^mn-\d{4}-\d{2}-\d{2}-\d{6}-\d{3}(?:-[LF]\d+)?$/.test(record.id)) errors.push('紀錄編號格式不正確');
   if (typeof record.dir === 'string' && !['in', 'out'].includes(record.dir)) errors.push('方向必須是 in 或 out');
-  if (!Number.isSafeInteger(record.amountCents) || record.amountCents <= 0 || record.amountCents > MAX_CENTS) errors.push('金額必須是上限內的大於零整數分');
-  if (typeof record.currency === 'string' && !/^[A-Z]{3}$/.test(record.currency)) errors.push('貨幣必須是三個大寫英文字母');
-  if (!validDate(record.date)) errors.push('日期必須是有效的 YYYY-MM-DD');
+  if (!Number.isSafeInteger(record.amountCents) || record.amountCents <= 0 || record.amountCents > MAX_CENTS) { errors.push('金額必須是上限內的大於零整數分'); fields.add('amount'); }
+  if (typeof record.currency === 'string' && !/^[A-Z]{3}$/.test(record.currency)) { errors.push('貨幣必須是三個大寫英文字母'); fields.add('currency'); }
+  if (!validDate(record.date)) { errors.push('日期必須是有效的 YYYY-MM-DD'); fields.add('date'); }
   const categories = typeof record.dir === 'string' ? (CATEGORIES[record.dir] || []) : [];
-  if (typeof record.category === 'string' && !categories.includes(record.category)) errors.push('類別不屬於此方向可用的類別');
-  if (typeof record.what !== 'string' || Array.from(record.what).length > 120) errors.push('說明最多 120 字');
-  if (typeof record.payer !== 'string' || Array.from(record.payer).length > 80) errors.push('對方名稱最多 80 字');
+  if (typeof record.category === 'string' && !categories.includes(record.category)) { errors.push('類別不屬於此方向可用的類別'); fields.add('category'); }
+  if (typeof record.what !== 'string' || Array.from(record.what).length > 120) { errors.push('說明最多 120 字'); fields.add('what'); }
+  if (typeof record.payer !== 'string' || Array.from(record.payer).length > 80) { errors.push('對方名稱最多 80 字'); fields.add('payer'); }
   if (typeof record.voidReason !== 'string' || Array.from(record.voidReason).length > 200) errors.push('作廢原因最多 200 字');
   if (typeof record.status === 'string' && !['confirmed', 'void'].includes(record.status)) errors.push('狀態必須是 confirmed 或 void');
   if (typeof record.source === 'string' && !['receipt', 'quick', 'import'].includes(record.source)) errors.push('來源必須是 receipt、quick 或 import');
   if (typeof record.refund !== 'boolean') errors.push('退款標記必須是布林值');
   if (!Array.isArray(record.evidence)) errors.push('證據必須是陣列');
-  return { ok: errors.length === 0, errors };
+  return { ok: errors.length === 0, errors, fields: [...fields] };
 }
 
 // 列出清單中各舊版本對應的新版本。
@@ -782,11 +873,15 @@ const isQualifiedIncome = (record, links) => isIncome(record) && !record.refund 
 const sumDelta = record => record.refund ? -record.amountCents : record.amountCents;
 // 每位已註明客戶在範圍內的淨收入：收入減同一客戶在範圍內的退款（退款按原收入 refundOf 歸屬）。
 // 淨額不大於 0 的不算付款客戶（需求「業績數字的計法」；業績、目標進度共用，不另寫一套）。
-function netByPayer(records, inRange, mainCurrency, links = {}) {
-  const live = liveRecords(records), index = live.some(record => record.refund) ? chainIndex(records) : null;
-  // 退款按原收入版本鏈的現行一版歸屬（嚴重缺陷 G1-05：原收入改了付款人後，退款仍扣舊付款人）
+// 一筆收入或退款所屬的收入：退款按原收入版本鏈的現行一版歸屬（嚴重缺陷 G1-05：原收入改了付款人後，退款仍扣舊付款人）
+function incomeOwner(records) {
+  const index = liveRecords(records).some(record => record.refund) ? chainIndex(records) : null;
   const currentOf = id => (index.confirmed.get(index.rootOf(id)) || []).filter(record => !record.refund).pop() || null;
-  const owner = record => identityOf(record.refund && index ? currentOf(record.refundOf) || record : record, links);
+  return record => record.refund && index ? currentOf(record.refundOf) || record : record;
+}
+function netByPayer(records, inRange, mainCurrency, links = {}) {
+  const live = liveRecords(records), ownerOf = incomeOwner(records);
+  const owner = record => identityOf(ownerOf(record), links);
   const groups = new Map();
   for (const record of live) {
     if (record.currency !== mainCurrency || !inRange(record) || !isIncome(record)) continue;
@@ -804,9 +899,11 @@ const isPaidIncome = (record, links, live, index) => isQualifiedIncome(record, l
 const refundIndex = records => liveRecords(records).some(record => record.refund) ? chainIndex(records) : null;
 
 // 計算某月的主要貨幣指標及其他貨幣的提示數字。
-export function monthMetrics(records, month, mainCurrency, links = {}) {
+// until：只計該日或之前的紀錄（同期比較用）；records 要是完整紀錄（含作廢的前版），退款才找得回現行付款人（J6 單元 E）
+export function monthMetrics(records, month, mainCurrency, links = {}, { until = '' } = {}) {
   const result = { income: 0, expense: 0, net: 0, funding: 0, payers: 0, repeat: 0, avg: null, unattributed: 0, other: {} };
-  const monthly = liveRecords(records).filter(record => typeof record?.date === 'string' && record.date.startsWith(`${month}-`));
+  const inPeriod = record => typeof record?.date === 'string' && record.date.startsWith(`${month}-`) && (!until || record.date <= until);
+  const monthly = liveRecords(records).filter(inPeriod);
   const eligible = [];
   for (const record of monthly) {
     const bucket = record.currency === mainCurrency ? result : (result.other[record.currency] ||= { income: 0, expense: 0 });
@@ -820,7 +917,7 @@ export function monthMetrics(records, month, mainCurrency, links = {}) {
   // 需求「業績數字的計法」：付款客戶＝本月收入減本月對該客戶的退款後仍大於 0；平均收入＝這些客戶的本月淨收入 ÷ 人數；
   // 回頭客＝付款客戶之中，本月最後一筆付款之前已有一筆未全數退款的收入。退款按原收入（refundOf）歸到同一客戶。
   const live = liveRecords(records), index = refundIndex(records);
-  const paying = [...netByPayer(records, record => typeof record?.date === 'string' && record.date.startsWith(`${month}-`), mainCurrency, links)];
+  const paying = [...netByPayer(records, inPeriod, mainCurrency, links)];
   result.payers = paying.length;
   const allPaid = live.filter(record => record.currency === mainCurrency && isPaidIncome(record, links, live, index));
   result.repeat = paying.filter(([identity, g]) => {
@@ -829,6 +926,17 @@ export function monthMetrics(records, month, mainCurrency, links = {}) {
   }).length;
   result.avg = result.payers ? Math.round(paying.reduce((sum, [, g]) => sum + g.net, 0) / result.payers) : null;
   return result;
+}
+
+// J6 單元 B：本月收入、本月支出兩格實際計入的紀錄編號（條件同 monthMetrics：主要貨幣、未作廢、日期在本月內、注資不計），供頁面篩選。
+export function monthCountedIds(records, month, mainCurrency) {
+  const ids = { income: [], expense: [] };
+  for (const record of liveRecords(records)) {
+    if (record.currency !== mainCurrency || record.category === 'funding' || typeof record?.date !== 'string' || !record.date.startsWith(`${month}-`)) continue;
+    if (record.dir === 'in') ids.income.push(record.id);
+    if (record.dir === 'out') ids.expense.push(record.id);
+  }
+  return ids;
 }
 
 // 比較兩個月的同一數值。
@@ -901,15 +1009,17 @@ export function cashRunway(balance, records, today, mainCurrency) {
 export function samePeriodMetrics(records, today, mainCurrency, links = {}) {
   if (!validDate(today)) {
     const empty = monthMetrics([], '', mainCurrency, links);
-    return { month: '', prevMonth: '', cutoff: '', cur: empty, prev: empty };
+    return { month: '', prevMonth: '', cutoff: '', cur: empty, curToDate: empty, prev: empty };
   }
   const month = today.slice(0, 7), prevMonth = shiftMonth(month, -1);
   const cutoff = `${prevMonth}-${String(Math.min(Number(today.slice(8, 10)), lastDayOfMonth(prevMonth))).padStart(2, '0')}`;
-  const through = end => liveRecords(records).filter(record => validDate(record?.date) && record.date <= end);
+  // J6 單元 D：四格照需求「日期在本月內」計整月（連本月較後日子的紀錄，與類別及篩選同一口徑）；
+  // 「上月同期」比較另算兩段同樣長短的日子：本月截至今日對上月同日
   return {
     month, prevMonth, cutoff,
-    cur: monthMetrics(through(today), month, mainCurrency, links),
-    prev: monthMetrics(through(cutoff), prevMonth, mainCurrency, links)
+    cur: monthMetrics(records, month, mainCurrency, links),
+    curToDate: monthMetrics(records, month, mainCurrency, links, { until: today }),
+    prev: monthMetrics(records, prevMonth, mainCurrency, links, { until: cutoff })
   };
 }
 
@@ -932,16 +1042,18 @@ export function goalProgress(target, records, endDate, mainCurrency, links = {})
 
 // 列出尚未連到名單、貢獻最高的付款者；有名單按名單，沒有名單按連結，不看字首。
 export function topUnlistedPayers(records, mainCurrency, links = {}, limit = 5, actors) {
-  const groups = new Map();
+  // J6 單元 E：退款歸屬與 netByPayer 共用 incomeOwner（按原收入版本鏈的現行一版）；名稱及是否已連到聯絡人逐筆按所屬收入判斷；
+  // 已全數退款（淨收入 0 或以下）的客戶不列（待定清單 24.11）
+  const ownerOf = incomeOwner(records), groups = new Map();
   for (const record of liveRecords(records)) {
     if (record.currency !== mainCurrency || !isIncome(record)) continue;
-    const identity = identityOf(record, links); if (identity === UNATTRIBUTED || linkedToActor(record, links, actors)) continue;
+    const base = ownerOf(record), identity = identityOf(base, links);
+    if (identity === UNATTRIBUTED || linkedToActor(base, links, actors)) continue;
     const item = groups.get(identity) || { name: '', payerKey: identity, totalCents: 0, date: '' };
     item.totalCents += sumDelta(record);
-    if (String(record.date || '') >= item.date) { item.name = String(record.payer || ''); item.date = String(record.date || ''); }
+    if (String(record.date || '') >= item.date) { item.name = String(base.payer || ''); item.date = String(record.date || ''); }
     groups.set(identity, item);
   }
-  // 待定清單 24.11：已全數退款（淨收入 0 或以下）的客戶不列，同 netByPayer
   return [...groups.values()].filter(item => item.totalCents > 0).sort((a, b) => b.totalCents - a.totalCents || a.payerKey.localeCompare(b.payerKey)).slice(0, limit)
     .map(({ name, payerKey, totalCents }) => ({ name, payerKey, totalCents }));
 }

@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { toItem } from './item-ops.mjs';
+import { toItem, milestoneInactive } from './item-ops.mjs';
 import { resolveActorId } from './people-ops.mjs';
 import { replacedById } from './money-lib.mjs';
 import { compareByDate, followUpTaskId } from './ledger-ops.mjs';
@@ -21,7 +21,6 @@ const idOf = (kind, record) => kind === 'nextAction' ? 'next-action' : record.id
 const publicKind = kind => ({ todo: 'task', misc: 'other' })[kind] || kind;
 const effectKind = kind => ({ task: 'todo', todo: 'todo', milestone: 'milestone', assumption: 'assumption', actor: 'actor', term: 'term', nextAction: 'nextAction', other: 'misc', misc: 'misc', followUp: 'todo' })[kind];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const sameField = (_kind, a, b) => a.field === b.field;
 const writingEffect = e => e?.targetId && !['skip', 'elsewhere', 'resent', 'awaitingFounder', 'timeline'].includes(e.how) && e.targetKind !== 'dated';
 const moneyEffect = e => e.targetKind === 'money' && ['add', 'accept'].includes(e.how);
 const autoFields = { todo: ['dueAt', 'title', 'status', 'milestoneId'], nextAction: ['text', 'date', 'pendingUpdate', 'cancelledAt'], assumption: ['grade'] };
@@ -51,6 +50,33 @@ function choice(state, kind, id, record, history, first, last, today) {
   if (!op) return {};
   return { before: copy(before), wrote: copy(wrote), now: copy(current), restoreOp: { op, target, value } };
 }
+const sideOf = (entry, key) => entry && entry[key] && typeof entry[key] === 'object' && !Array.isArray(entry[key]) ? entry[key] : {};
+const touches = (entry, key) => !!entry && (entry.field === key || Object.hasOwn(sideOf(entry, 'side'), key));
+const blank = value => value === undefined || value === null;
+const sameNow = (a, b) => blank(a) && blank(b) || same(a, b);
+// 記帳用的欄（依據日期、來源等），不算創辦人看到的改動
+const bookkeeping = { nextAction: ['basisDate', 'basisAssumed', 'basisFrom', 'founderUpdatedAt'], assumption: ['status', 'changedAt', 'changedAtAssumed', 'sourceId'], todo: ['updatedAt', 'basisDate', 'basisAssumed'] };
+// 每種還原鍵（創辦人操作）能還原的欄
+const opCovers = { setNext: ['text', 'date', 'milestoneId', 'pendingUpdate', 'cancelledAt'], cancelNext: ['text'], reschedule: ['date', 'pendingUpdate'], taskRetitle: ['title'], setTaskDue: ['dueAt'], assumptionGrade: ['grade'] };
+// J5 單元 A：整項留給創辦人時，「還原」鍵要把這件輸入改過而現時不同的欄全部還原（連里程碑及日期）；一個操作做不到就不給鍵
+function itemChoice(state, kind, id, record, writes, baseline, history, today, milestoneUsable) {
+  const changed = [...writes.keys()].filter(key => !bookkeeping[kind]?.includes(key) && !sameNow(record[key], baseline[key]));
+  const primary = ({ nextAction: ['text', 'date'], todo: ['title', 'dueAt'], assumption: ['grade'] })[kind]?.find(key => changed.includes(key));
+  if (!primary) return {};
+  const offer = choice(state, kind, id, record, history, { entry: { field: primary, from: baseline[primary] } }, { entry: { field: primary, to: writes.get(primary).at(-1).to } }, today);
+  const covers = opCovers[offer.restoreOp?.op];
+  if (!covers || changed.some(key => !covers.includes(key))) return {};
+  if (changed.includes('pendingUpdate') && baseline.pendingUpdate) return {};
+  if (changed.includes('cancelledAt') && !blank(baseline.cancelledAt)) return {};
+  if (offer.restoreOp.op !== 'setNext') return offer;
+  const value = { text: offer.restoreOp.value.text };
+  const date = writes.has('date') ? baseline.date : record.date;
+  if (!blank(date) && date !== '' && !isDay(date)) return {};
+  if (!blank(date) && date !== '') value.date = date;
+  const m = writes.has('milestoneId') ? baseline.milestoneId : record.milestoneId;
+  if (!blank(m) && m !== '' && m !== 'ops') { if (!milestoneUsable(m)) return {}; value.milestoneId = m; }
+  return { ...offer, restoreOp: { ...offer.restoreOp, value } };
+}
 
 export function writtenBy(state, inputId) {
   const found = [], opIds = correctionOpIds(state, inputId);
@@ -64,7 +90,7 @@ export function writtenBy(state, inputId) {
   return found;
 }
 
-export function withdrawPlan(state, inputId, { opId, today, now, packs = [], t } = {}) {
+export function withdrawPlan(state, inputId, { opId, today, now, packs = [], t, how } = {}) {
   const changes = [], moneyVoid = [], closeQuestions = [], affected = [], opIds = correctionOpIds(state, inputId);
   if (inputOf(state, inputId)?.status === 'withdrawn') return { changes, moneyVoid, closeQuestions, affected };
   const effects = list(inputOf(state, inputId)?.effects);
@@ -90,8 +116,9 @@ export function withdrawPlan(state, inputId, { opId, today, now, packs = [], t }
     removed = false;
     for (const id of candidates) if (externalReference(id)) { candidates.delete(id); removed = true; }
   } while (removed);
-  const invalidMilestone = (field, value) => field === 'milestoneId' && value && list(state?.milestones).some(m => m.id === value && (m.archivedAt || m.pathStatus === 'retired' || ['stopped', 'retired'].includes(m.state)));
-  const affectedKeys = new Set();
+  // 還原到的里程碑要仍然存在而且有效（未封存、未撤回、未停）；空白或「營運」即不屬任何里程碑，可以
+  const milestoneUsable = value => blank(value) || value === '' || value === 'ops' || list(state?.milestones).some(m => m?.id === value && !milestoneInactive(m) && !['stopped', 'retired'].includes(m.state));
+  const affectedKeys = new Set(), itemInfo = new Map();
   const fail = (kind, id, title, why, field = '', extra = {}) => {
     const key = JSON.stringify([kind, id, why, field]);
     if (affectedKeys.has(key)) return;
@@ -99,7 +126,7 @@ export function withdrawPlan(state, inputId, { opId, today, now, packs = [], t }
     affected.push({ kind: publicKind(kind), id, title, why, detail: '', ...extra });
   };
   // The shell must apply after on both applied and reinforced results.
-  const addChange = (kind, id, field, value, entry, after) => changes.push({ kind, id, how: 'restore', set: { [field]: copy(value) }, source: { kind: 'op', id: opId }, by: 'founder', confirmed: true, basisDate: today, basisAssumed: false, ...(after && (Object.keys(after.set).length || after.unset.length) ? { after } : {}) });
+  const addChange = (kind, id, set, after, fields) => changes.push({ kind, id, how: 'restore', restoreOf: inputId, set: copy(set), ...(fields ? { fields } : {}), source: { kind: 'op', id: opId }, by: 'founder', confirmed: true, basisDate: today, basisAssumed: false, ...(after && (Object.keys(after.set).length || after.unset.length) ? { after } : {}) });
   const extras = (kind, record, field, value, history, firstIndex) => {
     const after = { set: {}, unset: [] };
     const put = (key, v) => { if (v === undefined || v === null || v === '') after.unset.push(key); else after.set[key] = v; };
@@ -127,7 +154,6 @@ export function withdrawPlan(state, inputId, { opId, today, now, packs = [], t }
     const ownWrites = history.filter(h => ownSource(h, inputId, opIds) && applied(h) && (h.voice === true || h.how !== 'reinforce'));
     const voiceOnly = kind === 'assumption' && ownWrites.length > 0 && ownWrites.every(h => h.field === 'grade' && h.actorId != null);
     const voiceDetail = voiceOnly ? { detailKey: 'f03VoiceKept' } : {};
-    for (const h of history) if (ownSource(h, inputId, opIds) && h.voice === true) fail(kind, id, title, 'manual', h.field || '', voiceDetail);
     const own = history.map((entry, index) => ({ entry, index })).filter(x => ownSource(x.entry, inputId, opIds) && applied(x.entry) && !x.entry.voice && x.entry.how !== 'reinforce');
     const added = own.find(x => x.entry.how === 'add');
     const generated = !added && effects.some(e => effectKind(e.targetKind) === kind && e.targetId === id && generatedEffect(e, inputId, kind));
@@ -135,52 +161,132 @@ export function withdrawPlan(state, inputId, { opId, today, now, packs = [], t }
       const changed = history.some(h => h && h.how !== 'redate' && !ownSource(h, inputId, opIds));
       const status = ({ todo: 'cancelled', actor: 'inactive', misc: 'dismissed' })[kind];
       if (changed || !candidates.has(id)) fail(kind, id, title, 'manual');
-      else addChange(kind, id, 'status', status, null, extras(kind, record, 'status', status, history, 0));
+      else addChange(kind, id, { status }, extras(kind, record, 'status', status, history, 0));
       continue;
     }
     if (added) {
       const changed = history.slice(added.index + 1).some(h => h && h.how !== 'redate' && !ownSource(h, inputId, opIds));
       const status = ({ todo: 'cancelled', actor: 'inactive', misc: 'dismissed' })[kind];
       if (changed || !status || !candidates.has(id)) fail(kind, id, title, 'manual');
-      else addChange(kind, id, 'status', status, null, extras(kind, record, 'status', status, history, added.index));
+      else addChange(kind, id, { status }, extras(kind, record, 'status', status, history, added.index));
       continue;
     }
-    const groups = new Map();
+    // J5 單元 A、B：按「欄」走一遍這件輸入的全部寫入（主欄及旁欄同一套），整項判斷——
+    // 任何一欄不能自動還原，整項留給創辦人、只列一次；否則整項還原到這件輸入第一次寫入之前。
+    // 每欄：寫入前的值取第一次寫它那條的原值；自己的連續寫入要一條接一條（中間有自己的還原，可回到寫入前的值）；
+    // 第一次寫入之後其他來源寫過這欄、或現值不是自己最後寫入的值，即「其後被改過」。
+    const ownVoice = history.some(h => ownSource(h, inputId, opIds) && h.voice === true);
+    let manual = ownVoice, changedAt = '';
+    const blame = key => { if (!changedAt) changedAt = key; };
+    const other = h => (valueHistory(h) || h?.voice === true) && !ownSource(h, inputId, opIds);
+    const writes = new Map(), mainKeys = new Set();
     for (const x of own) {
-      if (!['update', 'correct', 'status', 'restore'].includes(x.entry.how) || !x.entry.field) { fail(kind, id, title, 'manual'); continue; }
-      const key = x.entry.field;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(x);
-    }
-    for (const group of groups.values()) {
-      const first = group[0], last = group.at(-1), field = last.entry.field;
-      if (last.entry.how === 'restore') {
-        // 已還原後，仍須識別其他來源對同一欄的後續更改。
-        const changedAfterRestore = history.slice(last.index + 1).some(h => (valueHistory(h) || h?.voice === true) && !ownSource(h, inputId, opIds) && sameField(kind, h, last.entry));
-        if (changedAfterRestore || !same(record[field], last.entry.to)) fail(kind, id, title, 'changed', field, group.some(x => x.entry.actorId !== undefined) ? {} : choice(state, kind, id, record, history, first, last, today));
-        continue;
-      }
-      const later = history.slice(first.index + 1).some(h => (valueHistory(h) || h?.voice === true) && !ownSource(h, inputId, opIds) && sameField(kind, h, last.entry));
-      const lastOwnIndex = history.findLastIndex(h => ownSource(h, inputId, opIds));
-      const laterAny = history.slice(lastOwnIndex + 1).some(Boolean);
-      const grade = kind === 'assumption' && field === 'grade';
-      const value = grade ? (Object.hasOwn(first.entry, 'recordFrom') ? first.entry.recordFrom : !first.entry.actorId ? first.entry.from : undefined) : first.entry.from;
-      // The legacy shell can clear cancelledAt without history when setting basisFrom.
-      const uncertainCancellation = kind === 'nextAction' && record.basisFrom === inputId && !group.some(x => x.entry.sideFrom && typeof x.entry.sideFrom === 'object');
-      const manual = !autoFields[kind]?.includes(field) || group.some(x => x.entry.actorId !== undefined) || uncertainCancellation || laterAny || invalidMilestone(field, value);
-      if (later || !same(record[field], last.entry.to)) fail(kind, id, title, 'changed', field, group.some(x => x.entry.actorId !== undefined) ? {} : choice(state, kind, id, record, history, first, last, today));
-      else if (manual) fail(kind, id, title, 'manual', field, voiceDetail);
-      else {
-        const after = extras(kind, record, field, value, history, first.index);
-        for (const [key, original] of Object.entries(first.entry.sideFrom || {})) {
-          after.unset = after.unset.filter(item => item !== key);
-          if (original === null) { delete after.set[key]; after.unset.push(key); }
-          else after.set[key] = copy(original);
-        }
-        if (value == null) after.unset.push(field);
-        addChange(kind, id, field, value === undefined ? null : value, last.entry, after);
+      const e = x.entry;
+      if (!['update', 'correct', 'status', 'restore'].includes(e.how) || !e.field) { manual = true; continue; }
+      if (e.actorId !== undefined) manual = true;
+      const push = (key, from, to, main) => { if (!writes.has(key)) writes.set(key, []); writes.get(key).push({ index: x.index, from, to, how: e.how, main }); };
+      const grade = kind === 'assumption' && e.field === 'grade';
+      push(e.field, grade ? (Object.hasOwn(e, 'recordFrom') ? e.recordFrom : !e.actorId ? e.from : undefined) : Object.hasOwn(e, 'from') ? e.from : undefined, e.to, true);
+      if (e.how !== 'restore') mainKeys.add(e.field);
+      const sideFrom = sideOf(e, 'sideFrom'), side = sideOf(e, 'side');
+      for (const key of new Set([...Object.keys(side), ...Object.keys(sideFrom)])) {
+        if (!Object.hasOwn(side, key) || !Object.hasOwn(sideFrom, key)) { manual = true; continue; }
+        push(key, sideFrom[key], side[key], false);
       }
     }
+    if (!writes.size) { if (manual) fail(kind, id, title, 'manual', '', voiceDetail); continue; }
+    const restores = history.map((h, index) => ({ h, index })).filter(x => ownSource(x.h, inputId, opIds) && x.h.source?.kind === 'op' && ['restore', 'reinforce'].includes(x.h.how)).map(x => x.index);
+    const baseline = {}, needs = [];
+    for (const [key, items] of writes) {
+      const first = items[0], last = items.at(-1);
+      baseline[key] = first.from;
+      for (let i = 1; i < items.length; i++) {
+        const prev = items[i - 1], cur = items[i];
+        const reset = restores.some(r => r > prev.index && r <= cur.index);
+        if (!sameNow(cur.from, prev.to) && !(reset && sameNow(cur.from, first.from))) blame(key);
+      }
+      if (history.slice(first.index + 1).some(h => other(h) && touches(h, key))) blame(key);
+      // 自己的還原（例如改類型時先還原）把整項帶回寫入之前；其後沒有再寫，現值應是寫入前的值
+      const resetAfter = restores.some(r => r > last.index);
+      if (!sameNow(record[key], resetAfter ? first.from : last.to)) blame(key);
+      if (!sameNow(record[key], first.from)) needs.push(key);
+    }
+    // 里程碑只在撤回時、而且是這件輸入把它標為完成，才可自動還原（改類型照舊留給創辦人）
+    const milestoneDone = kind === 'milestone' && how === 'withdraw' && writes.get('state')?.at(-1).to === 'done';
+    for (const key of mainKeys) if (!(autoFields[kind]?.includes(key) || milestoneDone && key === 'state')) manual = true;
+    if (milestoneDone && history.slice(writes.get('state').findLast(w => w.to === 'done').index + 1).some(h => h && !ownSource(h, inputId, opIds) && !(h.how === 'reinforce' && !h.field && h.voice !== true))) manual = true;
+    // The legacy shell can clear cancelledAt without history when setting basisFrom.
+    if (kind === 'nextAction' && record.basisFrom === inputId && own.some(x => x.entry.field === 'text' && x.entry.how !== 'restore' && !(Object.hasOwn(sideOf(x.entry, 'side'), 'basisFrom') && Object.hasOwn(sideOf(x.entry, 'sideFrom'), 'basisFrom')))) manual = true;
+    const lastOwnIndex = history.findLastIndex(h => ownSource(h, inputId, opIds));
+    if (history.slice(lastOwnIndex + 1).some(h => h && !(h.how === 'reinforce' && !h.field && h.voice !== true))) manual = true;
+    const milestoneGone = needs.includes('milestoneId') && !milestoneUsable(baseline.milestoneId);
+    if (milestoneGone) manual = true;
+    if (changedAt) {
+      fail(kind, id, title, 'changed', changedAt, own.some(x => x.entry.actorId !== undefined) ? {} : itemChoice(state, kind, id, record, writes, baseline, history, today, milestoneUsable));
+      itemInfo.set(kind + '|' + id, { kind, id, baseline, left: true });
+      continue;
+    }
+    // 只因原本所屬的里程碑已封存或停做而留下，寫明這個原因（不說「其後被改過」）
+    const goneDetail = milestoneGone && !voiceOnly ? { detailKey: 'f03MilestoneGone', detailVars: { m: (list(state?.milestones).find(m => m?.id === baseline.milestoneId)?.short) || String(baseline.milestoneId) } } : voiceDetail;
+    if (manual) { fail(kind, id, title, 'manual', [...mainKeys][0] || '', goneDetail); itemInfo.set(kind + '|' + id, { kind, id, baseline, left: true }); continue; }
+    // 改類型：值已回到寫入前（例如同一輸入改了又改回）亦留還原紀錄，重擬寫回曾用過的值才不會被當作重複（撤回後輸入不會再寫，毋須）
+    if (!needs.length && !(how === 'type' && mainKeys.size)) continue;
+    const set = {};
+    for (const key of needs) if (writes.get(key).some(w => w.main)) set[key] = blank(baseline[key]) ? null : copy(baseline[key]);
+    for (const key of mainKeys) if (!Object.hasOwn(set, key) && sameNow(record[key], baseline[key])) set[key] = blank(baseline[key]) ? null : copy(baseline[key]);
+    if (!Object.keys(set).length) { const key = [...mainKeys][0] || [...writes.keys()].find(k => writes.get(k).some(w => w.main)); set[key] = blank(baseline[key]) ? null : copy(baseline[key]); }
+    const after = { set: {}, unset: [] };
+    if (needs.length) for (const key of Object.keys(set).sort((a, b) => writes.get(a)[0].index - writes.get(b)[0].index)) {
+      const more = extras(kind, record, key, baseline[key], history, writes.get(key)[0].index);
+      for (const k of more.unset) { delete after.set[k]; if (!after.unset.includes(k)) after.unset.push(k); }
+      for (const [k, v] of Object.entries(more.set)) { after.unset = after.unset.filter(item => item !== k); after.set[k] = v; }
+    }
+    for (const key of writes.keys()) {
+      if (Object.hasOwn(set, key)) { if (set[key] === null && !after.unset.includes(key)) after.unset.push(key); continue; }
+      after.unset = after.unset.filter(item => item !== key); delete after.set[key];
+      if (!needs.includes(key)) continue;
+      if (blank(baseline[key])) after.unset.push(key); else after.set[key] = copy(baseline[key]);
+    }
+    // 舊紀錄的完成欄沒有旁欄歷史：還原成未完成時一併清走（與「未完成」操作同一組欄）
+    if (milestoneDone) for (const key of ['doneAt', 'doneEvidence', 'doneInputId', 'doneCounterpartIds']) if (!writes.has(key) && Object.hasOwn(record, key) && !after.unset.includes(key)) after.unset.push(key);
+    // 回到原值的欄（例如同一輸入改了又改回）同樣算已還原，供外殼標記 revertedBy
+    addChange(kind, id, set, after, [...writes.keys()]);
+    itemInfo.set(kind + '|' + id, { kind, id, baseline, left: false });
+  }
+  // J5 單元 B：下一個對外動作還原後所屬的里程碑若是完成狀態，要同一次一併還原成未完成（動作改動寫明依賴它）；
+  // 做不到（里程碑不是這件輸入完成的，或其後被改過），兩者都留給創辦人，免得動作掛在已完成的里程碑之下。
+  // 動作留給創辦人而這件輸入原本把它由某里程碑移走，該里程碑的「已完成」亦一併留下。
+  const naIndex = changes.findIndex(c => c.kind === 'nextAction'), naInfo = itemInfo.get('nextAction|next-action');
+  const milestoneOf = mid => list(state?.milestones).find(m => m?.id === mid);
+  const milestoneChange = mid => changes.findIndex(c => c.kind === 'milestone' && c.id === mid && Object.hasOwn(c.set, 'state'));
+  const completedHere = mid => itemInfo.has('milestone|' + mid);
+  const keepBoth = (milestone, actionTitle) => {
+    const vars = { m: milestone.short || milestone.title || '' };
+    if (completedHere(milestone.id)) {
+      for (const row of affected) if (row.kind === 'milestone' && row.id === milestone.id) Object.assign(row, { why: 'manual', detailKey: 'f03MilestoneKept', detailVars: vars });
+      if (!affected.some(row => row.kind === 'milestone' && row.id === milestone.id)) fail('milestone', milestone.id, titleOf(state, 'milestone', milestone, today), 'manual', 'state', { detailKey: 'f03MilestoneKept', detailVars: vars });
+    }
+    if (actionTitle !== undefined && !affected.some(row => row.kind === 'nextAction')) fail('nextAction', 'next-action', actionTitle, 'manual', 'milestoneId', { detailKey: 'f03ActionWithMilestone', detailVars: vars });
+  };
+  if (how === 'withdraw') {
+    const record = state?.company?.nextExternalAction || {};
+    if (naIndex >= 0) {
+      const c = changes[naIndex];
+      const target = Object.hasOwn(c.set, 'milestoneId') ? c.set.milestoneId : Object.hasOwn(c.after?.set || {}, 'milestoneId') ? c.after.set.milestoneId : (c.after?.unset || []).includes('milestoneId') ? null : record.milestoneId;
+      const milestone = milestoneOf(target);
+      if (milestone && milestone.state === 'done') {
+        if (milestoneChange(milestone.id) >= 0) c.dependsOn = { kind: 'milestone', id: milestone.id };
+        else { changes.splice(naIndex, 1); keepBoth(milestone, titleOf(state, 'nextAction', record, today)); }
+      }
+    } else if (naInfo?.left) {
+      // 動作留給創辦人：它現時所屬及這件輸入之前所屬的里程碑，若由這件輸入完成，亦一併留下
+      for (const mid of new Set([record.milestoneId, Object.hasOwn(naInfo.baseline || {}, 'milestoneId') ? naInfo.baseline.milestoneId : undefined])) {
+        const milestone = milestoneOf(mid), mIndex = milestone ? milestoneChange(milestone.id) : -1;
+        if (mIndex >= 0) { changes.splice(mIndex, 1); keepBoth(milestone); }
+      }
+    }
+    // 留給創辦人的動作，其還原鍵不可把它放回已完成的里程碑之下
+    for (const row of affected) if (row.kind === 'nextAction' && row.restoreOp?.value?.milestoneId && milestoneOf(row.restoreOp.value.milestoneId)?.state === 'done') delete row.restoreOp;
   }
   const seenEffects = new Set(), seenAliases = new Set();
   for (const effect of effects) {
@@ -234,7 +340,7 @@ export function withdrawPlan(state, inputId, { opId, today, now, packs = [], t }
     const processedAt = Date.parse(inputOf(state, inputId)?.processedAt || '');
     const changed = history.some(h => h && !ownSource(h, inputId, opIds) && (generated || Number.isFinite(processedAt) && Date.parse(h.at) > processedAt));
     const status = ({ todo: 'cancelled', actor: 'inactive', misc: 'dismissed' })[kind];
-    if (effect.how === 'add' && generated && status && !changed && candidates.has(effect.targetId)) addChange(kind, effect.targetId, 'status', status, null, extras(kind, record, 'status', status, history, 0));
+    if (effect.how === 'add' && generated && status && !changed && candidates.has(effect.targetId)) addChange(kind, effect.targetId, { status }, extras(kind, record, 'status', status, history, 0));
     else fail(kind, effect.targetId, title, 'manual');
   }
   // 較新單撤回後，先前被收起的舊行仍不會恢復，逐題提示。
@@ -301,7 +407,10 @@ export function redatePlan(state, inputId, newDate, { today, t, dateAssumed = fa
         const oldResult = compare(currentDate), newResult = compare(newDate);
         if (oldResult !== newResult) why = newResult === 'olderDiffers' ? 'older' : 'manual';
       }
-      if (why) affected.push({ kind: publicKind(kind), id, title: titleOf(state, kind, record, today), why, detail: '', ...(why === 'older' && !group.some(x => x.entry.actorId !== undefined) ? choice(state, kind, id, record, history, first, last, today) : {}) });
+      if (!why) continue;
+      const row = { kind: publicKind(kind), id, title: titleOf(state, kind, record, today), why, detail: '', ...(why === 'older' && !group.some(x => x.entry.actorId !== undefined) ? choice(state, kind, id, record, history, first, last, today) : {}) };
+      const at = affected.findIndex(x => x.kind === row.kind && x.id === row.id);
+      if (at < 0) affected.push(row); else if (row.why === 'older' && affected[at].why !== 'older') affected[at] = row;
 
     }
   }

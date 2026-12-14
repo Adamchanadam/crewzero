@@ -139,7 +139,7 @@
     giveFileHint: 'PDF、Word、相片等，每份最多 25MB',
     // J3 相片縮圖（創辦人 2026-12-12「可以，只存縮小版」）：「交給 Zero」及交資料頁揀檔處
     photoShrinkNote: '較大的相片會先縮小至長邊 2,576 像素才送出，CrewZero 只存縮小版。',
-    giveReceiptHint: '交收據：附上收據檔，或貼上收據文字（要寫明金額、日期、對方、付款方式四樣），Zero 才會準備入帳，你按確認才記入。',
+    giveReceiptHint: '交收據：附上收據檔，或貼上收據文字（要寫明金額、日期、對方、付款方式四樣；金額連貨幣，例如 HK$300），Zero 才會準備入帳，你按確認才記入。',
     giveDate: '這件事發生在哪天？（可選）',
     dateToday: '今日', dateUnsure: '記不起確實日子',
     // 留空與按「記不起確實日子」送出的資料相同（伺服器都暫按今日、標假定），所以同一句說明（J1 單元 20，SYN-G3-4）
@@ -528,7 +528,7 @@
     prTitle: 'Zero 提議修改公司資料', prContext: 'Zero 提議修改公司資料，與現時記錄並列。你可在題內自己改內容；要改日期請到公司概覽頁。',
     prNote: '答「採用」或在題內自己改的項目會寫入公司資料；答「不採用」的不改動。改日期請到公司概覽頁。', prAsk: '是否把{field}改為「{value}」？', prJudge: '現時記錄：{now}；Zero 建議：{value}；出處：{source}。',
     prAskDate: '{field}：是否把日期由 {from}改為 {to}（內容不變）？', prJudgeDate: '現時記錄：{now}；Zero 建議：只改日期，內容不變；出處：{source}。', prNoDate: '未定',
-    prAdopt: '採用', prReject: '不採用', prOwn: '自己改', prOwnHint: '寫你想用的寫法；日期照現時記錄，要改日期請到公司概覽頁', prOwnDone: '已更新{field}為「{value}」（原為：{prev}）', prOwnEmpty: '{field}沒有改動：自己改未寫內容；可到公司概覽頁修改', prOwnInvalid: '{field}沒有改動：自己改的內容無效或超過字數上限；可到公司概覽頁修改', prDone: '已更新{field}（原為：{prev}）', prQueued: '已送出修改{field}，未能即時讀回確認；請在公司概覽頁核對', prKept: '{field}保持現時記錄，沒有改動',
+    prAdopt: '採用', prReject: '不採用', prVoidedAns: '（已作廢）', prOwn: '自己改', prOwnHint: '寫你想用的寫法；日期照現時記錄，要改日期請到公司概覽頁', prOwnDone: '已更新{field}為「{value}」（原為：{prev}）', prOwnEmpty: '{field}沒有改動：自己改未寫內容；可到公司概覽頁修改', prOwnInvalid: '{field}沒有改動：自己改的內容無效或超過字數上限；可到公司概覽頁修改', prDone: '已更新{field}（原為：{prev}）', prQueued: '已送出修改{field}，未能即時讀回確認；請在公司概覽頁核對', prKept: '{field}保持現時記錄，沒有改動',
     prVoided: '{field}在 Zero 提議之後已有較新的紀錄（或已取消），這題作廢，沒有改動', prRetry: '暫時未能寫入公司資料，沒有改動；你可到公司概覽頁直接修改',
     prNoSource: '（Zero 沒有寫明出處）', prNoWhy: 'Zero 認為現時記錄需要更新。', prField_goal: '目標及期限', prField_oneLiner: '公司一句', prField_nextAction: '下一個對外動作',
     cvCredit: '按 Business Model Canvas 九格整理，另加「對方的問題」及「現有替代方案」。九格來源：Strategyzer.com',
@@ -634,6 +634,7 @@
     goAnswer: '前往作答',
     all: '全部',
     onlyChanged: '只看已修改',
+    logWithdrawnTag: '已撤回', logWithdrawnNote: '這張確認單所屬的輸入已撤回，以下答案已不生效；現行紀錄以撤回後的結果為準。',
     // 標記
     answered: '已答',
     unanswered: '未答',
@@ -1185,7 +1186,7 @@
     fbHighlights: '文件重點', fbPage: '（第 {p} 頁）', fbAttRead: '已讀', fbAttPagesUnread: '{f}：第 {p} 頁未能讀出文字（可能只有圖片），文字版沒有這幾頁的內容。', fbAttUnread: '未能讀取', fbAttNotRead: 'Zero 尚未讀這份附件',
     fbAnswerYou: '你答：{a}', fbConfirmedAt: '{t} 確認', fbAutoAt: '{t} 由 Zero 記入', fbNotAnswered: '未作答',
     fbChange: '{w}：{b} → {a}', fbOnPath: '在業務路徑查看', fbOnBrain: '在生意大腦查看', fbRecorded: '已寫入決定紀錄。', fbFollowUp: '已加入日程：{d} {t}',
-    fbSuggest: 'Zero 建議：{a}', fbReason: '原因：{r}', fbMissed: '覺得 Zero 看漏了？補充一句再送', fbMissedLabel: '補充一句（會連同原話再送給 Zero，不包括附件）', fbMissedSend: '再送給 Zero', fbMissedPrefix: '補充：{t}',
+    fbSuggest: 'Zero 建議：{a}', fbReason: '原因：{r}', fbMissed: '覺得 Zero 看漏了？補充一句再送', fbMissedLabel: '補充一句（會連同原話作為一件新輸入再送給 Zero，不包括附件；這次輸入照舊保留，不會撤回）', fbMissedSend: '再送給 Zero', fbMissedPrefix: '補充：{t}',
     fbBack: '返回待決事項', fbNotFound: '找不到這件事的回饋；可能已被移除。', fbRetryAsked: '已請 Zero 重新處理。',
     // J1 F10 流程引導（創辦人 2026-11-21 11:27 選「A 整條改好」）：每個畫面答「在哪一步、下一步做甚麼、做完會怎樣」
     flowS1: '交給 Zero', flowS2: 'Zero 整理', flowS3: '你確認', flowS3Auto: '不用你確認', flowS4: '已記入', flowStripLabel: '這件事走到哪一步',
@@ -1228,6 +1229,12 @@
     founderDemoDenied: '示範資料不能修改。',
     founderOpInvalid: '這項操作已不適用，請重新讀取頁面。',
     founderOpBusy: '正在記錄另一項操作，請稍後再試。',
+    f03StillWorking: '仍在處理，頁面會每隔一陣自動再查；你可以先離開，之後在這次輸入的回饋卡看結果。',
+    amStillWorking: '仍在處理更正，頁面會每隔一陣自動再查；你可以先離開，之後在決定紀錄看結果。',
+    f03ObjectValue: '（多項資料，請到該頁查看）',
+    sheetInputWithdrawn: '這張確認單所屬的輸入已撤回，答案沒有寫入；如內容仍然正確，請在頁頂「交給 Zero」再交一次。',
+    f03MoneyBroken: '業績紀錄有檔案讀不到或格式不對，所以未能撤回；請先到業績報告頁按提示處理，再撤回。',
+    f03QueueBroken: '你之前的操作紀錄有檔案讀不到，所以未能撤回，以免蓋掉未處理的操作；這個情況等待不會自行恢復，請按「需要幫助」處理該檔。',
     f03zQueued: '這次輸入已有一項更正正在處理，請稍後再看。',
     f03TypeDecided: '這張確認單已有行確認或不採用，不能再改類型；要改，請先按「確認」完成這張單（不想要的行按「不採用」），再在回饋卡按「更正這次輸入」→「撤回」，然後重新交給 Zero。',
     f03TypeClosedReason: '已改類型，Zero 按新類型重新整理，見新的一張確認單',
@@ -1564,7 +1571,7 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
     role_optAcceptRedirect: '接受，但我想改方向',
     role_addStationAsk: '加一個里程碑「{s}」？',
     role_addRoleVoid: '因不加里程碑而不成立',
-    role_declinedNote: '這個里程碑暫由 Zero 統籌承擔',
+    role_declinedNote: '這個里程碑暫由 Zero 承擔',
     qa_delivered: '{t}交付 · 已另核對',
     qa_unchecked: '{t}交付 · 未另核對',
     qa_programOnly: '{t}交付 · 只經程式核對',
@@ -1712,6 +1719,7 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
     mnyFunding: '資金注入（不計入收入）',
     mnyOtherCur: '{cur} 收入 {income}、支出 {expense}，未計入以上數字',
     mnyTrend: '最近六個月', mnyCustomers: '客戶', mnyCategories: '支出類別', mnyPlanVsActual: '計劃與實際', mnyRecords: '紀錄', mnyTodo: '待處理', mnyUnreadable: '業績紀錄暫時讀不到：之後記下的收支未能入帳，恢復後會自動補入；其他操作已照常記下。',
+    mnyIncomplete: '業績紀錄暫時讀不到，以上數字只計已讀到的紀錄，並不完整。',
     mnyNoEvidence: '未有證據', mnyAddEvidence: '補上證據',
     mnyVoid: '作廢', mnyVoided: '已作廢', mnyVoidReason: '作廢原因',
     mnyUnlisted: '收入最高而未加入聯絡人的客戶', mnyAddToList: '加入聯絡人',
@@ -1776,6 +1784,9 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
     mnyDiscardTitle: '放棄這筆未儲存的紀錄？', mnyDiscardHint: '已填寫的內容在放棄後不會保留。',
     mnyKeepFilling: '繼續填寫', mnyDiscard: '放棄', mnyChangedField: '{field} {before} → {after}',
     mnyErrInvalid: '資料不符合格式，請檢查後再試。',
+    mnyErrFields: '請檢查「{fields}」後再試。',
+    mnyErrContactBoth: '「對方」已選了現有聯絡人，不可同時「加入聯絡人」：請只選其中一樣。',
+    mnyErrContactGone: '所選的聯絡人已不在名單，請重新選擇「對方」。',
     mnyErrNotFound: '找不到這筆紀錄，請重新載入。',
     mnyErrNotConfirmed: '這筆紀錄已作廢或尚未確認，不能再作廢。',
     mnyErrNotVoid: '這筆紀錄沒有作廢，不用取消作廢。',
@@ -1799,8 +1810,9 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
     mnyReceiptEyebrow: '確認入帳 · 第 {n} 題，共 {total} 題',
     mnyReceiptImageNote: '這張是圖片，請對照原圖核對金額。',
     mnyReceiptFrom: '你在「交給 Zero」交來這份文件，Zero 讀出以下資料。',
+    mnyNotRecordedMissing: '款項未能入帳：收據文字未寫明{f}。請在頁頂「交給 Zero」再交寫齊四樣（金額連貨幣，例如 HK$300）的收據文字或附上收據檔，或在業績報告頁按「記一筆」自行輸入。',
     mnyNotRecorded: 'Zero 讀到的款項未能記入業績報告。貼上的收據文字要寫明金額、日期、對方、付款方式四樣，Zero 才會準備入帳；可以在頁頂「交給 Zero」再交一次寫齊四樣的收據文字或附上收據檔，或在業績報告頁按「記一筆」自行輸入。',
-    mnyTextMissing: '貼上的文字沒有寫明：{f}。收據文字要齊金額、日期、對方、付款方式四樣，Zero 才會準備入帳。可以在頁頂「交給 Zero」再交一次寫齊四樣的收據文字或附上收據檔；或按下面「打開業績報告」，用「記一筆」自行輸入。',
+    mnyTextMissing: '貼上的文字沒有寫明：{f}。收據文字要齊金額、日期、對方、付款方式四樣（金額連貨幣，例如 HK$300），Zero 才會準備入帳。可以在頁頂「交給 Zero」再交一次寫齊四樣的收據文字或附上收據檔；或按下面「打開業績報告」，用「記一筆」自行輸入。',
     mnyFieldamount: '金額', mnyFielddate: '日期', mnyFieldpayer: '對方', mnyFieldmethod: '付款方式',
     mnyNoAttachment: '沒有附件（只憑貼上的文字）',
     mnyDupLead: '可能重複入帳，以下紀錄與這一筆相近：',
@@ -2019,7 +2031,7 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
     brain_checkup: '生意體檢', brain_wargame: '紅藍對打', brain_scenario: '情景演練', brain_opportunities: '商機掃描', brain_routes: '路線推演', brain_pipeline: '聯絡人',
     // 運作環品牌角色 AI 團隊提示（滑鼠停留時顯示）
     clayDoor: '通往公司以外的門：對外行動由你決定，Zero 不會自行發送。', clayDoorPending: '門前有待你決定的事項。',
-    clayLead_working: 'Zero 統籌正在工作枱上處理。', clayLead_salute: 'Zero 已準備好，等你指示。', clayLead_sitting: 'Zero 已暫停，在工作枱邊等候你的輸入。', clayLead_standing: 'Zero 在工作枱邊待命，沒有工作進行中。',
+    clayLead_working: 'Zero 正在工作枱上處理。', clayLead_salute: 'Zero 已準備好，等你指示。', clayLead_sitting: 'Zero 已暫停，在工作枱邊等候你的輸入。', clayLead_standing: 'Zero 在工作枱邊待命，沒有工作進行中。',
     clayMember: 'Zero 團隊成員：一項正在進行的工作。', clayMemberOf: 'Zero 團隊成員：正在做{item}。',
     bs_not_started: '未開始', bs_running: 'Zero 進行中', bs_replay: '示範重播', bs_waiting: '等你處理', bs_done: '已完成', bs_partial: '部分完成',
     stageBlue: '藍隊論證', stageRed: '紅隊攻擊', stageJudge: '裁判判定', stageSynth: '整合',
@@ -2080,7 +2092,7 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
     ppl_whoMe: '負責：我自己', ppl_whoMember: '負責：{n}', ppl_whoLeft: '負責人已離開，現在歸你',
     // 作業現場（公司現況第一屏）
     orbit: '運作環', simBadgeShort: '示意 · 非真實狀態',
-    workNet: '運作環', eyebrowHuman: '方向與決定', eyebrowAI: '統籌',
+    workNet: '運作環', eyebrowHuman: '方向與決定', eyebrowAI: 'Zero',
     // 運作環第三版（設計稿 2026-10-30）：強度表、節點、對話框、壓縮條、慶祝
     st_dispatch: 'Zero 安排今日工作', st_work: 'Zero 用 AI 工具做事', st_accept: '創辦人驗收',
     workLevelL: '工作強度', idleNote: '目前沒有 Zero 在工作。', offlineNote: '連線中斷：保留最後紀錄，不代表即時工作。',
@@ -2298,7 +2310,12 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
     r1bDateSave: '改為 {date}',
     r1bDateNote: '例如其實是 11 月 12 日發生；Zero 會用新日期重新和現有紀錄比較。',
     r1bRestoredCount: '✓ 已撤回，{n} 項已還原',
-    r1bAffectedCount: '{n} 項未有自動還原：有連結的可按連結到該頁處理（例如里程碑在業務路徑按「未完成」）',
+    r1bAffectedCount: '{n} 項未有自動還原：有連結的可按連結到該頁處理',
+    r1bAffectedMilestone: '{n} 項未有自動還原：有連結的可按連結到該頁處理（例如里程碑在業務路徑按「未完成」）',
+    f03NextMilestoneKept: '「{m}」在上一站完成後自動開始，其後你改過它，所以沒有自動退回未開始；請到業務路徑決定。',
+    f03MilestoneGone: '這一項在這次輸入之前屬於里程碑「{m}」，該里程碑已封存或停做，不能自動還原到它之下；留給你決定。',
+    f03MilestoneKept: '里程碑「{m}」的「已完成」與下一個對外動作同由這次輸入改動，其中一項未能自動還原，所以兩者都留給你決定。',
+    f03ActionWithMilestone: '這個動作屬於里程碑「{m}」，而「{m}」的「已完成」未能一併還原；兩者都留給你決定，免得動作掛在已完成的里程碑之下。',
     r1bSheetSummary: '{n} 行。確認後要改其中一行，請撤回，再補充或改好後重新交給 Zero。'
   });
   // UX-b：表格及時間線字句
@@ -2334,11 +2351,11 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
   });
   // 0.45.0 R14
   Object.assign(ui, {
-    inputFixTypeBlocked: '未能改類型：這次輸入寫入的部分內容其後已有改動。請在這次輸入的回饋卡按「更正這次輸入」→「撤回」，處理後再重新交給 Zero。'
+    inputFixTypeBlocked: '未能改類型：這次輸入寫入的部分內容未能自動還原（其後已有改動，或原本所屬的里程碑已封存）。請在這次輸入的回饋卡按「更正這次輸入」→「撤回」，處理後再重新交給 Zero。'
   });
   // 0.45.0 R15
   Object.assign(ui, {
-    r15TypeBlockedList: '以下項目其後已有改動，所以未能改類型：',
+    r15TypeBlockedList: '以下項目未能自動還原，所以未能改類型：',
     r15WithdrawChanged: '這一項在這次輸入之後，又被其他資料改過；自動還原會蓋過較新的改動，所以留給你決定。',
     r15GraspConfirmed: 'Zero 的理解',
     r15AutoLead: '只加紀錄、不改現況，所以不用你確認：',

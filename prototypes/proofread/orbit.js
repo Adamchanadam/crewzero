@@ -99,7 +99,7 @@
     // 統籌成員姿勢：有真實工作＝工作；冇工作有待決＝敬禮等指示；自動停＝坐低等；其餘＝企定等。換姿勢時定格咁跳一下
     var pose = poseOf(d); var lead = clay('lead-' + pose, 'o-lead'); lead.dataset.pose = pose; engine.append(lead); engine.title = n['clayLead_' + pose] || '';
     if (S.prevPose && S.prevPose !== pose && motionOK()) lead.classList.add('swap'); S.prevPose = pose; var cube = el('div', 'cube'); ['front', 'back', 'right', 'left', 'topf', 'bottomf'].forEach(function (f) { var face = el('span', 'face ' + f, f === 'front' ? (d.initials || 'Z') : f === 'right' ? '↗' : ''); cube.append(face); }); cube.append(el('i', 'cube-core')); engine.append(cube); core.append(engine);
-    core.append(el('span', 'o-eyebrow', n.eyebrowAI || '統籌'));
+    core.append(el('span', 'o-eyebrow', n.eyebrowAI || 'Zero'));
     var idn = el('div', 'o-ident'); var mark = el('span', 'o-mark', (d.initials || 'Z').slice(0, 2)); idn.append(mark, el('b', null, n.aiCore || 'Zero 團隊')); core.append(idn);
     core.append(el('span', 'o-status', d.connected === false ? (n.offlineStatus || '回報待核實 · 保留最後紀錄') : d.scope ? (n.scopeStatus || '此里程碑任務：進行中 {a} · 等待 {b} · 已交付 {c}').replace('{a}', d.scope.active || 0).replace('{b}', d.scope.waiting || 0).replace('{c}', d.scope.done || 0) : work ? (n.workingNow || '{n} 個 AI 對話工作中，另有 {m} 個助手協助').replace('{n}', d.meta.workingSessions).replace('{m}', d.meta.activeSubagents) : (n.noWorkPlain || '目前沒有 Zero 在工作')));
     st.append(core); S.core = core;

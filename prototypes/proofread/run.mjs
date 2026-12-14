@@ -40,7 +40,7 @@ import { loadModelCards, checkModelPick, CARD_ID } from './model-cards-lib.mjs';
 import { readCanvas, buildCanvasBase } from './canvas-store.mjs';
 import { matchAssumptions, keepUnmatchedMilestones, activeMilestones, planMerge, transferMilestone, rehangNextAction, cleanMergeAnswers, renamePageMilestones, renameIn } from './sync-ops.mjs';
 import { makeId, newInputId, newOpId, newRunId, loadLedger, saveLedger, placePack, takeShellLock, dropShellLock, recordAiStart, trimRuns } from './store-lib.mjs';
-import { appendEvent, applyChange, itemList, activeDealActors, milestoneInactive } from './item-ops.mjs';
+import { appendEvent, applyChange, itemList, activeDealActors, milestoneInactive, demoteNextMilestone } from './item-ops.mjs';
 import { zeroFormType, reroutePlan, routeOf, typeFixed, askedBeforeTypeChange, founderPickable } from './form-type.mjs';
 import { withdrawPlan, redatePlan } from './input-fix.mjs';
 import { evidenceMode } from './evidence-ops.mjs';
@@ -80,6 +80,8 @@ function placeTyped(packs) {
 }
 // 真實走查確認有價值前，不把卡片陷阱接入預設辯論流程；測試亦不可在真實實例開啟。
 const MODEL_TRAPS_IN_DEBATE = process.env.SOS_TEST_MODEL_TRAPS === '1' && !isRealInstance(ROOT, DIR);
+// J5 單元 E：測試用的中斷點（撤回寫了待辦操作及收起題目、帳本未存時停下），真實實例不開
+const INPUTFIX_FAULT = !isRealInstance(ROOT, DIR) ? String(process.env.SOS_TEST_INPUTFIX_FAULT || '') : '';
 const STATUS = path.join(DIR.ledger, 'status.json');
 const CONFIRMED = path.join(DIR.ledger, 'confirmed.json');
 const IDEATE = path.join(DIR.ledger, 'ideate.json');
@@ -2382,11 +2384,19 @@ function writeHelpState(sb, firstWeek = '') {
 function helpNoteTask(sb, text, context = {}) {
   const extra = context && typeof context === 'object' ? [context.page ? '- 目前頁面：' + context.page : '', context.packTitle ? '- 題目包：' + context.packTitle : ''].filter(Boolean) : [];
   const pack = context && /^[\w-]{1,80}$/.test(String(context.packId || '')) ? loadPack(DIR, context.packId) : null;
-  const q = pack && (pack.questions || []).find(x => x.id === context.ask || x.ask === context.ask);
-  if (q) {
-    extra.push('- 題目：' + q.ask, '- 原因：' + (q.why || '沒有。'), '- 風險：' + (q.risk || '沒有。'));
-    for (const o of q.options || []) extra.push('- 選項：' + o.text);
-  } else if (context && context.ask) extra.push('- 題目：' + context.ask);
+  const asked = context && typeof context.ask === 'string' && context.ask ? context.ask : '';
+  const questions = pack && Array.isArray(pack.questions) ? pack.questions.filter(x => x && typeof x === 'object') : [];
+  const q = asked ? questions.find(x => x.id === asked || x.ask === asked) : null;
+  const questionLines = x => ['- 題目：' + x.ask, '- 原因：' + (x.why || '沒有。'), '- 風險：' + (x.risk || '沒有。'), ...(Array.isArray(x.options) ? x.options : []).map(o => '- 選項：' + (o && o.text))];
+  if (q) extra.push(...questionLines(q));
+  else if (asked) extra.push('- 題目：' + asked);
+  else if (pack) {
+    // 待決清單的「不明白這項？」只送題目包：附上未收起、未答的題（最多 5 題），Zero 才看得到題目原文（待定清單 2026-12-13 第 2 項）
+    const answered = loadAnswers(DIR, pack.id).answers || {};
+    const open = questions.filter(x => typeof x.ask === 'string' && x.ask && !x.closed && !(Object.prototype.hasOwnProperty.call(answered, x.id) && answered[x.id] != null));
+    open.slice(0, 5).forEach((x, i) => extra.push(...(open.length > 1 ? ['- 第 ' + (i + 1) + ' 題'] : []), ...questionLines(x)));
+    if (open.length > 5) extra.push('- 另有 ' + (open.length - 5) + ' 題未列出');
+  }
   fs.writeFileSync(path.join(sb, 'note.md'), '# 創辦人的求助\n\n' + text + '\n' + (extra.length ? '\n## 頁面或題目資料\n\n' + extra.join('\n') + '\n' : ''));
   writeJSON(path.join(sb, 'route.json'), currentRoute());
   writeConfirmedPage(sb);
@@ -3190,8 +3200,10 @@ function checkEvent(out, input = null, lenient = false) {
     if (it.kind === 'money') {
       originals = new Set(((input && input.files) || []).map(attachName));
       // 沒有附件、AI 亦沒有寫檔名：改由外殼逐樣核對原話（創辦人 12-01 13:2x 揀 B）；不齊只記缺項，不出入帳行
-      const textOnly = !originals.size && !(typeof it.file === 'string' && it.file.trim());
-      const m = textOnly ? textMoneyItem(it, said0) : eventMoneyItem(it, [...originals]);
+      // J6（Sol 單元 F 及 A 審閱）：沒有實際附件即走只貼文字的逐樣核對，不看 AI 自填的檔名
+      const textOnly = !originals.size;
+      // 沒有年份的日期只認交入那一年（J6，Fable 根因檢查）
+      const m = textOnly ? textMoneyItem(it, said0, { refDay: String((input && (input.receivedAt || input.eventDate)) || '').slice(0, 10) }) : eventMoneyItem(it, [...originals]);
       if (!m.ok && textOnly && m.missing.length && !m.errors.length) {
         m.missing.forEach(key => moneyMissing.add(key));
         log(NAMES.t('mnyTextMissingLog', { f: m.missing.join('、') })); droppedMoney += 1; return;
@@ -4106,6 +4118,13 @@ function handleSheetConfirm(run, pack, store, { by = 'founder', founderAuto = fa
     run.result = { summary: U.errAnswerIdentity, artifacts: [], founderNext: [] };
     return finish(run, 'failed', U.errAnswerIdentity);
   }
+  // J5 單元 F（OD-01）：輸入已撤回，舊確認單的答案不寫入、不改回輸入狀態（伺服器已拒收；這裏擋已排隊的）
+  if (input.status === 'withdrawn') {
+    if (by === 'zero') return;
+    run.result = { summary: U.sheetInputWithdrawn, artifacts: [], founderNext: [] };
+    step(run, 'applied', U.stepReqRegistered, 'done', U.sheetInputWithdrawn);
+    return finish(run, 'done');
+  }
   const newestDate = newestEventDate(s, inputId), previous = store.sheetResult || {};
   const reviewedAfter = id => { const at = Date.parse(replySubmittedAt(null, store.answers?.[id])), last = Date.parse(previous.at || ''); return Number.isFinite(at) && Number.isFinite(last) && at > last; };
   const pendingReview = [...(previous.changed || []), ...(previous.invalid || [])].filter(x => x.rowId !== 'sheet' && (!store.answers?.[x.rowId] || ((previous.changed || []).some(c => c.rowId === x.rowId) && !reviewedAfter(x.rowId))));
@@ -4450,6 +4469,7 @@ function handleInputFix(run, data, raw) {
   // J1 單元 13：未確認的確認單亦可改類型；與伺服器同一把關（請求類單不在這裏改、每週訪問及會後紀錄不改、未有任何已定案的行）
   const unconfirmedType = data.how === 'type' && input?.status === 'awaitingFounder';
   if (unconfirmedType && (['adhoc', 'order'].includes(input.via) || typeFixed(input) || decidedRowKeys(input).size)) return fail(['adhoc', 'order'].includes(input.via) ? U.f03TypeRequest : typeFixed(input) ? U.f03TypeFixed : U.f03TypeDecided);
+  if (data.how === 'type' && input && typeFixed(input)) return fail(U.f03TypeFixed);
   if (!input || !(input.status === 'processed' || unconfirmedType) || !['withdraw', 'date', 'type'].includes(data.how) || !data.opId || !validType || !validDate) return fail(U.founderOpInvalid);
   const now = localIso(), today = now.slice(0, 10), from = data.how === 'date' ? input.eventDate : input.formType;
   const packs = factPacks().map(pack => ({ ...pack, answers: loadAnswers(DIR, pack.id) }));
@@ -4477,9 +4497,11 @@ function handleInputFix(run, data, raw) {
         s = current; input = lockedInput;
       }
       const money = readMoney(DIR), queue = readListStrict(FOUNDER_OPS);
-      if (!queue || money.problems.length) return false;
+      // J5 單元 E（SYN-G2-3）：業績檔有問題、待辦操作檔讀不到，各自寫明原因，不再一律當作「正在記錄另一項操作」
+      if (!queue || money.problems.some(p => /founder-ops/.test(String(p?.file || '')))) return 'queue';
+      if (money.problems.length) return 'money';
       moneyRecords = money.records;
-      const plan = withdrawPlan({ ...s, money }, input.id, { opId: data.opId, today, now, packs });
+      const plan = withdrawPlan({ ...s, money }, input.id, { opId: data.opId, today, now, packs, how: data.how });
       affected = plan.affected;
       if (data.how === 'type' && affected.some(blocksTypeChange)) return true;
       const ops = [];
@@ -4492,16 +4514,33 @@ function handleInputFix(run, data, raw) {
         restored.push({ kind: 'money', id, title: record?.what || '', action: 'void' });
       }
       if (data.how === 'type' && affected.some(blocksTypeChange)) return true;
+      const done = new Set();
       for (const change of plan.changes) {
         const before = inputFixRecord(s, change.kind, change.id);
         const title = before?.title || before?.text || before?.name || before?.short || '';
+        const kind = change.kind === 'todo' ? 'task' : change.kind === 'misc' ? 'other' : change.kind;
+        // J5 單元 B：動作要連所屬里程碑一併還原；里程碑還原不成，動作亦不還原
+        if (change.dependsOn && !done.has(change.dependsOn.kind + '|' + change.dependsOn.id)) {
+          const m = inputFixRecord(s, change.dependsOn.kind, change.dependsOn.id);
+          affected.push({ kind, id: change.id, title, why: 'manual', detail: '', detailKey: 'f03ActionWithMilestone', detailVars: { m: m?.short || m?.title || '' } });
+          continue;
+        }
         const result = applyChange(s, change, { now, makeId, newestDate: newestEventDate(s) });
         s = result.state;
-        const kind = change.kind === 'todo' ? 'task' : change.kind === 'misc' ? 'other' : change.kind;
         if (!['applied', 'reinforced'].includes(result.result)) { affected.push({ kind, id: change.id, title, why: 'manual', detail: '' }); continue; }
+        done.add(change.kind + '|' + change.id);
         const record = inputFixRecord(s, change.kind, change.id);
         if (change.after && record) { Object.assign(record, change.after.set || {}); for (const field of change.after.unset || []) delete record[field]; }
-        restoredFields.push({ kind, id: change.id, fields: Object.keys(change.set) });
+        // J5 單元 B：撤回把里程碑由完成還原時，與業務路徑「未完成」一樣退回因它完成而自動進行中的下一個里程碑
+        if (change.kind === 'milestone' && record && Object.hasOwn(change.set, 'state') && change.set.state !== 'done') {
+          // 只退回其後沒有被改過的下一站；被改過的留給創辦人
+          const completedAt = (before?.history || []).findLast(h => h?.field === 'state' && h.to === 'done')?.at || '';
+          const demoted = demoteNextMilestone(s.milestones, record, { at: now, source: { kind: 'op', id: data.opId }, untouchedSince: completedAt || now });
+          if (demoted?.kept) affected.push({ kind: 'milestone', id: demoted.kept.id, title: demoted.kept.short || demoted.kept.title || '', why: 'manual', detail: '', detailKey: 'f03NextMilestoneKept', detailVars: { m: demoted.kept.short || demoted.kept.title || '' } });
+          else if (demoted) restored.push({ kind: 'milestone', id: demoted.id, title: demoted.short || demoted.title || '', action: 'restore' });
+        }
+        // 經 after 還原的欄（例如隨文字一併還原的日期）同樣算已還原，供下面標記 revertedBy
+        restoredFields.push({ kind, id: change.id, fields: [...new Set([...Object.keys(change.set), ...Object.keys(change.after?.set || {}), ...(change.after?.unset || []), ...(Array.isArray(change.fields) ? change.fields : [])])] });
         restored.push({ kind, id: change.id, title, action: Object.hasOwn(change.set, 'status') && ['cancelled', 'inactive', 'dismissed'].includes(change.set.status) ? 'cancel' : 'restore' });
       }
       if (ops.length) { queue.push(...ops); writeJSON(FOUNDER_OPS, queue); }
@@ -4512,8 +4551,11 @@ function handleInputFix(run, data, raw) {
         for (const qid of closure.qids) if (!Object.hasOwn(answers, qid)) pack = closeQuestion(pack, qid, data.how === 'type' ? { status: 'withdrawn', reasonKey: 'typeChanged', reason: U.f03TypeClosedReason, by: { from: 'system', opId: data.opId }, at: now } : { status: 'withdrawn', reasonKey: 'inputWithdrawn', by: { from: 'founder', opId: data.opId }, at: now });
         writeJSON(path.join(DIR.asks, pack.id + '.json'), pack);
       }
+      if (INPUTFIX_FAULT === 'after-queue') throw new Error('測試中斷：撤回寫了待辦操作及收起題目，帳本未存');
       return true;
     });
+    if (locked === 'money') return fail(U.f03MoneyBroken);
+    if (locked === 'queue') return fail(U.f03QueueBroken);
     if (!locked) return fail(U.founderOpBusy);
     if (data.how === 'type' && affected.some(blocksTypeChange)) {
       const summary = U.inputFixTypeBlocked || '';
@@ -5200,22 +5242,7 @@ function handleCanvasSuggestionAnswer(run, pack, store) {
 }
 /* ---------- J2 W1：Zero 提議修改公司資料（需求 A08、A09「Zero 提議題的規則」） ---------- */
 // 現行值：與公司概覽畫面同一推算（目標及期限按 quarterGoalOf；公司一句按 oneLinerOf；下一個對外動作按帳本，取消了即當作沒有）
-function proposalCurrent() {
-  const page = loadPage(), c = readJSON(CONFIRMED, null), s = loadState();
-  if (!page || !c || c.pageId !== page.page?.id) return null;
-  const q = quarterGoalOf(page, c, s) || {}, na = (s.company || {}).nextExternalAction;
-  const info = currentCompanyView(page, c, s).infoList;
-  const targets = Object.fromEntries(info.filter(it => {
-    const original = listOf(page.detail?.missing).find(x => x?.edit?.id === it.id), e = original?.edit || {};
-    return !/(?:品牌|brand).*(?:語氣|語調|聲線|風格|文風|口吻|調性|tone|voice)|(?:語氣|語調|聲線|風格|文風|口吻|調性|tone|voice).*(?:品牌|brand)/i.test([e.plan, e.label, original?.title].join(' '));
-  }).map(it => ['info:' + it.id, { text: it.value, date: '', title: it.title, pageId: page.page.id, at: it.source.at }]));
-  return {
-    goal: { text: String(q.text || ''), date: String(q.endsOn || '') },
-    oneLiner: { text: String(oneLinerOf(page, s) || ''), date: '' },
-    nextAction: na && typeof na === 'object' && !na.cancelledAt ? { text: String(na.text || ''), date: String(na.date || ''), milestoneId: String(na.milestoneId || '') } : { text: '', date: '' },
-    ...targets
-  };
-}
+function proposalCurrent() { return PL.proposalCurrentOf(loadPage(), readJSON(CONFIRMED, null), loadState()); }
 // 同一項目已有未答的提議（題包仍在、題目未收起、未作答）：不再出題，免得創辦人未答之前每次開工多一包
 function waitingProposalTargets(list) {
   const waiting = new Set();
@@ -5264,7 +5291,8 @@ function handleProposalAnswer(run, pack, store) {
     if (!answer || !rec || rec.state !== 'open') continue;
     const field = rec.title || U['prField_' + rec.target] || rec.target, at = localIso();
     const now = current && current[rec.target];
-    if (!now || !PL.sameProposalValue(now, rec.now) || (rec.target.startsWith('info:') && (now.pageId !== rec.now.pageId || now.at !== rec.now.at))) { Object.assign(rec, { state: 'voided', reason: 'changedSince', doneAt: at }); lines.push(NAMES.t('prVoided', { field })); continue; }
+    // 題目頁顯示時已標作廢、自動記作「已作廢」的題（待定清單 2026-12-13 第 3 項）：創辦人見到的是作廢，照作廢處理，不寫入
+    if (answer.voided === true || PL.proposalVoided(rec, now)) { Object.assign(rec, { state: 'voided', reason: 'changedSince', doneAt: at }); lines.push(NAMES.t('prVoided', { field })); continue; }
     const own = answer.value !== U.prAdopt && answer.value !== U.prReject && (q.options || []).some(o => o && o.input);
     if (answer.value !== U.prAdopt && !own) { Object.assign(rec, { state: 'declined', doneAt: at }); lines.push(NAMES.t('prKept', { field })); continue; }
     let value = rec.value;
@@ -5758,7 +5786,7 @@ async function handleAsk(run, file) {
     }
     if ((requiresFounderAnswer(pack, q) || q.overdueFollowUp) && !hasAnswer({ value: a.value })) continue;
     acceptedAnswers.push(a);
-    store.answers[a.id] = { value: a.value, changed: !!a.changed, at, reply: file, runId: run.id, ...(q.overdueFollowUp ? Object.fromEntries(['result', 'note', 'date'].filter(k => a[k] != null && a[k] !== '').map(k => [k, a[k]])) : {}), ...(machine.allSame && !a.changed ? { confirmedSame: true } : {}), ...((pack.peopleSync || pack.realEvent) && typeof a.role === 'string' && a.role.trim() ? { role: a.role } : {}), ...((pack.peopleSync || pack.realEvent) && typeof a.teamType === 'string' && a.teamType.length <= 20 ? { teamType: a.teamType } : {}),
+    store.answers[a.id] = { value: a.value, changed: !!a.changed, at, reply: file, runId: run.id, ...(q.overdueFollowUp ? Object.fromEntries(['result', 'note', 'date'].filter(k => a[k] != null && a[k] !== '').map(k => [k, a[k]])) : {}), ...(q.proposal && a.voided === true ? { voided: true } : {}), ...(machine.allSame && !a.changed ? { confirmedSame: true } : {}), ...((pack.peopleSync || pack.realEvent) && typeof a.role === 'string' && a.role.trim() ? { role: a.role } : {}), ...((pack.peopleSync || pack.realEvent) && typeof a.teamType === 'string' && a.teamType.length <= 20 ? { teamType: a.teamType } : {}),
       ...(packTypeOf(pack) === 'changeList' ? { ...(['accept', 'skip', 'edit', 'retarget'].includes(a.choice) ? { choice: a.choice } : {}),
         ...(Object.hasOwn(a, 'to') ? { to: a.to } : {}), ...(typeof a.target === 'string' ? { target: a.target } : {}), ...(a.resent === true ? { resent: true } : {}),
         // J1 單元 9（SYN-G3-5）：確認單收支行「修改後入帳」的修改值要存入答案，確認時入帳才用得到

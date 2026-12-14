@@ -14,6 +14,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { closeQuestion } from './fact-ops.mjs';
+import { proposalCurrentOf, markVoidedQuestions } from './proposal-lib.mjs';
 import { amendCapability, checkAmend } from './amend-lib.mjs';
 const SCHEMA = createRequire(import.meta.url)('./schema.js');
 import { receiveAttachments, collectLinks, convertInboundText, rereadLink, rehomeInterruptedUploads } from './inbound-lib.mjs';
@@ -520,6 +521,14 @@ function runQueuedNow({ counted = true } = {}) {
 }
 // 排程計時器：模擬每 5 秒、真實實例每 30 秒。未經批准（冇 mode:server 標記）唔會開 AI；你嘅回覆永遠排先。
 let firedDay = null;
+// 待定清單 2026-12-13 第 3 項：題目頁顯示時判 Zero 的公司資料提議是否已作廢（只計算、不寫檔；整體讀不到現行值即不判）。作廢條件與外殼答題時同一個函數。
+function markVoidedProposals(pack, answers) {
+  if (!pack || !Array.isArray(pack.questions) || !pack.questions.some(q => q && q.proposal && q.proposal.id)) return pack;
+  const state = readJSON(path.join(DIR.ledger, 'state.json'), null);
+  if (!state) return pack; // 帳本一時讀不到：不判，免得把現有的值當作空白而誤標作廢
+  const all = readJSON(path.join(DIR.ledger, 'proposals.json'), null);
+  return markVoidedQuestions(pack, Array.isArray(all && all.list) ? all.list : [], proposalCurrentOf(readJSON(path.join(DIR.company, 'page.json'), null), readJSON(path.join(DIR.ledger, 'confirmed.json'), null), state), answers);
+}
 function overviewCurrent() { return overviewIsCurrent(readJSON(path.join(DIR.company, 'page.json'), null), readJSON(path.join(DIR.ledger, 'confirmed.json'), null)); }
 // J2 U1a：「現在開工」與外殼每日工作同一套跳過條件。狀態用已套用未合併創辦人操作的一份（外殼開工前亦先合併）；
 // 只看有沒有認證檔：工具版本已變照放行，kick 會先自動重新認證再開工。回跳過原因鍵或 ''。
@@ -1974,7 +1983,16 @@ function receiveMoney(body) {
   const action = body.action, paths = moneyPaths(DIR), current = readMoney(DIR);
   if (action === 'add') {
     const record = moneyRecord(body), addKind = body.addToList?.kind;
-    if (!validateRecord(record).ok || (record.counterpartId && !(readJSON(path.join(DIR.ledger, 'state.json'), {})?.company?.actors || []).some(actor => actor?.id === record.counterpartId)) || (addKind != null && !['customer', 'partner'].includes(addKind)) || (addKind && record.counterpartId)) return moneyInvalid();
+    // J6 單元 C（SYN-G4-4）：出錯寫明哪一欄
+    const checked = validateRecord(record);
+    if (!checked.ok) {
+      const labels = { amount: NAMES.ui.mnyFieldAmount, currency: NAMES.ui.mnyFieldCurrency, date: NAMES.ui.mnyFieldDate, category: NAMES.ui.mnyFieldCategory, payer: NAMES.ui.mnyFieldWho, what: NAMES.ui.mnyFieldWhat };
+      const named = (checked.fields || []).map(field => labels[field]).filter(Boolean);
+      return named.length ? { ok: false, error: 'invalid', message: NAMES.ui.mnyErrFields.replace('{fields}', named.join('」「')), fields: checked.fields } : moneyInvalid();
+    }
+    if (addKind && record.counterpartId) return { ok: false, error: 'invalid', message: NAMES.ui.mnyErrContactBoth };
+    if (record.counterpartId && !(readJSON(path.join(DIR.ledger, 'state.json'), {})?.company?.actors || []).some(actor => actor?.id === record.counterpartId)) return { ok: false, error: 'invalid', message: NAMES.ui.mnyErrContactGone };
+    if (addKind != null && !['customer', 'partner'].includes(addKind)) return moneyInvalid();
     const actor = addKind ? newMoneyActor(record.payer, addKind, record.id) : null; if (addKind && !actor) return moneyInvalid();
     if (actor) record.counterpartId = actor.id;
     const dup = duplicateHints(record, dupPool(DIR));
@@ -2377,6 +2395,8 @@ function founderOp(body) {
       const target = Array.isArray(current?.inputs) ? current.inputs.find(input => input?.id === body.target) : null;
       const unconfirmedType = value.how === 'type' && target?.status === 'awaitingFounder';
       if (!target || !(target.status === 'processed' || unconfirmedType)) return invalid();
+      // J5 單元 D：每週訪問及會後紀錄的類型固定，已處理的同樣不改（頁面亦不列這一項）
+      if (value.how === 'type' && typeFixed(target)) return { ok: false, error: 'stale', message: NAMES.ui.f03TypeFixed };
       if (unconfirmedType) {
         const refuse = message => ({ ok: false, error: 'stale', message });
         if (['adhoc', 'order'].includes(target.via)) return refuse(NAMES.ui.f03TypeRequest);
@@ -3043,7 +3063,7 @@ const handler = async (req, res) => {
         if (!shown || Object.hasOwn(shown, 'rolesSync')) return send(res, 404, { error: 'not found' });
         const answerStore = loadAnswers(DIR, shown.id);
         const amend = amendCapability(pack, answerStore, { demo: isDemoData() });
-        if (!pack.sheet) return send(res, 200, { ok: true, pack: shown, hash: packHash(pack), answers: answerStore.answers, amend });
+        if (!pack.sheet) return send(res, 200, { ok: true, pack: markVoidedProposals(shown, answerStore.answers), hash: packHash(pack), answers: answerStore.answers, amend });
         const { state, ctx, listed } = pendingContext(DIR);
         const packs = listed.map(entry => loadPack(DIR, entry.id)).filter(Boolean);
         const titles = Object.fromEntries(packs.map(item => [item.id, item.title || '']));
@@ -3071,13 +3091,17 @@ const handler = async (req, res) => {
       }
       if (p === '/api/log') {
         const cache = new Map(), demo = isDemoData();
+        // J5 單元 A：確認單屬已撤回的輸入，答案標明隨撤回不生效（與撤回時收起題目同一套連結）
+        const inputs = readJSON(path.join(DIR.ledger, 'state.json'), {})?.inputs || [];
+        const withdrawnInput = pack => [pack?.sheet?.inputId, pack?.realEvent?.inputId, pack?.request?.noteId ? 'in-' + pack.request.noteId : ''].some(id => !!id && inputs.some(i => i?.id === id && i.status === 'withdrawn'));
         const entries = readLog(DIR, 500).map(entry => {
           if (entry.source !== 'ask') return entry;
           if (!cache.has(entry.packId)) {
             const pack = loadPack(DIR, entry.packId);
-            cache.set(entry.packId, pack ? amendCapability(pack, loadAnswers(DIR, pack.id), { demo }) : {});
+            cache.set(entry.packId, pack ? { cap: amendCapability(pack, loadAnswers(DIR, pack.id), { demo }), withdrawn: withdrawnInput(pack) } : { cap: {}, withdrawn: false });
           }
-          return { ...entry, amendable: cache.get(entry.packId)[entry.qid]?.ok === true };
+          const { cap, withdrawn } = cache.get(entry.packId);
+          return { ...entry, amendable: !withdrawn && cap[entry.qid]?.ok === true, ...(withdrawn ? { withdrawn: true } : {}) };
         });
         // total：全部決定條數；畫面只列最近 500 條，較早的寫明另有幾項（N-085）
         return send(res, 200, { ok: true, entries, total: logTotal(DIR) });
@@ -3263,6 +3287,9 @@ const handler = async (req, res) => {
           const fin = sheetFinality(askPack);
           if (fin.supersededBy) return send(res, 409, { error: 'stale', message: NAMES.ui.r6Stale, supersededBy: fin.supersededBy });
           if (fin.allFinal) return send(res, 409, { error: 'final', message: '這張確認單已處理，今次沒有改動。' });
+          // J5 單元 F（OD-01）：確認單所屬的輸入已撤回，舊單答案不收
+          const sheetInput = askPack.sheet?.inputId ? ((readJSON(path.join(DIR.ledger, 'state.json'), {}) || {}).inputs || []).find(i => i?.id === askPack.sheet.inputId) : null;
+          if (sheetInput?.status === 'withdrawn') return send(res, 409, { error: 'withdrawn', message: NAMES.ui.sheetInputWithdrawn });
         }
         const receipt = receiptMoney(reply, askPack); if (!receipt.ok) return send(res, ['busy', 'demo', 'answered', 'stale'].includes(receipt.error) ? 409 : 400, receipt);
         // J1 單元 6：舊式事件題（0.45.0 以前留下、不是確認單）隨舊確認管道停用；答到仍開放的題即不收並寫明出路，核對及雜湊錯誤照舊先回；不可收下而不生效（只答已收起的題照舊另存並提示）

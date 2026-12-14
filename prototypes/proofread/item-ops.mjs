@@ -22,6 +22,17 @@ export function appendEvent(state, event, { now, id, setting = false } = {}) {
 }
 // 里程碑不活躍（已封存、已撤回或待處理）：全產品只此一處定義（J3 單元 B，2026-12-12）
 export const milestoneInactive = m => !!m && (!!m.archivedAt || m.pathStatus === 'retired' || !!m.pendingReview);
+// 里程碑由完成退回時，同一條線緊接的下一個已確認里程碑若因它完成而自動進行中（沒有確認並行），退回未開始。
+// 業務路徑「未完成」及撤回時還原里程碑共用（J5 單元 B，2026-12-13）；直接改 milestones 內的紀錄，回傳被退回的里程碑或 null。
+export function demoteNextMilestone(milestones, target, { at, source, untouchedSince } = {}) {
+  const next = (Array.isArray(milestones) ? milestones : []).filter(m => m && (m.lineId || 'main') === (target.lineId || 'main') && (m.order || 0) > (target.order || 0) && m.pathStatus === 'confirmed' && m.state !== 'done' && !m.archivedAt && !m.pendingReview).sort((a, b) => (a.order || 0) - (b.order || 0))[0];
+  if (!['active', 'waiting', 'blocked'].includes(next?.state) || next.parallelConfirmedAt) return null;
+  if (untouchedSince && (next.history || []).some(h => h && h.how !== 'reinforce' && String(h.at || '') > untouchedSince)) return { kept: next };
+  const previousState = next.state;
+  next.state = 'not_started';
+  next.history = [...(next.history || []), { at, by: 'system', how: 'state', field: 'state', from: previousState, to: 'not_started', source }];
+  return next;
+}
 
 export function parentOf(record, milestones) {
   if (record === null || typeof record !== 'object' || Array.isArray(record)) return 'ops';
@@ -89,7 +100,7 @@ export function applyChange(state, change, { now, makeId, newestDate, side } = {
   const sideFrom = record => Object.fromEntries(Object.keys(side || {}).map(key => [key, Object.hasOwn(record || {}, key) ? clone(record[key]) : null]));
   const writeSide = record => { for (const [key, value] of Object.entries(side || {})) { if (value === undefined) delete record[key]; else record[key] = clone(value); } };
   const basisDate = c.basisDate || '', basisAssumed = c.basisAssumed === undefined ? !basisDate : c.basisAssumed;
-  const base = { at: now, by: c.by, how, basisDate, basisAssumed, source: clone(c.source), ...(c.actorId !== undefined ? { actorId: c.actorId } : {}), ...(c.outcome !== undefined ? { outcome: clone(c.outcome) } : {}) };
+  const base = { at: now, by: c.by, how, basisDate, basisAssumed, source: clone(c.source), ...(how === 'restore' && typeof c.restoreOf === 'string' && c.restoreOf ? { restoreOf: c.restoreOf } : {}), ...(c.actorId !== undefined ? { actorId: c.actorId } : {}), ...(c.outcome !== undefined ? { outcome: clone(c.outcome) } : {}) };
   const old = getRecord(state, kind, id);
   if (how === 'add') {
     if (old) {
@@ -124,6 +135,11 @@ export function applyChange(state, change, { now, makeId, newestDate, side } = {
     return { state: putRecord(state, kind, r, false, id), result: 'reinforced', fields: {} };
   }
   const fields = {}, reasons = {}, currentValues = new Map();
+  // J5 單元 C：撤回或改類型還原某件輸入寫的值時，還原紀錄記下 restoreOf，依據日期沿用被還原之前的紀錄；
+  // 判重複時，同一件輸入同一欄其後已被還原的寫入不算——它按新類型再寫同一個值要真的寫入
+  const restoreOf = how === 'restore' && typeof c.restoreOf === 'string' && c.restoreOf ? c.restoreOf : '';
+  const restoredLater = (index, field) => history.slice(index + 1).some(r => r?.how === 'restore' && r.field === field && r.restoreOf && r.restoreOf === c.source.id);
+  const basisBefore = {};
   for (const [field, value] of Object.entries(c.set)) {
     const gradeByActor = kind === 'assumption' && field === 'grade';
     const finalActor = actorId => voicesFor({ history: [{ actorId, grade: 'guess' }] }, state)[0].actorId;
@@ -132,8 +148,15 @@ export function applyChange(state, change, { now, makeId, newestDate, side } = {
     const prev = relevant.at(-1);
     const current = gradeByActor && !actorId ? emptyActorVoice(old, state)?.grade : kind === 'assumption' ? (prev ? prev.to : c.actorId ? undefined : old[field]) : old[field];
     currentValues.set(field, current);
-    if (history.some(h => sameSource(h, c, how) && h.field === field && JSON.stringify(h.to) === JSON.stringify(value))) fields[field] = 'duplicate';
-    else if (sameValue(kind, field, current, value)) fields[field] = 'reinforced';
+    if (restoreOf) {
+      const touching = history.filter(h => h && !h.stale && !h.voice && (h.field === field || h.side && typeof h.side === 'object' && Object.hasOwn(h.side, field)) && (kind !== 'assumption' || field !== 'grade' || !h.actorId));
+      const firstOwn = touching.findIndex(h => h.source?.kind === 'input' && h.source.id === restoreOf);
+      const before = firstOwn > 0 ? touching[firstOwn - 1] : null;
+      basisBefore[field] = before ? { date: before.basisDate || '', assumed: before.basisAssumed === true } : (({ date, assumed }) => ({ date: date || '', assumed: assumed === true || !date }))(fallback(state, kind, old, field));
+    }
+    if (history.some((h, i) => sameSource(h, c, how) && h.field === field && JSON.stringify(h.to) === JSON.stringify(value) && !(c.source.kind === 'input' && restoredLater(i, field)))) fields[field] = 'duplicate';
+    // 還原要一字不差（J5 單元 A）：近似文字（例如只差標點）不算已是原值
+    else if (how === 'restore' ? JSON.stringify(current ?? null) === JSON.stringify(value ?? null) : sameValue(kind, field, current, value)) fields[field] = 'reinforced';
     else if (how === 'correct' || how === 'restore') fields[field] = 'applied';
     else {
       const b = prev ? { date: prev.basisDate, assumed: prev.basisAssumed } : fallback(state, kind, old, field);
@@ -145,12 +168,12 @@ export function applyChange(state, change, { now, makeId, newestDate, side } = {
   const blocked = Object.keys(fields).find(f => fields[f] === 'needsFounder');
   if (blocked) return { state, result: 'needsFounder', why: reasons[blocked], fields };
   const next = { ...old }, entries = [];
-  for (const [field, result] of Object.entries(fields)) if (result === 'applied' || result === 'staleOnly') {
+  for (const [field, result] of Object.entries(fields)) if (result === 'applied' || result === 'staleOnly' || restoreOf && result === 'reinforced') {
     const value = c.set[field];
     const previous = currentValues.get(field);
-    const h = { ...base, field, from: previous === undefined ? null : clone(previous), to: clone(value), ...(result === 'staleOnly' ? { stale: true } : {}) };
+    const h = { ...base, field, from: previous === undefined ? null : clone(previous), to: clone(value), ...(result === 'staleOnly' ? { stale: true } : {}), ...(restoreOf ? { basisDate: basisBefore[field].date, basisAssumed: basisBefore[field].assumed } : {}) };
     if (kind === 'assumption' && field === 'grade') { h.grade = clone(value); h.recordFrom = old.grade === undefined ? null : clone(old.grade); if (c.against === true) h.against = true; }
-    entries.push(h); if (result === 'applied') next[field] = clone(value);
+    entries.push(h); if (result === 'applied' || result === 'reinforced') next[field] = clone(value);
   }
   if (Object.values(fields).includes('reinforced') && !history.some(h => sameSource(h, c, 'reinforce'))) entries.push({ ...base, how: 'reinforce' });
   const result = ['applied','staleOnly','reinforced','duplicate'].find(x => Object.values(fields).includes(x));
