@@ -6,36 +6,53 @@
 <title>CrewZero 私隱政策 · Privacy Policy</title>
 <meta name="description" content="CrewZero（零號隊員）怎樣處理資料。How CrewZero handles data.">
 <style>
+/* CrewZero 私隱頁：與介紹頁同一套外形（「品牌及外形基準」） */
 :root {
-  --bg: #060608; --panel: rgba(14,15,19,.93); --line: rgba(255,255,255,.095);
-  --text: #f2f4f8; --muted: #9ca3b3; --amber: #e88d4f; --mint: #99d7bc;
-  --ui: Inter, "Segoe UI", "Microsoft JhengHei", sans-serif;
+  --bg: #f7eddb; --panel: #fffaf0; --text: #2a190e; --muted: #6b5645; --soft: #5a3a20;
+  --key: #e88d4f; --label: #a84d18; --bar: #2a190e; --barink: #fbeedb; --green: #93b06c; --greenink: #1d2a10;
+  --ui: Inter, "Segoe UI", "Microsoft JhengHei", "PingFang TC", sans-serif;
   --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
-  --fs-h1: 30px; --fs-title: 19px; --fs-body: 15px; --fs-sub: 13.5px; --fs-label: 12px;
-  color-scheme: dark;
+  --edge: max(36px, calc(50vw - 460px));
+  color-scheme: light;
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--ui); font-size: var(--fs-body); line-height: 1.75; overflow-x: hidden; }
-a { color: var(--mint); overflow-wrap: anywhere; }
-:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
-.wrap { max-width: 820px; margin: 0 auto; padding: 0 40px; }
-header { border-bottom: 1px solid var(--line); padding: 22px 0; }
-header a { color: var(--text); text-decoration: none; font-weight: 700; letter-spacing: .02em; }
-main { padding: 40px 0 24px; }
-article { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 32px 36px; margin: 0 0 28px; }
-h1 { font-size: var(--fs-h1); line-height: 1.3; margin: 0 0 6px; }
-h2 { font-size: var(--fs-title); line-height: 1.4; margin: 28px 0 8px; color: var(--amber); }
-.updated { font-size: var(--fs-sub); color: var(--muted); margin: 0 0 18px; }
+html { scroll-padding-top: 88px; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--ui); font-size: 17px; line-height: 1.75; overflow-x: hidden; }
+a { color: inherit; text-decoration-thickness: 1.5px; text-underline-offset: 4px; overflow-wrap: anywhere; }
+:focus-visible { outline: 3px solid var(--bar); outline-offset: 3px; }
+.wrap { padding: 0 var(--edge); }
+header { position: sticky; top: 0; z-index: 10; background: var(--bar); color: var(--barink); }
+header .wrap { height: 72px; display: flex; align-items: center; padding: 0 max(36px, calc(50vw - 684px)); }
+header a { display: flex; align-items: center; gap: 12px; text-decoration: none; font-weight: 800; font-size: 20px; }
+header a::before { content: "CZ"; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font-size: 17px; color: var(--text); background: #fff; }
+header :focus-visible { outline-color: var(--barink); }
+main.wrap { padding-top: 64px; padding-bottom: 60px; }
+article { position: relative; background: var(--panel); border-radius: 24px; padding: 46px 52px; margin: 0 0 32px; }
+#zh { margin-top: 74px; }
+#zh::before { content: ""; position: absolute; right: 48px; bottom: 100%; width: 150px; height: 118px; background: url("assets/nx-zhead.webp") center top / auto 158px no-repeat; }
+h1, h2 { word-break: keep-all; overflow-wrap: anywhere; }
+h1 { font-size: 40px; line-height: 1.2; font-weight: 900; -webkit-text-stroke: .024em currentColor; letter-spacing: .02em; margin: 0 0 8px; }
+h2 { font-size: 22px; line-height: 1.35; font-weight: 800; margin: 34px 0 8px; color: var(--label); }
+.updated { font-size: 16px; color: var(--muted); margin: 0 0 20px; }
 p { margin: 0 0 10px; }
 ul { margin: 0 0 10px; padding-left: 22px; }
-li { margin: 4px 0; }
+li { margin: 6px 0; }
 li ul { margin: 4px 0 0; }
-code { font-family: var(--mono); font-size: var(--fs-sub); background: rgba(255,255,255,.07); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; overflow-wrap: anywhere; }
-footer { border-top: 1px solid var(--line); padding: 22px 0 40px; font-size: var(--fs-label); color: #8f9ab0; }
+code { font-family: var(--mono); font-size: 15px; background: #f3e4c8; border-radius: 8px; padding: 3px 9px; overflow-wrap: anywhere; }
+/* 收尾：綠底，只見一班工作中的 crew */
+footer { position: relative; isolation: isolate; color: var(--greenink); font-size: 15px; font-weight: 600; padding: 90px 0 34px; }
+footer::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--green); clip-path: polygon(0 60px, 100% 0, 100% 100%, 0 100%); }
+footer .wrap::before { content: ""; display: block; width: min(620px, 100%); aspect-ratio: 1570 / 560; margin: 0 auto 26px; background: url("assets/nx-crew.webp") center bottom / contain no-repeat; }
+footer p { margin: 0; text-align: center; }
 @media (max-width: 600px) {
-  .wrap { padding: 0 16px; }
-  article { padding: 22px 18px; border-radius: 12px; }
-  h1 { font-size: 24px; }
+  :root { --edge: 18px; }
+  header .wrap { height: 64px; padding: 0 18px; }
+  header a { font-size: 18px; } header a::before { width: 40px; height: 40px; }
+  main.wrap { padding-top: 24px; padding-bottom: 40px; }
+  article { padding: 28px 22px; }
+  #zh::before { right: 20px; width: 120px; height: 92px; background-size: auto 124px; }
+  h1 { font-size: 31px; }
+  footer { padding-top: 60px; } footer::before { clip-path: polygon(0 18px, 100% 0, 100% 100%, 0 100%); }
 }
 </style>
 </head>
@@ -65,14 +82,14 @@ footer { border-top: 1px solid var(--line); padding: 22px 0 40px; font-size: var
 </ul>
 </li>
 <li><strong>上網研究</strong>：AI 工具可按工作需要搜尋及開啟網頁。</li>
-<li><strong>Google 文件連結</strong>：你貼上 Google 文件、試算表或簡報連結時，CrewZero 從 docs.google.com 下載匯出副本，存在你的電腦。</li>
-<li><strong>連結檢查</strong>：Zero 引用的外部網址，CrewZero 會以 HTTPS 試開一次，確認能否開啟，不讀取或儲存網頁內容。</li>
+<li><strong>Google 文件連結</strong>：你貼上 Google 文件、試算表或簡報連結時，CrewZero 從 docs.google.com 下載匯出副本，存在你的電腦；Google 可能把下載轉到 *.googleusercontent.com。</li>
+<li><strong>連結檢查</strong>：Zero 引用的外部網址，CrewZero 會以 HTTPS 試開，確認能否開啟；紅藍對打時，會讀取 Zero 引用的公開網頁，把網頁文字存在你自己的電腦，用來核對引用是否屬實。</li>
 <li><strong>網絡測試</strong>：認證 AI 工具時，CrewZero 連線 https://example.com/，確認電腦能上網。</li>
 <li><strong>手機配對</strong>：只在你開啟手機配對後，才在家中或辦公室網絡開放給已配對的裝置使用。</li>
 </ul>
 
 <h2>意見及支持連結</h2>
-<p>按頁面上的「給意見」，CrewZero 會先列出要送出的內容：你揀的評分、你寫的一句話及可否引用、使用階段、CrewZero 版本及 AI 工具名稱。你按「送出」，這些內容才經瀏覽器交到開發者的 Google 表格；內容寫在網址內，會留在瀏覽器的瀏覽紀錄。Google 按其私隱政策處理。</p>
+<p>按頁面上的「給意見」，CrewZero 會先列出要送出的內容：你揀的評分、你寫的一句話及可否引用、使用階段、CrewZero 版本及 AI 工具名稱。你按「送出」，這些內容才經瀏覽器交到開發者的 Google 表格；內容不會寫在網址內。Google 按其私隱政策處理。</p>
 <p>「支持 CrewZero」（Buy Me a Coffee）只是連結，你按下並填寫後，資料由該服務按其私隱政策處理。</p>
 
 <h2>18 歲以下人士</h2>
@@ -104,14 +121,14 @@ footer { border-top: 1px solid var(--line); padding: 22px 0 40px; font-size: var
 </ul>
 </li>
 <li><strong>Web research</strong>: the AI tool may search and read web pages as the work requires.</li>
-<li><strong>Google Docs links</strong>: when you paste a Google Docs, Sheets or Slides link, CrewZero downloads an export copy from docs.google.com and stores it on your computer.</li>
-<li><strong>Link checks</strong>: CrewZero opens each external link that Zero cites once over HTTPS to check that it works, without reading or storing the page.</li>
+<li><strong>Google Docs links</strong>: when you paste a Google Docs, Sheets or Slides link, CrewZero downloads an export copy from docs.google.com and stores it on your computer. Google may redirect the download to *.googleusercontent.com.</li>
+<li><strong>Link checks</strong>: CrewZero opens external links that Zero cites over HTTPS to check that they work. During a red-versus-blue debate it also reads the public pages Zero cites and stores their text on your own computer to check the citations.</li>
 <li><strong>Connection test</strong>: while certifying an AI tool, CrewZero connects to https://example.com/ to confirm that the computer is online.</li>
 <li><strong>Phone pairing</strong>: only after you turn on phone pairing does CrewZero accept connections from paired devices on your home or office network.</li>
 </ul>
 
 <h2>Feedback and support links</h2>
-<p>When you press "給意見" (Give feedback), CrewZero first lists what will be sent: your rating, the sentence you wrote and whether it may be quoted, your usage stage, the CrewZero version and the AI tool name. Only when you press "送出" (Send) does your browser send these to the developer's Google Form. The content is carried in the web address, so it stays in your browser history. Google handles it under its own privacy policy.</p>
+<p>When you press "給意見" (Give feedback), CrewZero first lists what will be sent: your rating, the sentence you wrote and whether it may be quoted, your usage stage, the CrewZero version and the AI tool name. Only when you press "送出" (Send) does your browser send these to the developer's Google Form. The content is not placed in the web address. Google handles it under its own privacy policy.</p>
 <p>"Support CrewZero" (Buy Me a Coffee) is a link only. If you open and fill it in, that service handles your data under its own privacy policy.</p>
 
 <h2>People under 18</h2>

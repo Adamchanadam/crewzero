@@ -1,6 +1,8 @@
 # CrewZero（零號隊員）
 
-創業起步常常孤軍作戰。Zero 是你的 AI 隊員，在背後陪你由構思開始一起打拚。給已在用 Claude Code 的創辦人與小團隊：Zero 團隊在你電腦上運行，先替你整理資料、上網查證，並把要你決定的事列成題目；見客、收款、簽約仍由你決定和去做。
+CrewZero 是陪 startup founder 一起闖關的 AI。Zero 是你的軍師，由一句構思開始，陪你一關一關走。
+
+CrewZero 在你的電腦上運行，給已在用 Claude Code 的創辦人與小團隊。Zero 團隊先替你整理資料、上網查證，並把要你決定的事列成題目；見客、收款、簽約仍由你決定和去做。
 
 - 介紹頁：https://adamchanadam.github.io/crewzero/
 - 每個版本改了甚麼：[版本說明](https://github.com/Adamchanadam/crewzero/releases)
@@ -35,11 +37,11 @@ Windows 電腦、[Node.js](https://nodejs.org)（免費程式），以及已安�
 
 ## 取得新版
 
-到 AI 對話說「更新 CrewZero」，AI 工具會先問過你才進行。更新只換程式，你的公司資料不會改動。
+到 AI 對話說「更新 CrewZero」，AI 工具會先問過你才進行。更新只換程式，你的公司資料不會改動；舊版程式備份只保留最近兩個版本。
 
 ## 你的資料
 
-公司資料只存放在這部電腦。只有已配對的瀏覽器或手機可以讀取及寫入；手機配對可以隨時撤銷。手機只可在與這部電腦相同、你信任的家中或辦公室 Wi-Fi 使用；30 分鐘沒有手機使用，手機連線會自動關閉，之後要重新配對。其他人要使用，請在這部電腦的瀏覽器開啟。
+公司資料只存放在這部電腦。網頁只有已配對的瀏覽器或手機可以打開；這部電腦上在生意資料夾開的 AI 對話，不用配對亦可讀公司現況、放入題目及把一件事交給 Zero；交入的事與在頁面交入的一樣處理，要你決定的改動，你在頁面確認後才寫入。手機只可看、作答及「交給 Zero」，其他改動要在電腦上做；手機配對可以隨時撤銷。手機只可在與這部電腦相同、你信任的家中或辦公室 Wi-Fi 使用；30 分鐘沒有手機使用，手機連線會自動關閉，之後要重新配對。其他人要使用，請在這部電腦的瀏覽器開啟。
 
 私隱政策：[https://adamchanadam.github.io/crewzero/privacy.html](https://adamchanadam.github.io/crewzero/privacy.html)
 
@@ -50,16 +52,16 @@ Windows 電腦、[Node.js](https://nodejs.org)（免費程式），以及已安�
 **移除**：在生意資料夾的 AI 對話說「照 crewzero/START-HERE.md 移除 CrewZero」（下面同一組步驟寫在安裝資料夾內的 `START-HERE.md`）。AI 工具會逐項列出，你答「好」才做；要刪的項目一律移到資源回收筒（可還原），不會強制刪除。
 
 1. 執行 `node crewzero/stop.mjs . --where`：關閉 CrewZero，並列出第 3、4 項在這部電腦的實際位置及數目（這個命令本身不刪任何檔案）。
-2. 如曾開啟「登入時打開 CrewZero」，執行 `node crewzero/adapters/scheduler/install-schedule.mjs --remove`。
+2. 執行 `node crewzero/adapters/scheduler/install-schedule.mjs --remove`：收回每日自動開工的批准，並清走舊版可能登記過的「登入電腦時自動打開」。
 3. 生意資料夾內的 `crewzero` 資料夾：程式、公司資料（`crewzero/data/`）及更新備份都在這裏。想保留公司資料，先把 `crewzero/data/` 複製到別處。
 4. 這部電腦的瀏覽器配對資料（`%LOCALAPPDATA%\crewzero\` 內屬這份安裝的資料夾），及 Claude Code 為 Zero 每次工作留下的資料夾（`%USERPROFILE%\.claude\projects\` 內，名稱由生意資料夾路徑轉成〔中文、空格及符號都變成「-」〕並包含 `crewzero-data-sandbox`，第 1 步會列出名稱開頭及數目；存放 Zero 上網研究時下載的網頁等）。
 5. 所有生意資料夾都不再用 CrewZero，才在 Claude Code 輸入 `/plugin uninstall crewzero@crewzero` 移除插件。
 
-會留下的：瀏覽器內一個只對這部電腦本機網頁有效的配對紀錄，30 日後失效；可在瀏覽器清除 127.0.0.1 的 Cookie。
+會留下的：你請 AI 對話轉成的會議紀錄檔（在生意資料夾，檔名以「會議紀錄.md」結尾）是你的文件，不會刪；另有瀏覽器內一個只對這部電腦本機網頁有效的配對紀錄，30 日後失效；可在瀏覽器清除 127.0.0.1 的 Cookie。
 
 ## 授權及作者
 
-CrewZero（零號隊員）由 Adam Chan 製作，以 [Apache License 2.0](LICENSE) 授權，任何人可免費使用，包括用於經營業務；轉載或改編時須保留 `LICENSE` 及 `NOTICE`。
+CrewZero（零號隊員）由 Adam Chan 製作，以 [Apache License 2.0](LICENSE) 授權，任何人都可以按授權條款使用，包括用於經營業務；轉載或改編時須保留 `LICENSE` 及 `NOTICE`。
 
 CrewZero、零號隊員名稱、標誌及 Zero 角色圖不在授權範圍內。
 

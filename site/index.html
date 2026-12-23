@@ -3,292 +3,331 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CrewZero（零號隊員）· 你定方向，Zero 團隊推進</title>
-<meta name="description" content="Zero 是你的 AI 隊員，與你組成有目標、有節奏、有邊界的團隊；你只做校對、答題與關鍵決定。">
+<title>CrewZero（零號隊員）· 陪 startup founder 一起闖關的 AI</title>
+<meta name="description" content="Zero 是創辦人的軍師：由一句構思開始，陪你一關一關走。先查資料、挑出弱點、寫好下一步，怎樣走由你決定。">
 <style>
+/* CrewZero 介紹頁：照「品牌及外形基準」。色值、字重、斜邊色塊、收尾沿用產品 nx.css。 */
 :root {
-  --bg: #060608; --panel: rgba(14,15,19,.93); --line: rgba(255,255,255,.095);
-  --text: #f2f4f8; --muted: #9ca3b3; --amber: #e88d4f; --amber-soft: #ffc18e; --mint: #99d7bc; --cool: #6f86b8;
-  --stage: #121a2c; --stage2: #0b1020;
-  --c-checkup: #7fd6e0; --c-wargame: #7fa7e8; --c-scenario: #c9a8f0; --c-opportunities: #f0d27a; --c-routes: #b9e38a; --c-pipeline: #f0a6c8;
-  --ui: Inter, "Segoe UI", "Microsoft JhengHei", sans-serif;
+  --bg: #f7eddb; --panel: #fffaf0; --text: #2a190e; --muted: #6b5645; --soft: #5a3a20; --line: rgba(42,25,14,.18);
+  --key: #e88d4f; --keyink: #2a1206; --label: #a84d18; --bar: #2a190e; --barink: #fbeedb;
+  --yellow: #f7cf7d; --salmon: #e9a386; --green: #93b06c; --greenink: #1d2a10;
+  --ui: Inter, "Segoe UI", "Microsoft JhengHei", "PingFang TC", sans-serif;
   --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
-  --fs-display: 60px; --fs-section: 36px; --fs-lead: 19px;
-  --fs-h1: 30px; --fs-page: 25px; --fs-title: 16px; --fs-body: 15px; --fs-sub: 13.5px; --fs-label: 12px; --fs-min: 11px;
-  color-scheme: dark;
+  --fs-display: clamp(46px, 5vw, 72px); --fs-section: 44px; --fs-lead: 20px;
+  --fs-h3: 22px; --fs-body: 17px; --fs-sub: 16px; --fs-label: 15px;
+  --edge: max(36px, calc(50vw - 684px));
+  color-scheme: light;
 }
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+html { scroll-behavior: smooth; scroll-padding-top: 88px; }
 body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--ui); font-size: var(--fs-body); line-height: 1.65; overflow-x: hidden; }
-img { max-width: 100%; }
-button { font-family: inherit; font-size: inherit; }
+img { max-width: 100%; height: auto; }
+button { font-family: inherit; font-size: inherit; color: inherit; }
 a { color: inherit; }
-:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
-.wrap { max-width: 1200px; margin: 0 auto; padding: 0 40px; position: relative; }
-.skip { position: absolute; left: -999px; }
-.skip:focus { left: 16px; top: 8px; z-index: 50; background: var(--panel); padding: 8px 12px; border-radius: 8px; }
-code { white-space: nowrap; font-family: var(--mono); font-size: var(--fs-sub); background: rgba(255,255,255,.07); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; overflow-wrap: anywhere; }
-.eyebrow { font-size: var(--fs-label); letter-spacing: .2em; color: var(--amber); text-transform: uppercase; margin: 0 0 12px; font-weight: 600; }
-h2 { font-size: var(--fs-section); line-height: 1.25; margin: 0 0 14px; font-weight: 700; letter-spacing: -.01em; }
-h3 { font-size: var(--fs-title); line-height: 1.35; margin: 0 0 6px; }
-p { margin: 0 0 10px; }
-.lead { font-size: var(--fs-lead); color: #cfd5e0; max-width: 760px; }
-.muted { color: var(--muted); }
-.sub { font-size: var(--fs-sub); color: var(--muted); }
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 22px; border-radius: 999px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.04); text-decoration: none; font-size: var(--fs-body); font-weight: 600; cursor: pointer; color: var(--text); font-family: inherit; transition: transform .25s, background .25s, border-color .25s; }
-.btn:hover { transform: translateY(-1px); border-color: rgba(255,255,255,.32); }
-.btn.primary { background: linear-gradient(135deg, #f0a06a, #e88d4f); border-color: transparent; color: #1a0f07; }
-.btn.primary:hover { background: linear-gradient(135deg, #f5ad7c, #ec9a62); }
-
-/* 頂欄 */
-.bar { position: sticky; top: 0; z-index: 30; background: rgba(6,6,8,.72); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid rgba(255,255,255,.06); }
-.bar .wrap { display: flex; align-items: center; gap: 24px; height: 64px; }
-.logo { display: flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 700; letter-spacing: .02em; }
-.logo i { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font-style: normal; font-family: var(--mono); font-size: var(--fs-label); color: #1a0f07; background: linear-gradient(135deg, #f0a06a, #e88d4f); }
-.bar nav { display: flex; gap: 2px; margin-left: auto; }
-.bar nav a { text-decoration: none; color: #c6ccd8; font-size: var(--fs-sub); padding: 0 12px; height: 40px; display: inline-flex; align-items: center; border-radius: 999px; }
-.bar nav a:hover { color: var(--text); background: rgba(255,255,255,.05); }
-.bar .btn { min-height: 40px; padding: 0 18px; font-size: var(--fs-sub); }
-
-/* 第一層：主視覺 */
-.hero { position: relative; min-height: 660px; display: flex; align-items: center; overflow: hidden; }
-.hero .art { position: absolute; inset: 0; background: url("assets/hero-team.webp") calc(100% + 40px) center / auto 100% no-repeat; }
-.hero .art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(6,6,8,.96) 0%, rgba(6,6,8,.82) 34%, rgba(6,6,8,.25) 62%, rgba(6,6,8,0) 80%), linear-gradient(0deg, var(--bg) 0%, rgba(6,6,8,0) 22%); }
-.hero .wrap { width: 100%; }
-.hero-copy { position: relative; max-width: 600px; padding: 72px 0; }
-.chip { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-label); color: #d9dee8; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.04); border-radius: 999px; padding: 5px 12px; margin-bottom: 22px; }
-.chip b { width: 6px; height: 6px; border-radius: 50%; background: var(--mint); }
-.slogan { font-size: var(--fs-display); line-height: 1.12; margin: 0 0 20px; font-weight: 800; letter-spacing: -.02em; }
-.slogan em { font-style: normal; background: linear-gradient(90deg, #ffc18e, #e88d4f 60%, #f2b48a); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.hero .lead { margin-bottom: 30px; }
-.cta { display: flex; flex-wrap: wrap; gap: 12px; }
-.hero-meta { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 30px; font-size: var(--fs-sub); color: #aab2c1; }
-.hero-meta span::before { content: "✓"; color: var(--mint); margin-right: 6px; }
-
-/* 共用區段 */
-.sec { padding: 96px 0; position: relative; }
-.sec-head { max-width: 760px; margin-bottom: 40px; }
-.center { text-align: center; margin-left: auto; margin-right: auto; }
-.center .lead { margin-left: auto; margin-right: auto; }
-.card { background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.015)); border: 1px solid rgba(255,255,255,.09); border-radius: 20px; padding: 26px; transition: transform .25s, border-color .25s; }
-.card:hover { transform: translateY(-2px); border-color: rgba(255,255,255,.16); }
-
-/* 第二層：願景與四個「有」 */
-.vision { background: radial-gradient(ellipse 60% 80% at 50% 0%, rgba(111,134,184,.14), transparent 70%); }
-.vision blockquote { margin: 0 auto 56px; max-width: 900px; text-align: center; font-size: var(--fs-section); line-height: 1.35; font-weight: 700; letter-spacing: -.01em; }
-.vision blockquote small { display: block; font-size: var(--fs-label); letter-spacing: .2em; color: var(--amber); margin-bottom: 14px; font-weight: 600; }
-.pillars { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 16px; }
-.pillar .ic { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; margin-bottom: 16px; background: rgba(232,141,79,.12); color: var(--amber-soft); }
-.pillar .ic svg { width: 22px; height: 22px; }
-.pillar h3 { font-size: 18px; }
-.pillar p { color: #b9c0cd; font-size: var(--fs-sub); margin: 0; }
-.why { margin-top: 22px; }
-
-/* 三件事 */
-.split { display: grid; grid-template-columns: minmax(0,1.05fr) minmax(0,1fr); gap: 56px; align-items: center; }
-.art-frame { border-radius: 24px; overflow: hidden; border: 1px solid rgba(255,255,255,.08); box-shadow: 0 30px 80px rgba(0,0,0,.5); }
-.art-frame img { display: block; width: 100%; height: auto; }
-.steps3 { list-style: none; margin: 24px 0 0; padding: 0; display: grid; gap: 14px; }
-.steps3 li { display: grid; grid-template-columns: 40px minmax(0,1fr); gap: 14px; align-items: start; }
-.steps3 .n { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-family: var(--mono); font-weight: 700; color: #1a0f07; background: linear-gradient(135deg, #f0a06a, #e88d4f); }
-.steps3 p { margin: 2px 0 0; color: #b9c0cd; font-size: var(--fs-sub); }
-.rest { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); font-size: var(--fs-sub); color: #b9c0cd; }
-
-/* 第三層：產品展台（與頁面內容分開：較亮的藍色舞台、瀏覽器框、「產品畫面」標籤） */
-.stage { background: radial-gradient(ellipse 70% 60% at 50% 0%, rgba(140,165,220,.22), transparent 70%), linear-gradient(180deg, var(--stage) 0%, var(--stage2) 100%); border-top: 1px solid rgba(140,165,220,.18); border-bottom: 1px solid rgba(140,165,220,.18); }
-.tabs-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 26px; margin-bottom: 26px; }
-.tgroup { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.tgroup > span { font-size: var(--fs-min); letter-spacing: .16em; color: #8f9ab0; }
-.tgroup div { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(0,0,0,.28); border: 1px solid rgba(255,255,255,.08); }
-.tgroup button { font: inherit; font-size: var(--fs-sub); color: #c6ccd8; background: transparent; border: 0; border-radius: 999px; padding: 0 14px; min-height: 36px; cursor: pointer; }
-.tgroup button[aria-selected="true"] { background: #f2f4f8; color: #0b0d12; font-weight: 600; }
-.browser { max-width: 1080px; margin: 0 auto; border-radius: 14px; overflow: hidden; background: #0b0c10; border: 1px solid rgba(200,215,245,.28); box-shadow: 0 0 0 6px rgba(140,165,220,.06), 0 40px 120px rgba(0,0,0,.65); }
-.browser .chrome { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 14px; background: linear-gradient(180deg, #d9dee8, #c5ccd9); color: #333a48; font-size: var(--fs-label); }
-.browser .dots { display: flex; gap: 6px; }
-.browser .dots i { width: 10px; height: 10px; border-radius: 50%; background: #9aa3b5; }
-.browser .addr { flex: 1; text-align: center; background: rgba(255,255,255,.6); border-radius: 6px; height: 24px; line-height: 24px; max-width: 420px; margin: 0 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.browser .tag { font-weight: 700; color: #8a4a1d; }
-.browser button.view { font: inherit; display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; position: relative; }
-.browser button.view img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: left top; }
-.browser button.view .zoom { position: absolute; right: 14px; bottom: 14px; font-size: var(--fs-label); color: #0b0d12; background: rgba(242,244,248,.92); border-radius: 999px; padding: 6px 12px; font-weight: 600; }
-.panel-desc { max-width: 1080px; margin: 22px auto 0; display: grid; grid-template-columns: minmax(0,.9fr) minmax(0,1.6fr); gap: 28px; }
-.panel-desc h3 { font-size: 22px; margin: 0; }
-.panel-desc ul { margin: 0; padding-left: 18px; color: #c6ccd8; font-size: var(--fs-sub); }
-.panel-desc li { margin: 3px 0; }
-.stage-note { text-align: center; font-size: var(--fs-label); color: #8f9ab0; margin-top: 26px; }
 [hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--bar); outline-offset: 3px; }
+.wrap { padding: 0 var(--edge); position: relative; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 16px; top: 8px; z-index: 60; background: var(--panel); padding: 8px 12px; border-radius: 8px; }
+code { font-family: var(--mono); font-size: 15px; background: #f3e4c8; border-radius: 8px; padding: 3px 9px; overflow-wrap: anywhere; }
+p { margin: 0 0 10px; text-wrap: pretty; }
+h1, h2, h3, .vision blockquote { text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
+h2, .slogan, .vision blockquote { font-weight: 900; -webkit-text-stroke: .024em currentColor; letter-spacing: .02em; }
+h2 { font-size: var(--fs-section); line-height: 1.22; margin: 0 0 16px; }
+h3 { font-size: var(--fs-h3); line-height: 1.35; margin: 0 0 6px; font-weight: 800; }
+.eyebrow { font-size: 18px; font-weight: 800; color: var(--label); margin: 0 0 8px; }
+.lead { font-size: var(--fs-lead); color: var(--soft); font-weight: 600; max-width: 46em; }
+.sub, .tools-note { color: var(--muted); }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 54px; padding: 0 28px; border-radius: 14px; border: 2px solid rgba(42,25,14,.4); background: transparent; text-decoration: none; font-size: 18px; font-weight: 800; cursor: pointer; color: var(--text); }
+.btn:hover { border-color: var(--text); }
+.btn.primary { background: var(--key); border-color: var(--key); color: var(--keyink); }
+.btn.primary:hover { background: #ef9a60; border-color: #ef9a60; }
 
-/* 對照 */
-.compare { border: 1px solid rgba(255,255,255,.09); border-radius: 20px; overflow: hidden; }
-.compare .row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.5fr); }
-.compare .row + .row { border-top: 1px solid var(--line); }
-.compare .row > div { padding: 16px 22px; }
-.compare .row > div:first-child { color: #9ca3b3; }
-.compare .row > div:last-child { background: rgba(232,141,79,.045); }
-.compare .head > div { font-size: var(--fs-label); letter-spacing: .16em; padding-top: 14px; padding-bottom: 14px; }
-.compare .head > div:last-child { color: var(--amber-soft); font-weight: 700; }
+/* 頁頭：深啡一條 */
+.bar { position: sticky; top: 0; z-index: 30; background: var(--bar); color: var(--barink); }
+.bar .wrap { display: flex; align-items: center; gap: 20px; height: 72px; }
+.logo { display: flex; align-items: center; gap: 12px; text-decoration: none; font-weight: 800; font-size: 20px; }
+.logo i { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 17px; color: var(--text); background: #fff; }
+.bar nav { display: flex; margin-left: auto; }
+.bar nav a { text-decoration: none; font-size: 16px; font-weight: 600; padding: 0 11px; height: 72px; display: inline-flex; align-items: center; position: relative; }
+.bar nav a::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 8px; height: 5px; border-radius: 3px; background: var(--key); transform: scaleX(0); transition: transform .2s; }
+.bar nav a:hover::after { transform: scaleX(1); }
+.bar .btn { min-height: 46px; padding: 0 20px; font-size: 16px; }
+.bar :focus-visible { outline-color: var(--barink); }
+.menu { display: none; position: relative; }
+.menu > summary { list-style: none; cursor: pointer; min-height: 46px; display: inline-flex; align-items: center; padding: 0 18px; border-radius: 14px; border: 2px solid rgba(255,238,215,.35); font-size: 16px; font-weight: 700; }
+.menu > summary::-webkit-details-marker { display: none; }
+.menu > div { position: absolute; right: 0; top: 56px; min-width: 200px; display: flex; flex-direction: column; padding: 8px; border-radius: 18px; background: var(--panel); color: var(--text); box-shadow: 0 12px 32px rgba(42,25,14,.28); }
+.menu > div a { text-decoration: none; padding: 0 14px; min-height: 46px; display: flex; align-items: center; border-radius: 10px; font-weight: 600; }
+.menu > div a:hover { background: #f3e4c8; } .menu > div :focus-visible { outline-color: var(--bar); outline-offset: -3px; }
+
+/* 頁頂房間：高度上限為畫面高度 66%，字跟圖換算 */
+.hero { position: relative; }
+.hero .art { position: relative; height: clamp(520px, 44.98vw, 66vh); background: #efd9b4 url("assets/nx-hero.webp") center 46% / cover no-repeat; }
+.hero-copy { position: absolute; left: var(--edge); top: 0; bottom: 34px; width: min(47vw, 760px); display: flex; flex-direction: column; justify-content: center; align-items: flex-start; color: #3a1f0d; }
+.chip { font-size: 16px; font-weight: 700; color: var(--soft); margin-bottom: 10px; }
+.slogan { font-size: min(var(--fs-display), 9.2vh); line-height: 1.1; margin: 0 0 16px; }
+.slogan em { font-style: normal; }
+.hero .lead { font-size: 18px; line-height: 1.62; font-weight: 700; margin: 0 0 22px; max-width: min(32em, 40vw); }
+.cta { display: flex; flex-wrap: wrap; gap: 12px; }
+.needbar { position: relative; z-index: 2; margin: -34px var(--edge) 0; padding: 12px 30px; min-height: 68px; display: flex; align-items: center; gap: 12px 30px; flex-wrap: wrap; background: var(--panel); border-radius: 34px; box-shadow: 0 8px 24px rgba(42,25,14,.18); }
+.need { margin: 0; font-weight: 700; }
+.hero-meta { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-left: auto; font-size: 16px; font-weight: 600; color: var(--muted); }
+.hero-meta span::before { content: "✓"; color: var(--soft); font-weight: 900; margin-right: 7px; }
+
+.hero .btn:not(.primary) { background: rgba(255,250,240,.86); border-color: transparent; }
+.hero .btn:not(.primary):hover { background: var(--panel); }
+
+/* 共用區段；全闊微斜色塊 */
+.sec { padding: 92px 0; position: relative; }
+.sec-head { max-width: 900px; margin-bottom: 36px; }
+.block { isolation: isolate; padding: 112px 0 118px; }
+.block::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--blk); clip-path: polygon(0 44px, 100% 0, 100% calc(100% - 44px), 0 100%); }
+.block .eyebrow { color: #6b2f14; }
+.card { background: var(--panel); border-radius: 24px; padding: 28px 30px; }
+.nx-face { flex: none; display: block; width: 84px; height: 84px; border-radius: 50%; background: url("assets/nx-faces.webp") calc(var(--c,0) * 33.3333%) calc(var(--r,0) * 100%) / 400% 200%; }
+.nx-prop { display: block; background: url("assets/nx-props.webp") calc(var(--c,0) * 33.3333%) calc(var(--r,0) * 50%) / 400% 300% no-repeat; aspect-ratio: 1; }
+
+/* 分別 */
+#diff { padding-top: 84px; }
+@media (min-width: 601px) and (max-width: 1240px) { #diff .sec-head { padding-right: 210px; } }
+.compare .row { display: grid; grid-template-columns: minmax(0,.72fr) minmax(0,1fr); }
+.compare .row > div { padding: 20px 34px 20px 4px; border-top: 1.5px solid var(--line); }
+.compare .row > div:first-child { color: var(--muted); }
+.compare .row > div:last-child { background: var(--panel); padding: 20px 34px; font-weight: 700; font-size: 18px; border-top-color: #eadfc9; }
+.compare .row:first-child > div { border-top: 0; }
+.compare .row:first-child > div:last-child { border-radius: 24px 24px 0 0; }
+.compare .row:last-child > div:last-child { border-radius: 0 0 24px 24px; }
+.compare .head > div { font-size: 19px !important; font-weight: 800 !important; padding-top: 22px; padding-bottom: 16px; }
+.compare .head > div:last-child { color: var(--label); position: relative; }
+.compare .head > div:last-child::after { content: ""; position: absolute; right: 34px; bottom: 100%; width: 150px; height: 118px; background: url("assets/nx-zhead.webp") center top / auto 158px no-repeat; }
 .compare .m-label { display: none; }
-details.more { margin-top: 14px; }
-details.more > summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: var(--fs-sub); color: var(--amber-soft); font-weight: 600; }
+details.more { margin-top: 18px; }
+details.more > summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 8px; min-height: 46px; font-weight: 800; text-decoration: underline; text-underline-offset: 5px; }
 details.more > summary::-webkit-details-marker { display: none; }
 details.more > summary::before { content: "＋"; }
 details.more[open] > summary::before { content: "－"; }
+details.more .compare { margin-top: 12px; }
 
-/* 生意大腦 */
-.ev { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 8px; }
-.ev li { display: grid; grid-template-columns: 96px minmax(0,1fr); gap: 12px; align-items: baseline; padding: 10px 14px; border-radius: 12px; background: rgba(255,255,255,.03); border-left: 3px solid rgba(153,215,188,var(--o)); }
-.ev b { font-size: var(--fs-body); }
-.ev span { font-size: var(--fs-sub); color: #b9c0cd; }
-.honest { margin-top: 18px; padding: 14px 18px; border-radius: 14px; border: 1px solid rgba(111,134,184,.35); background: rgba(111,134,184,.08); font-size: var(--fs-sub); color: #d7dce6; }
-.brain { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin-top: 40px; }
-.brain > div { border-radius: 16px; padding: 18px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.07); border-top: 3px solid var(--c); }
-.brain .bh { display: flex; align-items: center; gap: 10px; font-weight: 700; margin-bottom: 4px; }
-.brain .bh svg { width: 20px; height: 20px; color: var(--c); }
-.brain p { margin: 0; font-size: var(--fs-sub); color: #b9c0cd; }
+/* 你做三件事、交給 Zero、Zero 怎樣做 */
+.split { display: grid; grid-template-columns: minmax(0,1.04fr) minmax(0,1fr); gap: 64px; align-items: center; }
+#three .split { grid-template-columns: minmax(0,.78fr) minmax(0,1fr); }
+#three .cart { display: block; width: min(500px, 100%); margin: -150px auto -40px; }
+.steps3 { list-style: none; margin: 26px 0 0; padding: 0; }
+.steps3 li { display: grid; grid-template-columns: 46px minmax(0,1fr); gap: 18px; align-items: start; padding: 18px 0; border-top: 1.5px solid var(--line); }
+.steps3 li:first-child { border-top: 0; padding-top: 0; }
+.steps3 .n { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; font-size: 20px; color: var(--barink); background: var(--bar); }
+.steps3 h3 { margin-top: 7px; }
+.steps3 p { margin: 0; color: var(--soft); }
+.rest { margin: 8px 0 0; padding-top: 20px; border-top: 1.5px solid var(--line); color: var(--soft); }
+.thumb { display: block; width: 100%; padding: 0; margin: 0 0 14px; border: 0; border-radius: 18px; overflow: hidden; background: var(--panel); cursor: zoom-in; box-shadow: 0 10px 30px rgba(42,25,14,.16); }
+.thumb img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: left top; transition: transform .35s; }
+.thumb:hover img { transform: scale(1.02); }
+.thumb-cap { margin: 12px 4px 0; font-size: var(--fs-sub); color: var(--muted); }
 
-/* 第四層：怎樣開始 */
-.phases { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 16px; counter-reset: ph; }
-.phase { position: relative; display: flex; flex-direction: column; }
-.phase .pn { font-family: var(--mono); font-size: var(--fs-label); color: var(--amber); letter-spacing: .16em; margin-bottom: 10px; }
-.phase h3 { font-size: 20px; margin-bottom: 8px; }
-.phase p { color: #b9c0cd; font-size: var(--fs-sub); }
-.phase .next { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); font-size: var(--fs-sub); color: var(--amber-soft); }
-.phase .next b { color: #8f9ab0; font-weight: 400; margin-right: 4px; }
-.thumb { display: block; width: 100%; padding: 0; margin: 0 0 14px; border: 1px solid rgba(200,215,245,.25); border-radius: 10px; overflow: hidden; background: #0b0c10; cursor: zoom-in; }
-.thumb img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; object-position: left top; }
-.detail { margin-top: 30px; border: 1px solid rgba(255,255,255,.09); border-radius: 20px; padding: 6px 24px 18px; }
-.detail > summary { min-height: 56px; }
-.steps { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 12px; }
-.steps > li { display: grid; grid-template-columns: 34px minmax(0,1fr); gap: 14px; padding: 14px 0; border-top: 1px solid var(--line); }
-.steps .no { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; border: 1px solid rgba(232,141,79,.5); font-family: var(--mono); font-size: var(--fs-label); color: var(--amber-soft); }
-.steps dl { margin: 6px 0 0; display: grid; grid-template-columns: 86px minmax(0,1fr); gap: 3px 12px; font-size: var(--fs-sub); }
-.steps dt { color: #8f9ab0; }
-.steps dd { margin: 0; color: #d7dce6; }
-.steps dd.nx { color: var(--amber-soft); }
+@media (min-width: 1001px) { #give .split, .brain-row { grid-template-columns: minmax(0,1fr) minmax(0,1.04fr); } #give .split > :first-child, .brain-row > .thumb { order: 2; } }
 
-/* 須知 */
-.facts { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 16px; }
-.facts ul { margin: 0; padding-left: 18px; font-size: var(--fs-sub); color: #c6ccd8; }
-.facts li { margin: 4px 0; }
-.tool { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
-.tool b { font-size: 18px; }
+/* 行業、為甚麼這樣設計：白卡加道具或公仔 */
+.ind { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 20px; }
+.ind .card { display: flex; flex-direction: column; }
+.ind .nx-prop { width: 132px; margin: -4px 0 12px -8px; }
+.ind .nx-face { margin: 0 0 14px; }
+.ind p { margin: 0; color: var(--soft); }
+#industries { padding-top: 0; }
+.roles-sub { margin: 72px 0 22px; font-size: 30px; font-weight: 900; -webkit-text-stroke: .02em currentColor; }
+.tools-note { margin: 20px 0 0; max-width: 56em; }
 
-/* 結尾 */
-.final { text-align: center; padding: 100px 0; background: radial-gradient(ellipse 60% 70% at 50% 100%, rgba(232,141,79,.14), transparent 70%); }
-.final h2 { font-size: var(--fs-section); }
-.final .cmd { display: inline-flex; align-items: center; gap: 10px; margin: 8px 0 26px; padding: 12px 18px; border-radius: 14px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.12); }
-footer { border-top: 1px solid var(--line); padding: 26px 0 40px; font-size: var(--fs-label); color: #8f9ab0; }
-footer p { margin: 3px 0; }
+/* 產品畫面 */
+.center { text-align: center; margin-left: auto; margin-right: auto; }
+.center .lead { margin-left: auto; margin-right: auto; }
+.tabs-row { display: flex; justify-content: center; gap: 0; margin-bottom: 26px; }
+.tgroup { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0 22px; }
+.tgroup + .tgroup { border-left: 1.5px solid rgba(42,25,14,.25); }
+.tgroup > span { font-size: 15px; font-weight: 700; color: #6b2f14; }
+.tgroup div { display: flex; gap: 4px; }
+.tgroup button { font: inherit; font-size: 16px; font-weight: 700; color: var(--text); background: transparent; border: 0; border-radius: 18px; width: 96px; padding: 8px 4px 10px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.tgroup button::before { content: ""; width: 52px; height: 52px; background: url("assets/nx-icons.webp") calc(var(--c,0) * 50%) calc(var(--r,0) * 50%) / 300% 300%; }
+.tgroup button:hover { background: rgba(255,250,240,.4); }
+.tgroup button[aria-selected="true"] { background: var(--panel); font-weight: 900; }
+.browser { position: relative; max-width: 1180px; margin: 0 auto; border-radius: 22px; overflow: hidden; background: var(--panel); box-shadow: 0 16px 44px rgba(42,25,14,.26); }
+.browser .dots, .browser .addr { display: none; }
+.browser .chrome { position: absolute; right: 18px; bottom: 18px; z-index: 2; }
+.browser .chrome .zoom { min-height: 46px; padding: 0 22px; border: 0; border-radius: 14px; background: var(--bar); color: var(--barink); font-size: 16px; font-weight: 700; cursor: zoom-in; }
+.browser button.view:focus-visible { outline-offset: -3px; }
+.browser button.view { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.browser button.view img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: left top; }
+.panel-desc { max-width: 1180px; margin: 30px auto 0; display: grid; grid-template-columns: minmax(0,.34fr) minmax(0,1fr); gap: 28px; }
+.panel-desc h3 { font-size: 32px; font-weight: 900; -webkit-text-stroke: .02em currentColor; margin: 0; }
+.panel-desc ul { margin: 0; padding-left: 20px; font-weight: 600; }
+.panel-desc li { margin: 5px 0; }
+.stage-note { max-width: 1180px; margin: 24px auto 0; font-size: var(--fs-sub); color: #5b2a13; }
 
+/* 生意大腦：取大腦房的淺藍；深藍只在產品該頁用 */
+#brain .eyebrow { color: #24476b; } #brain .sub { color: #2f4a63; font-size: 18px; font-weight: 600; margin: 0; }
+.brain-row { display: grid; grid-template-columns: minmax(0,1.05fr) minmax(0,1fr); gap: 56px; align-items: center; }
+.brain-row > .thumb { margin: 0; }
+.brain > div { display: grid; grid-template-columns: 76px minmax(0,1fr); column-gap: 18px; padding: 15px 0; border-top: 1.5px solid var(--line); }
+.brain > div:first-child { border-top: 0; padding-top: 0; }
+.brain .nx-face { width: 76px; height: 76px; grid-row: 1 / 3; }
+.brain .bh { font-size: 20px; font-weight: 800; align-self: end; }
+.brain p { margin: 0; color: var(--soft); font-size: var(--fs-sub); }
 
-.need { font-size: var(--fs-sub); color: #aab2c1; margin: 18px 0 0; }
-.art-tag { position: absolute; right: 24px; bottom: 28px; z-index: 2; font-size: var(--fs-min); color: #c6ccd8; background: rgba(6,6,8,.6); border: 1px solid rgba(255,255,255,.14); border-radius: 999px; padding: 3px 10px; }
-.browser .chrome .zoom { margin-left: auto; font: inherit; font-size: var(--fs-label); font-weight: 700; color: #0b0d12; background: #f2f4f8; border: 0; border-radius: 999px; padding: 0 12px; min-height: 26px; cursor: zoom-in; }
-.browser button.view::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 18%; background: linear-gradient(0deg, rgba(11,12,16,.95), rgba(11,12,16,0)); pointer-events: none; }
-.menu { display: none; position: relative; }
-.menu > summary { list-style: none; cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.18); font-size: var(--fs-sub); }
-.menu > summary::-webkit-details-marker { display: none; }
-.menu > div { position: absolute; right: 0; top: 52px; min-width: 180px; display: flex; flex-direction: column; padding: 8px; border-radius: 14px; background: #10131c; border: 1px solid rgba(255,255,255,.12); box-shadow: 0 20px 60px rgba(0,0,0,.6); }
-.menu > div a { text-decoration: none; padding: 0 12px; min-height: 44px; display: flex; align-items: center; border-radius: 8px; }
-.menu > div a:hover { background: rgba(255,255,255,.06); }
-.lb { overflow: auto; justify-content: flex-start; }
-.lb figure { max-height: none; margin-top: 56px; }
-.lb img { max-height: none; width: auto; }
-.lb .x { position: fixed; top: 14px; right: 16px; width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: rgba(16,19,28,.9); color: #f2f4f8; font-size: 22px; cursor: pointer; z-index: 2; }
-.lb .ctl { position: sticky; bottom: 0; padding: 12px 0 4px; }
+/* 理念 */
+.vision { padding-top: 40px; }
+.vision blockquote { margin: 0 auto 48px; max-width: 1080px; text-align: center; font-size: 40px; line-height: 1.38; text-wrap: balance; }
+.vision blockquote small { display: block; font-size: 18px; color: var(--label); margin-bottom: 10px; font-weight: 800; -webkit-text-stroke: 0; }
+.pillars { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 20px; }
+.pillar { padding: 0 0 26px; overflow: hidden; }
+.pill-img { display: block; width: 100%; aspect-ratio: 4 / 3; background: var(--img) var(--at) / var(--zoom) no-repeat; margin-bottom: 20px; }
+.pillar h3, .pillar p { margin-left: 26px; margin-right: 26px; }
+.pillar p { margin-bottom: 0; color: var(--soft); }
+
+/* 怎樣開始：路軌四站 */
+#start { padding-top: 60px; }
+.phases { display: grid; grid-template-columns: 1fr 1fr 1.12fr 1.7fr; gap: 20px; position: relative; padding-top: 62px; }
+.phases::before { content: ""; position: absolute; left: calc(50% - 50vw); right: calc(50% - 50vw); top: 8px; height: 34px; background: url("assets/nx-rail.webp") left bottom / auto 40px repeat-x; }
+.phase { display: flex; flex-direction: column; padding: 24px 24px 22px; position: relative; }
+.phase::before { content: ""; position: absolute; left: 30px; top: -56px; width: 44px; height: 44px; border-radius: 50%; background: var(--key); border: 6px solid var(--panel); }
+.phase .pn { font-weight: 800; color: var(--label); margin-bottom: 10px; }
+.phase .thumb { border-radius: 14px; box-shadow: none; }
+.phase .thumb img { aspect-ratio: auto; height: 158px; }
+.phase p { color: var(--soft); font-size: var(--fs-sub); }
+.phase .next { margin: auto 0 0; padding-top: 14px; border-top: 1.5px solid #eadfc9; font-weight: 800; color: var(--text); }
+.phase .next b { color: var(--muted); font-weight: 600; margin-right: 8px; }
+.tools { margin-top: 24px; }
+.tools .card { display: grid; grid-template-columns: minmax(0,.62fr) minmax(0,1fr) minmax(0,1fr); gap: 6px 40px; }
+.tools .card > * { margin: 0; }
+.tools h3 { grid-area: 1 / 1; font-size: 26px; font-weight: 900; }
+.tools h3 + p { grid-area: 2 / 1; }
+.tools .k { display: block; font-weight: 800; color: var(--label); align-self: end; }
+.tools .k:nth-of-type(1) { grid-area: 1 / 2; } .tools .k:nth-of-type(1) + p { grid-area: 2 / 2; }
+.tools .k:nth-of-type(2) { grid-area: 1 / 3; } .tools .k:nth-of-type(2) + p { grid-area: 2 / 3; }
+.tools code { display: inline-block; margin: 3px 0; }
+
+/* 常見問題 */
+#faq { padding-top: 30px; }
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 20px; }
+.facts ul { margin: 10px 0 0; padding-left: 20px; color: var(--soft); font-size: var(--fs-sub); }
+.facts li { margin: 7px 0; }
+
+/* 收尾：綠底，只見一班工作中的 crew */
+.final { position: relative; isolation: isolate; overflow: hidden; color: var(--greenink); padding: 128px 0 54px; }
+.final::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--green); clip-path: polygon(0 74px, 100% 0, 100% 100%, 0 100%); }
+.final .wrap > :not(.crew) { max-width: min(640px, 46vw); position: relative; z-index: 2; }
+.final .eyebrow { color: #2b3b18; }
+.final .lead { color: #2b3b18; }
+.final .btn { background: transparent; border-color: rgba(29,42,16,.45); color: var(--greenink); }
+.final .btn.primary { background: var(--panel); border-color: var(--panel); }
+.final .cta { justify-content: flex-start !important; margin-top: 26px; }
+.crew { display: block; position: absolute; right: max(0px, calc(50vw - 900px)); bottom: -54px; width: min(860px, 52vw); aspect-ratio: 1570 / 560; background: url("assets/nx-crew.webp") right bottom / contain no-repeat; }
+footer { position: relative; margin-top: -1px; background: var(--green); color: #26361a; padding: 14px 0 34px; font-size: 15px; font-weight: 600; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 4px 26px; border-top: 1.5px solid rgba(29,42,16,.28); margin: 0 var(--edge); padding: 18px 0 0; }
+footer p { margin: 0; }
+
 /* 頁內放大（不離開頁面） */
-.lb { position: fixed; inset: 0; z-index: 100; background: rgba(3,4,8,.86); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; }
-.lb figure { margin: 0; max-width: min(1400px, 100%); max-height: calc(100vh - 140px); display: flex; flex-direction: column; }
-.lb img { max-width: 100%; max-height: calc(100vh - 170px); object-fit: contain; border-radius: 10px; border: 1px solid rgba(200,215,245,.3); background: #0b0c10; }
-.lb figcaption { color: #c6ccd8; font-size: var(--fs-sub); text-align: center; margin-top: 12px; }
-.lb .ctl { display: flex; gap: 10px; margin-top: 14px; }
-.lb .ctl .btn { min-height: 44px; }
+.lb { position: fixed; inset: 0; z-index: 100; background: rgba(42,25,14,.9); display: flex; flex-direction: column; align-items: center; padding: 24px; overflow: auto; }
+.lb figure { margin: 56px 0 0; max-width: min(1400px, 100%); }
+.lb img { display: block; max-width: 100%; border-radius: 16px; background: var(--panel); }
+.lb figcaption { color: var(--barink); text-align: center; margin-top: 12px; }
+.lb .x { position: fixed; top: 14px; right: 16px; width: 48px; height: 48px; border-radius: 50%; border: 0; background: var(--panel); color: var(--text); font-size: 24px; cursor: pointer; z-index: 2; }
+.lb .ctl { display: flex; gap: 10px; position: sticky; bottom: 0; padding: 10px; margin-top: 14px; border-radius: 22px; background: var(--bar); }
+.lb .ctl .btn:not(.primary) { background: var(--panel); border-color: var(--panel); }
+.lb :focus-visible { outline-color: var(--key); }
 
-/* 氣氛層：冷色、慢、無方向；系統減少動態時全部關閉 */
-.hero .art { animation: drift 24s ease-in-out infinite alternate; }
-@keyframes drift { from { transform: scale(1.02); } to { transform: scale(1.06); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } html { scroll-behavior: auto; } }
 
-/* Zero 團隊分工 */
-.thumb.wide img { aspect-ratio: 16 / 10; }
-.thumb-cap { margin: 10px 0 0; font-size: var(--fs-label); color: #8f9ab0; }
-.roles-sub { margin: 56px 0 18px; font-size: 22px; line-height: 1.35; }
-.shots3 { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 16px; }
-.shots3 .card { padding: 18px; display: flex; flex-direction: column; }
-.shots3 .thumb { margin-bottom: 14px; }
-.shots3 p { color: #b9c0cd; font-size: var(--fs-sub); margin: 0; }
-@media (max-width: 1000px) { .shots3 { grid-template-columns: minmax(0,1fr); } }
-/* 響應式 */
-@media (max-width: 1000px) {
-  .pillars, .phases { grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .facts, .brain { grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .split { grid-template-columns: minmax(0,1fr); gap: 32px; }
+@media (max-width: 1240px) {
   .bar nav { display: none; }
   .menu { display: block; margin-left: auto; }
-  .bar .btn { margin-left: 0 !important; }
-  .bar .btn { margin-left: auto; }
+  .hero .lead { font-size: 17px; }
+  .tgroup { padding: 0 12px; } .tgroup button { width: 82px; font-size: 15px; }
+}
+@media (max-width: 1100px) {
+  .hero .art { height: 45vw; background-position: 100% 60%; }
+  .hero-copy { position: static; width: auto; padding: 26px var(--edge) 8px; }
+  .slogan { font-size: 52px; } .hero .lead { max-width: 40em; }
+  .needbar { margin-top: 22px; border-radius: 24px; padding: 18px 24px; }
+  .hero-meta { margin-left: 0; }
+}
+@media (max-width: 1000px) {
+  :root { --fs-section: 36px; }
+  .split, #three .split, .brain-row { grid-template-columns: minmax(0,1fr); gap: 34px; }
+  #three .cart { width: 320px; margin: -130px auto -10px; }
+  .ind, .pillars, .phases { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .phase .thumb img { height: auto; aspect-ratio: 16 / 9; }
+  .phases { padding-top: 0; } .phases::before, .phase::before { display: none; }
+  .facts, .tools .card { grid-template-columns: minmax(0,1fr); }
+  .tools .card > * { grid-area: auto !important; } .tools .k { margin-top: 12px !important; }
+  .tabs-row { flex-wrap: wrap; gap: 14px 0; }
   .panel-desc { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .final .wrap > :not(.crew) { max-width: none; }
+  .final { padding-bottom: 0; } .crew { position: static; width: auto; margin: 26px calc(var(--edge) * -1) 0; }
 }
 @media (max-width: 600px) {
-  :root { --fs-display: 38px; --fs-section: 27px; --fs-lead: 16px; }
-  .wrap { padding: 0 16px; }
-  .sec { padding: 52px 0; }
-  .art-tag { right: 12px; bottom: 12px; }
-  code { white-space: normal; }
-  .browser .chrome { height: 52px; }
-  .browser .chrome .zoom { min-height: 44px; }
-  .lb { padding: 12px; }
-  .lb img { width: 100%; }
-  .hero { min-height: 0; flex-direction: column; align-items: stretch; }
-  .hero .art { position: relative; height: 260px; background-position: 70% center; animation: none; }
-  .hero .art::after { background: linear-gradient(0deg, var(--bg) 0%, rgba(6,6,8,0) 55%); }
-  .hero-copy { padding: 8px 0 48px; }
-  .cta .btn { width: 100%; }
-  .bar .btn, .logo { min-height: 44px; }
-  .pillars, .phases, .facts, .brain { grid-template-columns: minmax(0,1fr); }
-  .card { padding: 20px; border-radius: 16px; }
-  .tabs-row { gap: 12px; }
-  .tgroup div { flex-wrap: wrap; justify-content: center; border-radius: 16px; }
-  .tgroup button { min-height: 44px; }
-  .browser .addr { display: none; }
+  :root { --fs-section: 31px; --fs-lead: 18px; --edge: 18px; }
+  .sec { padding: 60px 0; }
+  .block { padding: 74px 0 78px; } .block::before { clip-path: polygon(0 18px, 100% 0, 100% calc(100% - 18px), 0 100%); }
+  .bar .wrap { height: 64px; gap: 10px; } .logo { font-size: 18px; } .logo i { width: 40px; height: 40px; } .bar .btn { padding: 0 14px; } .menu > summary { padding: 0 14px; }
+  .hero .art { height: 77vw; background-size: auto 100%; background-position: 97% 0; }
+  .slogan { font-size: 42px; } .hero .lead { font-size: 17px; }
+  .cta, .cta .btn { width: 100%; }
   .compare .head { display: none; }
-  .compare .row { grid-template-columns: minmax(0,1fr); }
-  .compare .row > div:first-child { padding-bottom: 4px; }
-  .compare .m-old { color: #8f9ab0 !important; }
-  .compare .m-label { display: block; font-size: var(--fs-min); letter-spacing: .14em; color: var(--amber); margin-bottom: 2px; }
-  .ev li { grid-template-columns: minmax(0,1fr); gap: 2px; }
-  .steps dl { grid-template-columns: minmax(0,1fr); }
-  .steps dt { margin-top: 4px; }
-  .vision blockquote { font-size: 24px; }
+  .compare .row, .compare .row:first-child { grid-template-columns: minmax(0,1fr); background: var(--panel); border-radius: 20px; margin-bottom: 14px; padding: 18px 20px; }
+  .compare .row > div, .compare .row > div:last-child { padding: 0; border: 0; border-radius: 0 !important; background: none; }
+  .compare .row > div:first-child { padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1.5px solid #eadfc9; font-size: 16px; }
+  .compare .m-label { display: block; font-size: 14px; font-weight: 800; color: var(--label); } .compare .m-old { color: var(--muted); }
+  /* 內容多的位置用左右滑動 */
+  .ind, .pillars, .phases { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 calc(var(--edge) * -1); padding: 0 var(--edge); scroll-padding: 0 var(--edge); scrollbar-width: none; }
+  .ind::-webkit-scrollbar, .pillars::-webkit-scrollbar, .phases::-webkit-scrollbar { display: none; }
+  .ind > *, .pillars > *, .phases > * { flex: 0 0 82%; scroll-snap-align: start; }
+  .phases { align-items: flex-start; }
+  .phase:last-child { flex-basis: 94%; } .phase:last-child .thumb { display: none; }
+  #start h2 { word-break: normal; }
+  .final { padding-top: 76px; } .final::before { clip-path: polygon(0 18px, 100% 0, 100% 100%, 0 100%); }
+  .ind, .pillars, .phases { -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); }
+  .card { padding: 22px; } .pillar { padding: 0 0 22px; }
+  .tgroup { width: 100%; padding: 0; border: 0 !important; } .tgroup div { flex-wrap: wrap; justify-content: center; } .tgroup button { width: 84px; }
+  .browser { border-radius: 16px; display: flex; flex-direction: column; } .browser .chrome { position: static; order: 2; } .browser .chrome .zoom { width: 100%; border-radius: 0; }
+  .vision blockquote { font-size: 27px; }
+  .roles-sub { margin-top: 48px; font-size: 25px; }
+  .crew { margin-top: 20px; }
 }
-@media (min-width: 601px) and (max-width: 1180px) {
-  .hero { min-height: 0; flex-direction: column; align-items: stretch; }
-  .hero .art { position: relative; inset: auto; height: 460px; background-size: cover; background-position: 70% center; animation: none; }
-  .hero .art::after { background: linear-gradient(0deg, var(--bg) 0%, rgba(6,6,8,0) 40%); }
-  .hero-copy { padding: 8px 0 64px; }
+/* 一起闖關 */
+.hero .chip { font-size: 21px; font-weight: 800; color: #7a3410; margin-bottom: 8px; }
+.hero .slogan { font-size: min(clamp(42px, 4.25vw, 61px), 9vh); }
+@media (min-width: 1101px) { .hero .art { height: clamp(430px, 44.98vw, 66vh); } }
+.road { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 28px; }
+.gate > img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 22px; }
+.gl { display: flex; align-items: center; margin: 18px 0 12px !important; }
+.gate:not(:last-child) .gl::after { content: ""; flex: 1; height: 8px; margin: 0 -18px 0 14px; background: radial-gradient(circle, #d9a066 3.6px, transparent 4.2px) left center / 18px 8px repeat-x; }
+.gn { display: inline-block; padding: 4px 15px; border-radius: 999px; background: var(--key); color: var(--keyink); font-size: 16px; font-weight: 800; }
+.gate h3 { font-size: 25px; font-weight: 900; line-height: 1.25; margin: 0 0 6px; -webkit-text-stroke: .02em currentColor; letter-spacing: .01em; }
+.gate p { font-size: 17px; font-weight: 600; color: var(--soft); margin: 0 0 12px; }
+.gate dl { margin: 0; } .gate dl div { display: grid; grid-template-columns: 46px minmax(0,1fr); gap: 10px; padding: 10px 0; border-top: 1.5px solid var(--line); }
+.gate dt { font-weight: 900; color: var(--label); font-size: 17px; } .gate dd { margin: 0; font-size: 17px; line-height: 1.55; }
+#adviser .split { grid-template-columns: minmax(0,.86fr) minmax(0,1.14fr); align-items: center; gap: 52px; }
+#adviser .eyebrow { color: #45551f; } .table { display: block; width: 100%; border-radius: 26px; }
+.ways { list-style: none; margin: 22px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 20px 32px; } .ways li { padding: 14px 0 0; border-top: 1.5px solid rgba(42,25,14,.2); } .ways h3 { margin: 0 0 4px; } .ways p { margin: 0; color: #4b3420; }
+/* 全頁收緊 */
+.sec { padding: 66px 0; } .block { padding: 88px 0 92px; } .sec-head { margin-bottom: 28px; }
+.vision { padding-top: 30px; } .vision blockquote { margin-bottom: 32px; } .pill-img { aspect-ratio: 3 / 2; margin-bottom: 16px; } #faq { padding-top: 14px; }
+.browser { max-width: 1060px; } .panel-desc { max-width: 1060px; margin-top: 22px; }
+.why { margin-top: 26px; } .why .ind { margin-top: 14px; }
+@media (min-width: 1001px) { .sec-head:not(.center) { max-width: 1120px; } h2 .nb { display: none; } }
+@media (max-width: 1000px) {
+  .road { display: flex; gap: 18px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 calc(var(--edge) * -1); padding: 0 var(--edge); scroll-padding: 0 var(--edge); scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 90%, transparent); mask-image: linear-gradient(90deg, #000 90%, transparent); }
+  .road::-webkit-scrollbar { display: none; } .gate { flex: 0 0 42%; scroll-snap-align: start; }
+  #adviser .split { grid-template-columns: minmax(0,1fr); gap: 28px; } .table { aspect-ratio: 2 / 1; object-fit: cover; object-position: 50% 30%; }
 }
-/* AI 團隊：整頁插圖與成員色章 */
-.ind { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 16px; }
-.ind h3 { font-size: 18px; }
-.ind p { color: #b9c0cd; font-size: var(--fs-sub); margin: 0; }
-.brain-band { margin-bottom: 16px; }
-.brain-band img { display: block; width: 100%; height: auto; }
-.brain .bh .badge { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--c); box-shadow: inset -2px -3px 4px rgba(0,0,0,.28), inset 2px 2px 3px rgba(255,255,255,.35); }
-.pill-img { display: block; width: calc(100% + 52px); max-width: none; height: auto; margin: -26px -26px 18px; border-radius: 20px 20px 0 0; aspect-ratio: 3 / 2; object-fit: cover; }
-.final-art { display: block; width: min(560px, 100%); height: auto; margin: 0 auto 28px; border-radius: 20px; }
-@media (max-width: 1000px) { .ind { grid-template-columns: repeat(2, minmax(0,1fr)); } }
-@media (max-width: 600px) { .ind { grid-template-columns: minmax(0,1fr); } .pill-img { width: calc(100% + 40px); margin: -20px -20px 16px; border-radius: 16px 16px 0 0; } }
-.cmd code{overflow-wrap:anywhere}
-/* 三種 AI 工具的安裝輸入 */
-.tools { display: grid; grid-template-columns: minmax(0, 640px); justify-content: center; gap: 16px; margin-top: 28px; text-align: left; }
-.tools .card { padding: 20px 22px; }
-.tools h3 { font-size: var(--fs-title); margin: 0 0 4px; }
-.tools .k { display: block; font-size: var(--fs-label); color: #8f9ab0; letter-spacing: .08em; margin: 10px 0 2px; }
-.tools p { margin: 0; font-size: var(--fs-sub); color: #b9c0cd; }
-.tools code { white-space: normal; display: inline-block; margin: 2px 0; overflow-wrap: anywhere; }
-.tools-note { margin: 16px 0 0; font-size: var(--fs-sub); color: #aab2c1; max-width: 760px; }
-.final .tools-note { margin-left: auto; margin-right: auto; }
-@media (max-width: 1000px) { .tools { grid-template-columns: minmax(0,1fr); } }
+@media (max-width: 600px) {
+  .sec { padding: 48px 0; } .block { padding: 62px 0 64px; }
+  .hero .chip { font-size: 18px; } .hero .slogan { font-size: min(37px, 9.2vw); }
+  .gate { flex-basis: 80%; } .gate p { font-size: 17px; } .ways { grid-template-columns: minmax(0,1fr); gap: 12px; } .table { border-radius: 20px; aspect-ratio: 3 / 2; }
+  /* 分別及常見問題：手機改左右滑 */
+  .compare, #faq .facts { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; align-items: stretch; margin: 0 calc(var(--edge) * -1); padding: 0 var(--edge); scroll-padding: 0 var(--edge); scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); }
+  .compare::-webkit-scrollbar, #faq .facts::-webkit-scrollbar { display: none; }
+  .compare .row, .compare .row:first-child { flex: 0 0 82%; scroll-snap-align: start; margin-bottom: 0; } #faq .facts > * { flex: 0 0 86%; scroll-snap-align: start; }
+}
 </style>
 </head>
 <body>
@@ -296,23 +335,59 @@ footer p { margin: 3px 0; }
 <header class="bar">
   <div class="wrap">
     <a class="logo" href="#top"><i aria-hidden="true">CZ</i>CrewZero</a>
-    <nav aria-label="頁內導覽"><a href="#diff">分別</a><a href="#three">你做甚麼</a><a href="#give">交給 Zero</a><a href="#product">產品畫面</a><a href="#roles">團隊分工</a><a href="#brain">生意大腦</a><a href="#vision">理念</a><a href="#start">怎樣開始</a><a href="#faq">常見問題</a><a href="https://github.com/Adamchanadam/crewzero">GitHub</a></nav>
-    <details class="menu"><summary aria-label="頁內導覽選單">選單</summary><div><a href="#diff">分別</a><a href="#three">你做甚麼</a><a href="#give">交給 Zero</a><a href="#product">產品畫面</a><a href="#roles">團隊分工</a><a href="#brain">生意大腦</a><a href="#vision">理念</a><a href="#start">怎樣開始</a><a href="#faq">常見問題</a><a href="https://github.com/Adamchanadam/crewzero">GitHub</a></div></details>
+    <nav aria-label="頁內導覽"><a href="#gates">一起闖關</a><a href="#adviser">你的軍師</a><a href="#diff">分別</a><a href="#three">你做甚麼</a><a href="#product">產品畫面</a><a href="#brain">生意大腦</a><a href="#start">怎樣開始</a><a href="#faq">常見問題</a><a href="https://github.com/Adamchanadam/crewzero">GitHub</a></nav>
+    <details class="menu"><summary aria-label="頁內導覽選單">選單</summary><div><a href="#gates">一起闖關</a><a href="#adviser">你的軍師</a><a href="#diff">分別</a><a href="#three">你做甚麼</a><a href="#product">產品畫面</a><a href="#brain">生意大腦</a><a href="#start">怎樣開始</a><a href="#faq">常見問題</a><a href="https://github.com/Adamchanadam/crewzero">GitHub</a></div></details>
     <a class="btn primary" href="#start">開始使用</a>
   </div>
 </header>
 
 <main id="main">
   <section class="hero" id="top" aria-labelledby="slogan">
-    <div class="art" role="img" aria-label="插圖：Zero 團隊各自做準備，統籌把做好的文件遞給你，等你決定，旁邊的信未寄出"></div>
-    <div class="wrap">
+    <div class="art" role="img" aria-label="插圖：早上的工房，大木門打開，Zero 和隊員一起拉着載滿文件和包裹的木頭車出發，前面有一塊空白的指路牌"></div>
       <div class="hero-copy">
-        <span class="chip"><b aria-hidden="true"></b>給已在用 Claude Code 的創辦人與小團隊 · 在你的電腦運行</span>
-        <h1 class="slogan" id="slogan">你定方向，<br><em>Zero 團隊推進。</em></h1>
-        <p class="lead">創業起步常常孤軍作戰。Zero 是你的 AI 隊員，在背後陪你由構思開始一起打拚。Zero 團隊晚上開工，你休息時替你整理、研究、擬稿；你醒來打開 CrewZero，看 Zero 做了甚麼，再決定哪些接受、哪些退回重做。</p>
-        <div class="cta"><a class="btn primary" href="#start">看看怎樣開始</a><a class="btn" href="#product">看產品畫面</a></div>
+        <span class="chip">CrewZero · 創辦人的軍師</span>
+        <h1 class="slogan" id="slogan">陪 startup founder<br><em>一起闖關的 AI</em></h1>
+        <p class="lead">創業起步常常孤軍作戰。由一句構思開始，Zero 陪你一關一關走：先查資料，挑出弱點，寫好下一步和理由。你定方向，Zero 團隊推進。</p>
+        <div class="cta"><a class="btn primary" href="#start">開始第一關</a><a class="btn" href="#gates">先看怎樣闖關</a></div>
+      </div>
+      <div class="needbar">
         <p class="need">你需要：一部 Windows 電腦、Node.js（免費的程式執行環境），以及已安裝並登入的 Claude Code。</p>
         <div class="hero-meta"><span>不限行業</span><span>配合 Claude Code</span><span>公司紀錄留在你的電腦</span></div>
+      </div>
+  </section>
+
+  <section class="sec" id="gates" aria-labelledby="h-gates">
+    <div class="wrap">
+      <div class="sec-head">
+        <p class="eyebrow">一起闖關</p>
+        <h2 id="h-gates">由一句構思，走到第一筆收款。</h2>
+        <p class="lead">創業的頭一段路，通常要過這四關。你自己的每一關，就是業務路徑上的里程碑，由你和 Zero 一起定。</p>
+      </div>
+      <ol class="road">
+        <li class="gate"><img src="assets/nx-gate1.webp" width="1200" height="900" alt="插圖：Zero 和綠點隊員在路邊把陶土小物逐格放入九格木盤" loading="lazy">
+          <div class="gt"><p class="gl"><span class="gn">第 1 關</span></p><h3>想清楚做甚麼生意</h3><p>構思還很粗略，也可以開始。</p><dl><div><dt>Zero</dt><dd>分五步和你一起想，逐格填好生意模式圖。</dd></div><div><dt>你</dt><dd>用一句話說出想做的生意，再逐格校對。</dd></div></dl></div></li>
+        <li class="gate"><img src="assets/nx-gate2.webp" width="1200" height="900" alt="插圖：戴拳套的紫點隊員打裂小橋上一塊木板，Zero 拿着新木板準備換上" loading="lazy">
+          <div class="gt"><p class="gl"><span class="gn">第 2 關</span></p><h3>找出最弱一環</h3><p>自己人先攻一次，好過出門才被問倒。</p><dl><div><dt>Zero</dt><dd>做生意體檢；你同意後開一場紅藍對打，紅方攻你的計劃，藍方守。</dd></div><div><dt>你</dt><dd>看完判定，決定今日先做哪一步。</dd></div></dl></div></li>
+        <li class="gate"><img src="assets/nx-gate3.webp" width="1200" height="900" alt="插圖：Zero 雙手遞上一張紙，身後的路通往一間亮着燈的小店" loading="lazy">
+          <div class="gt"><p class="gl"><span class="gn">第 3 關</span></p><h3>去見第一個客</h3><p>見客由你去，準備功夫不用一個人做。</p><dl><div><dt>Zero</dt><dd>查好資料，寫好今日一頁：做甚麼、怎樣做、怎樣判斷結果。</dd></div><div><dt>你</dt><dd>帶着這一頁出門。</dd></div></dl></div></li>
+        <li class="gate"><img src="assets/nx-gate4.webp" width="1200" height="900" alt="插圖：Zero 拉起路閘，拱門升起小旗，兩個隊員在一盒陶土金幣旁歡呼" loading="lazy">
+          <div class="gt"><p class="gl"><span class="gn">第 4 關</span></p><h3>收到第一筆錢</h3><p>真正收到錢，才算過關。</p><dl><div><dt>Zero</dt><dd>對照紀錄，整理成確認單；你確認後，再準備下一關。</dd></div><div><dt>你</dt><dd>把收據或對方的答覆交給 Zero。</dd></div></dl></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="sec block" style="--blk:#cddba9" id="adviser" aria-labelledby="h-adviser">
+    <div class="wrap split">
+      <img class="table" src="assets/nx-adviser.webp" width="1400" height="933" alt="插圖：黃昏的木枱上放着一張陶土地圖，Zero 坐在你對面，指着分岔路口" loading="lazy">
+      <div>
+        <p class="eyebrow">你的軍師</p>
+        <h2 id="h-adviser">Zero 坐在你對面，<br>和你一起看地圖。</h2>
+        <ul class="ways">
+          <li><h3>先查，才問你</h3><p>公開查得到的，Zero 自己查，寫下出處。只有你知道、或要你決定的，才列成題目問你。</p></li>
+          <li><h3>你未想到的，先講出來</h3><p>計劃哪裏最弱、會被怎樣攻，紅藍對打逐擊打給你看；完場後裁判列出可行的路線和推薦。</p></li>
+          <li><h3>有建議，有理由</h3><p>每題附 Zero 的建議和理由，同意就一按完成。產出不合意，退回時寫一句原因，Zero 重做。</p></li>
+          <li><h3>走過的路都記得</h3><p>你的決定、Zero 當時的建議、之後做了甚麼，在紀錄頁翻查得到。</p></li>
+        </ul>
       </div>
     </div>
   </section>
@@ -321,11 +396,11 @@ footer p { margin: 3px 0; }
     <div class="wrap">
       <div class="sec-head">
         <p class="eyebrow">分別</p>
-        <h2 id="h-diff">與你自己逐次叫 AI 工具做事，有甚麼不同？</h2>
+        <h2 id="h-diff">自己逐次叫 AI 工具，<br class="nb">和有軍師陪你走，<br class="nb">差在哪裏？</h2>
       </div>
       <div class="compare" role="table" aria-label="自己逐次叫 AI 工具與 CrewZero 的分別">
         <div class="row head" role="row"><div role="columnheader">自己逐次叫 AI 工具</div><div role="columnheader">CrewZero</div></div>
-        <div class="row" role="row"><div role="cell"><span class="m-label m-old">自己逐次叫 AI 工具</span>每次由你開口，AI 工具才動</div><div role="cell"><span class="m-label">CrewZero</span>Zero 按你定的時間自己開工；連續兩個工作日做不出新進展，就停下來問你</div></div>
+        <div class="row" role="row"><div role="cell"><span class="m-label m-old">自己逐次叫 AI 工具</span>每次由你開口，AI 工具才動</div><div role="cell"><span class="m-label">CrewZero</span>Zero 按你定的時間自己開工；連續兩個工作日沒有你的輸入，也沒有新進展，就停下來問你</div></div>
         <div class="row" role="row"><div role="cell"><span class="m-label m-old">自己逐次叫 AI 工具</span>「做完研究」就算進度</div><div role="cell"><span class="m-label">CrewZero</span>只有真實發生的事才算進度，例如簽約、付款；寫好文件只是工作</div></div>
         <div class="row" role="row"><div role="cell"><span class="m-label m-old">自己逐次叫 AI 工具</span>權限靠你每次記得講</div><div role="cell"><span class="m-label">CrewZero</span>三種權限：Zero 自己做／做完通知你／必須先問你</div></div>
         <div class="row" role="row"><div role="cell"><span class="m-label m-old">自己逐次叫 AI 工具</span>逐題打字</div><div role="cell"><span class="m-label">CrewZero</span>Zero 先擬好，你按一下改、拖動排序、整頁確認；每次顯示三題</div></div>
@@ -340,18 +415,18 @@ footer p { margin: 3px 0; }
     </div>
   </section>
 
-  <section class="sec" id="three" aria-labelledby="h-three">
+  <section class="sec block" style="--blk:var(--yellow)" id="three" aria-labelledby="h-three">
     <div class="wrap split">
-      <div class="art-frame"><img src="assets/scene-three-jobs.webp" width="1536" height="1024" alt="插圖：Zero 團隊把要你做的三件事準備好——一頁公司概覽等你校對、三張問題卡等你回答、一個收件匣等你交入會議紀錄" loading="lazy"></div>
+      <img class="cart" src="assets/nx-cart.webp" width="900" height="950" alt="" loading="lazy">
       <div>
         <p class="eyebrow">你的角色</p>
-        <h2 id="h-three">你做三件事，<br>準備與跟進交給 Zero 團隊。</h2>
+        <h2 id="h-three">闖關的是你。<br>你只做三件事。</h2>
         <ol class="steps3">
           <li><span class="n">1</span><div><h3>校對公司概覽</h3><p>Zero 先讀通你的商業模式並擬好；你按一下改、拖動排序、整頁確認。</p></div></li>
           <li><span class="n">2</span><div><h3>回答問題</h3><p>每次顯示三題，每題附 Zero 建議與理由；同意可以照建議一按完成，答完同一頁出下一組。</p></div></li>
-          <li><span class="n">3</span><div><h3>交入現實</h3><p>見面結果、會議逐字稿、收據、想請 Zero 做的事或想改的計劃，都在頁頂「交給 Zero」寫一兩句或放入檔案；Zero 整理成確認單；需要你決定的改動，會在你確認後才套用。</p></div></li>
+          <li><span class="n">3</span><div><h3>交入現實</h3><p>見面結果、收據、想改的計劃，都在頁頂「交給 Zero」寫一兩句或放入檔案。Zero 整理成確認單，需要你決定的改動，會在你確認後才套用。</p></div></li>
         </ol>
-        <p class="rest">見客、收款、簽約仍然由你去做；Zero 團隊先替你備好資料、草稿和練習。之後你隨時看到：生意去到哪裏、Zero 在做甚麼、卡在哪裏、下一步你要做甚麼。</p>
+        <p class="rest">見客、收款、簽約由你去做；準備與跟進交給 Zero 團隊。貼文、報價單、簡報用你慣用的 AI 工具做，可以帶上 CrewZero 的公司資料；做好交回，Zero 會記入紀錄。你隨時看到：生意去到哪裏、Zero 在做甚麼、卡在哪裏、下一步你要做甚麼。</p>
       </div>
     </div>
   </section>
@@ -360,22 +435,21 @@ footer p { margin: 3px 0; }
     <div class="wrap">
       <div class="sec-head">
         <p class="eyebrow">交給 Zero</p>
-        <h2 id="h-give">有新進展，交給 Zero；<br>需要你決定的，由你確認。</h2>
-        <p class="lead">見面結果、會議逐字稿、收據、想 Zero 做的事、想改的計劃，都在每頁頂部的「交給 Zero」寫一兩句、貼上全文，或只放檔案。Zero 先讀，對照現有紀錄，整理成一張確認單。</p>
+        <h2 id="h-give">每次回來，<br class="nb">告訴 Zero 發生了甚麼。</h2>
+        <p class="lead">見面結果、收據、想改的計劃，都在每頁頂部的「交給 Zero」寫一兩句、貼上全文，或只放檔案。Zero 先讀，對照現有紀錄，整理成一張確認單。會議逐字稿先在 AI 對話說「轉會議紀錄」，整理好再交給 Zero。</p>
       </div>
       <div class="split">
         <div>
-          <button class="thumb wide" type="button" data-lb="assets/feat-sheet.webp" data-cap="確認單：上面是你交來的原文和 Zero 的理解，下面是改動清單，逐行寫明會更新哪一項" aria-label="放大：確認單"><img src="assets/feat-sheet.webp" alt="產品畫面：確認單，列出你交來的原文、Zero 的理解（類型、關於誰、所屬、發生日期）和改動清單" loading="lazy"></button>
-          <p class="thumb-cap">確認單：上面是你交來的原文和 Zero 的理解，下面是改動清單，逐行寫明會更新哪一項。</p>
+          <button class="thumb wide" type="button" data-lb="assets/feat-sheet.webp" data-cap="確認單：Zero 逐行寫明會改哪一項、改前改後是甚麼；照建議、改一改或不採用，由你選" aria-label="放大：確認單"><img src="assets/feat-sheet.webp" alt="產品畫面：確認單，逐行列出改動、改前改後和對方原話，每行可以照 Zero 建議、改一改或不採用" loading="lazy"></button>
+          <p class="thumb-cap">確認單：Zero 逐行寫明會改哪一項、改前改後是甚麼；照建議、改一改或不採用，由你選。</p>
         </div>
         <div>
           <ol class="steps3">
-            <li><span class="n">1</span><div><h3>寫下來</h3><p>發生了一件事，直接寫下便可；想請 Zero 做一件事或想改計劃，可以順手選類型，不選 Zero 也會自己判斷。檔案可放 PDF、Word、相片或 Google 連結。</p></div></li>
-            <li><span class="n">2</span><div><h3>看確認單</h3><p>Zero 先查現有紀錄，再逐行列出改動：更新哪一項、新增甚麼。要你決定的逐行選；其餘照 Zero 建議，按「確認」一次完成。整張單都不會改動現有紀錄時，Zero 會自行確認。找不到相關事項的句子會分開列出，可以重新交給 Zero。</p></div></li>
-            <li><span class="n">3</span><div><h3>要你決定的，確認後才套用</h3><p>需要你決定的改動，會在你確認後才套用；每次改了甚麼，回饋卡都會列出。收據的金額經確認單入帳，可以在業績報告查看。</p></div></li>
-            <li><span class="n">4</span><div><h3>送出後仍可更正</h3><p>在「真實進展」打開那次輸入，按「更正這次輸入」，可以撤回、改日期或改類型，原文會保留。撤回後會列出處理結果；其後已有較新改動的項目不會被自動蓋過，留給你決定。</p></div></li>
+            <li><span class="n">1</span><div><h3>寫下來</h3><p>發生了一件事，直接寫下便可；也可以放 PDF、Word、相片，或已開放分享的 Google 文件連結。</p></div></li>
+            <li><span class="n">2</span><div><h3>看確認單</h3><p>Zero 先查現有紀錄，再逐行列出改動。要你決定的逐行選；其餘照 Zero 建議，按「確認」一次完成。整張單都沒有要你決定的，Zero 會自行確認。</p></div></li>
+            <li><span class="n">3</span><div><h3>要你決定的，確認後才套用</h3><p>每次改了甚麼，回饋卡都會列出。收據的金額經確認單入帳，可以在業績報告查看。</p></div></li>
+            <li><span class="n">4</span><div><h3>送出後仍可更正</h3><p>在「紀錄」頁打開那次輸入，按「更正這次輸入」，可以撤回、改日期或改類型，原文會保留。之後再改過的項目，留給你決定。</p></div></li>
           </ol>
-          <p class="rest">不再需要回答的題，Zero 會收起並寫明原因；你也可以自己標示「不用再問」。需要時可以在「已收起」取回再答；已由新確認單取代的舊題，會連到新的確認單。</p>
         </div>
       </div>
     </div>
@@ -385,29 +459,29 @@ footer p { margin: 3px 0; }
     <div class="wrap">
       <div class="sec-head">
         <p class="eyebrow">不限行業</p>
-        <h2 id="h-ind">不同行業，同一套做法。</h2>
-        <p class="lead">Zero 團隊先準備好，由你決定、由你去做對外的事。</p>
+        <h2 id="h-ind">不同行業，各有各的關。</h2>
+        <p class="lead">卡在哪裏，Zero 就準備哪裏。決定由你做，對外的事由你去做。</p>
       </div>
       <div class="ind">
-        <div class="card"><h3>手機應用程式</h3><p>Zero 整理用戶訪問重點和應用商店評論，下一版先做甚麼由你決定。</p></div>
-        <div class="card"><h3>網店</h3><p>Zero 準備新品上架文案和同類產品價格比較，定價由你決定。</p></div>
-        <div class="card"><h3>培訓課程</h3><p>Zero 起好企業提案和課程大綱，再扮客戶陪你練習，由你去見客。</p></div>
-        <div class="card"><h3>企業服務</h3><p>Zero 擬好合作簡介和報價草稿，寄不寄、何時寄由你決定。</p></div>
+        <div class="card"><i class="nx-prop" style="--c:3;--r:1" aria-hidden="true"></i><h3>手機應用程式</h3><p>卡在「下一版先做甚麼」。Zero 整理用戶訪問重點和應用商店評論，由你決定。</p></div>
+        <div class="card"><i class="nx-prop" style="--c:2;--r:2" aria-hidden="true"></i><h3>網店</h3><p>卡在「新品賣多少錢」。Zero 準備上架要點和同類產品的價格比較，由你定價。</p></div>
+        <div class="card"><i class="nx-prop" style="--c:0;--r:0" aria-hidden="true"></i><h3>培訓課程</h3><p>卡在「怎樣打動企業客」。Zero 整理提案要點和課程大綱，由你去見客。</p></div>
+        <div class="card"><i class="nx-prop" style="--c:2;--r:0" aria-hidden="true"></i><h3>企業服務</h3><p>卡在「報多少、何時報」。Zero 整理合作要點和報價所需的事實，由你決定。</p></div>
       </div>
     </div>
   </section>
 
-  <section class="sec stage" id="product" aria-labelledby="h-product">
+  <section class="sec block" style="--blk:var(--salmon)" id="product" aria-labelledby="h-product">
     <div class="wrap">
       <div class="sec-head center">
         <p class="eyebrow">產品畫面</p>
-        <h2 id="h-product">要你做的事和生意進度，一頁看清。</h2>
+        <h2 id="h-product">走到哪一關、下一步做甚麼，<br class="nb">一頁看清。</h2>
         <p class="lead">第一組收齊要你做的事，第二組看公司怎樣運作，第三組是參考。每件要你做的事都有一個按鈕，按下去即可處理該項。</p>
       </div>
       <div class="tabs-row" role="tablist" aria-label="產品分頁">
-        <div class="tgroup"><span>你要做</span><div><button role="tab" data-i="0" aria-selected="false">待決事項</button><button role="tab" data-i="1" aria-selected="false">真實進展</button><button role="tab" data-i="2" aria-selected="false">公司概覽</button></div></div>
-        <div class="tgroup"><span>公司運作</span><div><button role="tab" data-i="3" aria-selected="true">公司現況</button><button role="tab" data-i="4" aria-selected="false">生意大腦</button><button role="tab" data-i="5" aria-selected="false">業務路徑</button><button role="tab" data-i="6" aria-selected="false">業績報告</button></div></div>
-        <div class="tgroup"><span>參考</span><div><button role="tab" data-i="7" aria-selected="false">團隊</button><button role="tab" data-i="8" aria-selected="false">紀錄</button><button role="tab" data-i="9" aria-selected="false">系統</button></div></div>
+        <div class="tgroup"><span>你要做</span><div><button role="tab" style="--c:0;--r:0" data-i="0" aria-selected="false">待決事項</button><button role="tab" style="--c:1;--r:0" data-i="1" aria-selected="false">公司概覽</button></div></div>
+        <div class="tgroup"><span>公司運作</span><div><button role="tab" style="--c:2;--r:0" data-i="2" aria-selected="true">公司現況</button><button role="tab" style="--c:0;--r:1" data-i="3" aria-selected="false">生意大腦</button><button role="tab" style="--c:1;--r:1" data-i="4" aria-selected="false">業務路徑</button><button role="tab" style="--c:2;--r:1" data-i="5" aria-selected="false">業績報告</button></div></div>
+        <div class="tgroup"><span>參考</span><div><button role="tab" style="--c:0;--r:2" data-i="6" aria-selected="false">團隊</button><button role="tab" style="--c:1;--r:2" data-i="7" aria-selected="false">紀錄</button><button role="tab" style="--c:2;--r:2" data-i="8" aria-selected="false">系統</button></div></div>
       </div>
       <div class="browser" role="tabpanel" aria-labelledby="pd-title">
         <div class="chrome"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="addr">CrewZero</span><button class="zoom" type="button" id="pd-zoom">放大看清楚</button></div>
@@ -415,7 +489,7 @@ footer p { margin: 3px 0; }
       </div>
       <div class="panel-desc">
         <h3 id="pd-title">公司現況</h3>
-        <ul id="pd-points"><li>頁頂一排數字：目前目標、本月收入及淨額、付款客戶、待決事項。</li><li>業務路徑一行看到目前在第幾個里程碑，以及下一個對外動作。</li><li>生意模式圖：每一格的假設走到哪一步，由假設、口頭表示到形成依賴。</li></ul>
+        <ul id="pd-points"><li>等你處理的事列在一處，最急的一件可以即時作答。</li><li>運作環顯示 Zero 正在做哪件工作，旁邊寫明有多少項等你決定、交給 Zero 的事有沒有讀。</li><li>業務路徑一行看到目前在第幾個里程碑，以及下一個對外動作。</li></ul>
       </div>
       <p class="stage-note">全部在同一個頁面。每日只需在 AI 對話輸入打開 CrewZero 的指令，先看到公司現況，待決事項也在頁內（寫法見<a href="#tools">怎樣開始</a>）。</p>
     </div>
@@ -424,64 +498,53 @@ footer p { margin: 3px 0; }
   <section class="sec" id="roles" aria-labelledby="h-roles">
     <div class="wrap">
       <div class="sec-head">
-        <p class="eyebrow">Zero 團隊分工</p>
-        <h2 id="h-roles">事情多起來，Zero 按業務路徑分崗位負責。</h2>
-        <p class="lead">公司概覽確認後，Zero 會為業務路徑上的各個里程碑擬出專業崗位，例如「訂戶拓展經理」。崗位由你確認，先做一件啟用任務給你驗收，才正式接手。</p>
-        <p class="sub">下面的生意大腦是幫你想生意的六位成員；這裏的崗位則按你的業務路徑分工，負責把事做出來。</p>
+        <p class="eyebrow">Zero 怎樣做</p>
+        <h2 id="h-roles">每一關，<br class="nb">Zero 先做好功課。</h2>
+        <p class="lead">公司概覽確認後，Zero 按業務路徑上的里程碑，逐件做準備；你驗收和決定。</p>
       </div>
       <div class="split">
         <div>
-          <button class="thumb wide" type="button" data-lb="assets/feat-team.webp" data-cap="Zero 團隊：Zero 統籌在最上，下面是各崗位，每位有頭像、稱號、負責的里程碑和狀態" aria-label="放大：團隊頁"><img src="assets/feat-team.webp" alt="產品畫面：Zero 團隊，Zero 統籌在最上，下面並排三個崗位，分別是已啟用、暫停和待啟用" loading="lazy"></button>
-          <p class="thumb-cap">Zero 團隊：Zero 統籌在最上，下面各崗位同級，每位都有頭像、稱號、負責的里程碑和狀態。</p>
+          <button class="thumb wide" type="button" data-lb="assets/feat-output.webp" data-cap="Zero 的一份產出：要問對方的事、已知事實和出處" aria-label="放大：Zero 的一份產出"><img src="assets/feat-output.webp" alt="產品畫面：Zero 為示範公司準備的跟進要點，列出要問對方的事、已知事實和每項的出處" loading="lazy"></button>
+          <p class="thumb-cap">Zero 的一份產出：要問對方的事、已知事實和出處。</p>
         </div>
         <div>
           <ol class="steps3">
-            <li><span class="n">1</span><div><h3>Zero 擬崗位</h3><p>按你的業務路徑擬出崗位，寫明負責的里程碑、支援的人、必須先問你的事，以及啟用任務。</p></div></li>
-            <li><span class="n">2</span><div><h3>你確認</h3><p>題目放在待決事項，每次顯示 3 題。可按「照 Zero 建議，全部確認」，也可逐題選「由 Zero 承擔」「改名」或「不要這個崗位」。</p></div></li>
-            <li><span class="n">3</span><div><h3>先驗收，再接手</h3><p>每個崗位先做一件啟用任務給你驗收，接受後才正式接手負責的里程碑；退回兩次，Zero 會問你改崗位卡還是取消這個崗位。</p></div></li>
-            <li><span class="n">4</span><div><h3>統籌把關對外產出</h3><p>訊息、報價、提案等會對外的產出，先由 Zero 統籌校對一次；不合格會重寫一次，仍有問題照樣交給你，並寫明要留意的地方。</p></div></li>
+            <li><span class="n">1</span><div><h3>先查資料</h3><p>Zero 讀你的公司紀錄，要查的上網查，寫下出處。查不到而只有你知道的，列成題目問你。</p></div></li>
+            <li><span class="n">2</span><div><h3>寫好今日一頁</h3><p>為下一個對外動作準備：今日做甚麼、怎樣做、怎樣判斷結果。頁內的事實照你的公司紀錄列出，上網查到的附出處。</p></div></li>
+            <li><span class="n">3</span><div><h3>帶數字的另核對一次</h3><p>其他工作的產出，凡帶金額、百分比或日期，Zero 會另外核對一次，逐項列出處；仍有疑問的標「要留意」。</p></div></li>
+            <li><span class="n">4</span><div><h3>你驗收</h3><p>另核對過的產出放在待決事項，按「接受」，或者退回。退回時寫一句原因，Zero 按原因重做。</p></div></li>
           </ol>
-          <p class="rest">中途想加崗位，在頁頂「交給 Zero」寫下，選「想改計劃」；Zero 會整理成確認單給你確認。</p>
+          <p class="rest">想改路線、加里程碑，在頁頂「交給 Zero」寫下，選「想改計劃」。Zero 會擬好選項，由你決定。</p>
         </div>
       </div>
 
-      <h3 class="roles-sub">為甚麼這樣設計</h3>
+      <details class="more why"><summary>為甚麼這樣設計</summary>
       <div class="ind">
-        <div class="card"><h3>只有一層</h3><p>只有 Zero 統籌和各崗位，不設部門，崗位之下也沒有子崗位。你只需要認識幾位隊員，不用管組織圖。</p></div>
-        <div class="card"><h3>先驗收，才接手</h3><p>新崗位先交一件啟用任務，你接受才負責那個里程碑。做得不好，寫一句原因退回，Zero 按原因重做。</p></div>
-        <div class="card"><h3>每件工作交代齊全</h3><p>交給崗位的每件工作都附完整工作說明：目標、範圍、來源、進度、權限、第一步、交付要求和停止條件。</p></div>
-        <div class="card"><h3>步伐由你定</h3><p>標準每日最多 3 件，加速最多 5 件；你按「現在開工」可隨時多做一件；衝刺連續做到需要你決定，或當日做滿 9 件，最長兩星期。每日次數上限只作保險絲。</p></div>
+        <div class="card"><i class="nx-face" style="--c:3;--r:1" aria-hidden="true"></i><h3>一件工作一個 Zero</h3><p>由查資料到寫好都是同一個 Zero 做，不分部門，你不用管組織圖。</p></div>
+        <div class="card"><i class="nx-face" style="--c:2;--r:1" aria-hidden="true"></i><h3>做得不好就退回</h3><p>寫一句原因，Zero 按原因重做，重做的一版會再核對。</p></div>
+        <div class="card"><i class="nx-face" style="--c:3;--r:0" aria-hidden="true"></i><h3>每件工作交代齊全</h3><p>每件工作都附完整說明：目標、範圍、來源、進度、權限、第一步、交付要求和停止條件。</p></div>
+        <div class="card"><i class="nx-face" style="--c:0;--r:1" aria-hidden="true"></i><h3>步伐由你定</h3><p>標準每日最多 3 件，加速最多 5 件；你按「現在開工」可多做一件；衝刺連續做到需要你決定，或當日做滿 9 件，最長兩星期。每日次數上限只作保險絲。</p></div>
       </div>
       <p class="tools-note">衝刺期間，如有超過 10 份產出等你驗收，或兩日沒有收到你的回覆，Zero 會自動暫停，你回覆後自動恢復。</p>
-
-      <h3 class="roles-sub">三個關鍵畫面</h3>
-      <div class="shots3">
-        <div class="card"><button class="thumb" type="button" data-lb="assets/feat-roles.webp" data-cap="待決事項：確認 Zero 崗位，一個按鈕照建議確認，或逐題改名、不要這個崗位" aria-label="放大：確認 Zero 崗位"><img src="assets/feat-roles.webp" alt="產品畫面：確認 Zero 崗位，工房採購專員的崗位卡，列明負責的里程碑、支援的人、必須先問你的事和啟用任務" loading="lazy"></button>
-          <h3>確認崗位</h3><p>一個按鈕照建議確認；想改，逐題選「由 Zero 承擔」「改名」或「不要這個崗位」。</p></div>
-        <div class="card"><button class="thumb" type="button" data-lb="assets/feat-activation.webp" data-cap="驗收啟用任務：附統籌校對結果和草稿全文，接受後崗位才正式接手" aria-label="放大：驗收啟用任務"><img src="assets/feat-activation.webp" alt="產品畫面：驗收啟用任務，訂戶拓展經理交付確認訊息草稿，附統籌校對結果、草稿全文和接受、退回重做兩個選項" loading="lazy"></button>
-          <h3>驗收啟用任務</h3><p>崗位交出啟用任務，附統籌校對結果和草稿全文；你接受，崗位才正式接手。</p></div>
-        <div class="card"><button class="thumb" type="button" data-lb="assets/feat-deliveries.webp" data-cap="今日 Zero 交付（衝刺日示範）：做了幾件、用量、停止原因，要你決定的題排最前" aria-label="放大：今日 Zero 交付"><img src="assets/feat-deliveries.webp" alt="產品畫面：今日 Zero 交付，列出衝刺到期日、今日做了幾件、用量、停止原因，以及要你決定的題和今日產出" loading="lazy"></button>
-          <h3>今日 Zero 交付</h3><p>多件日的一覽：做了幾件、用量和停止原因，要你決定的題排最前。圖為衝刺日。</p></div>
-      </div>
+      </details>
     </div>
   </section>
 
-  <section class="sec" id="brain" aria-labelledby="h-brain">
+  <section class="sec block" style="--blk:#bcd4e8" id="brain" aria-labelledby="h-brain">
     <div class="wrap">
       <div class="sec-head">
         <p class="eyebrow">生意大腦</p>
-        <h2 id="h-brain">六位成員，幫你想生意。</h2>
-        <p class="sub">每張結果卡都可以回應「有用／沒有用／要修改」，Zero 下次工作會參考你的意見。</p>
+        <h2 id="h-brain">卡關的時候，<br class="nb">和 Zero 一起想。</h2>
+        <p class="sub">結果卡可以回應「有用／沒有用／要修改」，Zero 下次工作會參考你的意見。</p>
       </div>
-      <div class="art-frame brain-band"><img src="assets/members.webp" width="1672" height="520" alt="插圖：Zero 團隊六位成員排成一列：體檢員拿聽診器、對打員拿紅藍旗、演練員拿面具、掃描員拿放大鏡、路線員拿地圖、推進員拿小梯，右邊是統籌" loading="lazy"></div>
+      <div class="brain-row"><button class="thumb wide" type="button" data-lb="assets/feat-arena.webp" data-cap="紅藍對打：藍方守、紅方攻、裁判判，逐擊播出" aria-label="放大：紅藍對打"><img src="assets/feat-arena.webp" alt="產品畫面：紅藍對打的擂台，藍方、紅方和裁判在台上，下面是裁判總評" loading="lazy"></button>
       <div class="brain">
-        <div style="--c:var(--c-checkup)"><div class="bh"><i class="badge" aria-hidden="true"></i>生意體檢</div><p>找出生意最弱的環節，以及成本最低的測試。</p></div>
-        <div style="--c:var(--c-wargame)"><div class="bh"><i class="badge" aria-hidden="true"></i>紅藍對打</div><p>讓 Zero 分成正反兩方辯論你的生意方案，再把批評整理成改進建議。</p></div>
-        <div style="--c:var(--c-scenario)"><div class="bh"><i class="badge" aria-hidden="true"></i>情景演練</div><p>Zero 代入對方身份，陪你練習下一次會面。</p></div>
-        <div style="--c:var(--c-opportunities)"><div class="bh"><i class="badge" aria-hidden="true"></i>商機掃描</div><p>上網找政策、資助、時間窗與競爭空隙。</p></div>
-        <div style="--c:var(--c-routes)"><div class="bh"><i class="badge" aria-hidden="true"></i>路線推演</div><p>路線分岔時擬兩至三條路線，先經反方挑戰，再由你選擇。</p></div>
-        <div style="--c:var(--c-pipeline)"><div class="bh"><i class="badge" aria-hidden="true"></i>聯絡人</div><p>客戶、供應或合作方、投資者及顧問，以及跟他們的最新進展；團隊成員的分工在團隊頁。名稱或類別不對，可以更正。</p></div>
-      </div>
+        <div><i class="nx-face" style="--c:0;--r:0" aria-hidden="true"></i><div class="bh">生意體檢</div><p>找出生意最弱的環節（最多三個），以及低成本的測試。</p></div>
+        <div><i class="nx-face" style="--c:1;--r:0" aria-hidden="true"></i><div class="bh">紅藍對打</div><p>藍方守、紅方攻、裁判判，在擂台上逐擊播出。判完即有今日可做的一步；轉強卡寫明會改生意模式圖的，採用後更新那一句。</p></div>
+        <div><i class="nx-face" style="--c:3;--r:0" aria-hidden="true"></i><div class="bh">商機掃描</div><p>上網找政策、資助、時間窗與競爭空隙，每項附出處網址。</p></div>
+        <div><i class="nx-face" style="--c:0;--r:1" aria-hidden="true"></i><div class="bh">路線推演</div><p>紅藍對打完場後，裁判列出可行的路線及推薦，由你選擇。選定後，Zero 擬好怎樣改業務路徑。</p></div>
+        <div><i class="nx-face" style="--c:1;--r:1" aria-hidden="true"></i><div class="bh">聯絡人</div><p>客戶、供應或合作方、投資者及顧問，以及跟他們的最新進展；團隊成員的分工在團隊頁。名稱或類別不對，可以更正。</p></div>
+      </div></div>
     </div>
   </section>
 
@@ -489,37 +552,37 @@ footer p { margin: 3px 0; }
     <div class="wrap">
       <blockquote><small>我們相信</small><span id="h-vision">生意目標是起點，真實發生的事決定下一步。<br>Zero 可以自己動，但不會白做，也不會越權。</span></blockquote>
       <div class="pillars">
-        <div class="card pillar"><img class="pill-img" src="assets/scene-goal.webp" width="1536" height="1024" alt="" loading="lazy"><h3>有目標</h3><p>先問清楚目前目標與里程碑；里程碑只認公司以外真實發生的事，例如簽約、付款、對方書面答覆。</p></div>
-        <div class="card pillar"><img class="pill-img" src="assets/scene-rhythm.webp" width="1536" height="1024" alt="" loading="lazy"><h3>有節奏</h3><p>Zero 按你定的時間自己開工；連續兩個工作日做不出新進展，就停下來問你。</p></div>
-        <div class="card pillar"><img class="pill-img" src="assets/scene-boundary.webp" width="1536" height="1024" alt="" loading="lazy"><h3>有邊界</h3><p>對外發送、花錢、承諾、改路線，一律先問你；Zero 不會代你答應、簽署或付款。</p></div>
-        <div class="card pillar"><img class="pill-img" src="assets/scene-evidence.webp" width="1536" height="1024" alt="" loading="lazy"><h3>有證據</h3><p>只有你的確認或對方的證明才算進展；做好文件只是工作，不等於有人需要。</p></div>
+        <div class="card pillar"><i class="pill-img" style="--img:url(assets/nx-path.webp);--at:100% 0;--zoom:400%" aria-hidden="true"></i><h3>有目標</h3><p>先問清楚目前目標與里程碑；里程碑只認公司以外真實發生的事，例如簽約、付款、對方書面答覆。</p></div>
+        <div class="card pillar"><i class="pill-img" style="--img:url(assets/nx-system.webp);--at:4% 4%;--zoom:250%" aria-hidden="true"></i><h3>有節奏</h3><p>Zero 按你定的時間自己開工；連續兩個工作日沒有你的輸入，也沒有新進展，就停下來問你。</p></div>
+        <div class="card pillar"><i class="pill-img" style="--img:url(assets/nx-pending.webp);--at:7% 60%;--zoom:380%" aria-hidden="true"></i><h3>有邊界</h3><p>對外發送、花錢、承諾、改路線，一律先問你；Zero 不會代你答應、簽署或付款。</p></div>
+        <div class="card pillar"><i class="pill-img" style="--img:url(assets/nx-log.webp);--at:79% 16%;--zoom:270%" aria-hidden="true"></i><h3>有證據</h3><p>只有你的確認或對方的證明才算進展；做好文件只是工作，不等於有人需要。</p></div>
       </div>
     </div>
   </section>
 
-  <section class="sec" id="start" aria-labelledby="h-start" style="background:linear-gradient(180deg, rgba(255,255,255,.02), transparent)">
+  <section class="sec" id="start" aria-labelledby="h-start">
     <div class="wrap">
       <div class="sec-head">
         <p class="eyebrow">怎樣開始</p>
-        <h2 id="h-start">四步開始，每一步的下一步都在畫面上。</h2>
-        <p class="lead">除了第一次裝插件，全程只在 AI 對話與頁面上操作。</p>
+        <h2 id="h-start">四步準備好，<br class="nb">之後每日一起走。</h2>
+        <p class="lead">除了第一次裝插件，全程只在 AI 對話與頁面上操作；每一步的下一步都在畫面上。</p>
       </div>
       <div class="phases">
         <div class="card phase"><span class="pn">第 1 步 · 約 5 分鐘</span>
-          <button class="thumb" type="button" data-lb="assets/step-install.webp" data-cap="安裝後：頁面提示「AI 工具未設定」，按「前往設定」" aria-label="放大：安裝後的畫面"><img src="assets/step-install.webp" alt="" loading="lazy"></button>
-          <h3>安裝</h3><p>先安裝插件（每部電腦一次），再在項目的 AI 對話輸入安裝指令（寫法見下方）；答「好」。每日自動開工可以當場批准，也可以之後到系統分頁開啟。</p>
-          <p class="next"><b>下一步</b>按「前往設定」</p></div>
+          <button class="thumb" type="button" data-lb="assets/step-install.webp" data-cap="安裝後第一次打開：30 秒看懂 CrewZero 怎樣運作，再按「開始設定」" aria-label="放大：安裝後的畫面"><img src="assets/step-install.webp" alt="" loading="lazy"></button>
+          <h3>安裝</h3><p>先安裝插件（每部電腦一次），再在項目的 AI 對話輸入安裝指令（寫法見下方）；答「好」。</p>
+          <p class="next"><b>下一步</b>按「開始設定」</p></div>
         <div class="card phase"><span class="pn">第 2 步 · 約 3 分鐘</span>
           <button class="thumb" type="button" data-lb="assets/step-setup.webp" data-cap="AI 工具設定：按「認證並使用」" aria-label="放大：AI 工具設定"><img src="assets/step-setup.webp" alt="" loading="lazy"></button>
-          <h3>設定 AI 工具</h3><p>按「前往設定」，再按「認證並使用」；系統逐項檢查，全部通過就可以告訴 Zero。</p>
+          <h3>設定 AI 工具</h3><p>選擇電腦上已登入的 Claude Code，按「認證並使用」；系統逐項檢查，全部通過就可以告訴 Zero。</p>
           <p class="next"><b>下一步</b>按「告訴 Zero」</p></div>
         <div class="card phase"><span class="pn">第 3 步 · 第一日</span>
           <button class="thumb" type="button" data-lb="assets/step-intake.webp" data-cap="告訴 Zero：和 Zero 一起想，由一句構思開始，分五步填好生意模式圖" aria-label="放大：告訴 Zero 畫面"><img src="assets/step-intake.webp" alt="" loading="lazy"></button>
           <h3>告訴 Zero 與校對</h3><p>先用一句話說說你想做的生意，寫得粗略也可以，也可附上計劃書等文件；Zero 分五步和你一起想，逐格填上生意模式圖。之後 Zero 擬好公司概覽，你校對、整頁確認。</p>
-          <p class="next"><b>下一步</b>驗收第一份產出</p></div>
+          <p class="next"><b>下一步</b>在系統分頁開啟每日自動開工</p></div>
         <div class="card phase"><span class="pn">第 4 步 · 每日</span>
           <button class="thumb" type="button" data-lb="assets/feat-pending.webp" data-cap="待決事項：要你決定的事逐項列出，可以作答或暫緩" aria-label="放大：待決事項"><img src="assets/feat-pending.webp" alt="" loading="lazy"></button>
-          <h3>每日打開</h3><p>你批准後，只要電腦開着並已打開 CrewZero，Zero 按你定的時間開工；你每日在 AI 對話輸入打開 CrewZero 的指令（見下方），看上次離開之後發生了甚麼，回答等你的問題。有新進展就在頁頂「交給 Zero」寫下：發生了一件事直接寫；想請 Zero 做一件事或想改計劃，可以選類型。想先傾一傾，可以輸入「和 Zero 討論」，Zero 先讀公司現況，傾完把結論交給 Zero 跟進，你同意才會交；有會議逐字稿要整理成會議紀錄，直接說「轉會議紀錄」。</p>
+          <h3>每日打開</h3><p>你批准後，Zero 按你定的時間開工，只要電腦開着並已打開 CrewZero。你每日在 AI 對話輸入打開 CrewZero 的指令（見下方），看上次離開之後發生了甚麼，回答等你的問題。想先傾一傾，可以輸入「和 Zero 討論」；傾完的結論，你同意才會交給 Zero 跟進。</p>
           <p class="next"><b>下一步</b>看公司現況</p></div>
       </div>
       <div class="tools" id="tools">
@@ -537,18 +600,19 @@ footer p { margin: 3px 0; }
         <h2 id="h-faq">用之前，你可能想知道。</h2>
       </div>
       <div class="facts">
-        <div class="card"><h3>AI 工具用量</h3><ul><li>Zero 工作用你自己的 Claude Code 帳戶額度。</li><li>標準每日最多做 3 件，可在系統分頁改為加速或衝刺；每日開工次數另設保險絲（標準 40 次、加速 50 次、衝刺 80 次），只用來防止失控，每件工作都有時限。</li><li>今日用量會顯示 Zero 今日工作了多少次，其中校對幾次。</li><li>系統分頁列出每次開工的時間、用時與結果。</li></ul></div>
+        <div class="card"><h3>AI 工具用量</h3><ul><li>Zero 工作用你自己的 Claude Code 帳戶額度。</li><li>標準每日最多做 3 件，可在系統分頁改為加速或衝刺；每日啟動 AI 工具的次數另設保險絲（標準 40 次、加速 50 次、衝刺 80 次），只用來防止失控，每件工作都有時限。</li><li>今日用量會顯示 Zero 今日工作了多少次，其中另核對幾次。</li><li>系統分頁列出最近十次工作的時間與結果。</li></ul></div>
         <div class="card"><h3>資料去了哪裏</h3><ul><li>公司紀錄存放在你項目內的 crewzero 資料夾。</li><li>Zero 工作時，相關內容經 Claude Code 送到其服務供應商 Anthropic 處理；商機掃描等工作會上網讀取公開資料。</li><li>CrewZero 不會把你的資料發送給其他人。</li></ul></div>
-        <div class="card"><h3>想停下來，或者出錯</h3><ul><li>連續兩個工作日做不出新進展，Zero 會停下來問你，你可以選擇暫停。</li><li>不想 Zero 自動開工：到系統分頁按「停止自動開工」，隨時可以再開啟；系統分頁也可以暫停或恢復 Zero，團隊分頁可以單獨暫停某個崗位。</li><li>工作出錯會寫明原因，可按「重試」。完全移除：在生意資料夾的 AI 對話說「照 crewzero/START-HERE.md 移除 CrewZero」，AI 工具會逐項列出要移除的東西，你答「好」才做；想保留公司資料，先把 crewzero/data/ 複製到別處。詳細步驟見 <a href="https://github.com/Adamchanadam/crewzero#關閉及移除">GitHub 說明頁</a>。</li></ul></div>
+        <div class="card"><h3>想停下來，或者出錯</h3><ul><li>連續兩個工作日沒有你的輸入，也沒有新進展，Zero 會暫停，問你要不要繼續。</li><li>不想 Zero 自動開工：到系統分頁按「停止自動開工」，隨時可以再開啟；系統分頁也可以暫停或恢復 Zero。</li><li>工作出錯會寫明原因，可按「重試」。完全移除：在生意資料夾的 AI 對話說「照 crewzero/START-HERE.md 移除 CrewZero」，AI 工具會逐項列出要移除的東西，你答「好」才做；想保留公司資料，先把 crewzero/data/ 複製到別處。詳細步驟見 <a href="https://github.com/Adamchanadam/crewzero#關閉及移除">GitHub 說明頁</a>。</li></ul></div>
       </div>
     </div>
   </section>
 
   <section class="final" aria-labelledby="h-final">
     <div class="wrap">
-      <img class="final-art" src="assets/scene-ready.webp" width="1536" height="1024" alt="插圖：Zero 團隊排好隊，準備開工" loading="lazy">
+      <i class="crew" aria-hidden="true"></i>
       <p class="eyebrow">準備好了？</p>
-      <h2 id="h-final">裝好插件，今晚就開工。</h2>
+      <h2 id="h-final">第一關，由一句構思開始。</h2>
+      <p class="lead">設定好 AI 工具、確認公司概覽、開啟自動開工之後，電腦和 CrewZero 開着，Zero 就按你定的時間開工。</p>
       <div class="cta" style="justify-content:center"><a class="btn primary" href="#tools">看安裝方法</a><a class="btn" href="https://github.com/Adamchanadam/crewzero">GitHub 原始碼</a></div>
     </div>
   </section>
@@ -564,18 +628,17 @@ footer p { margin: 3px 0; }
 <script>
 (function () {
   var P = [
-    ['待決事項', 'assets/feat-pending.webp', ['要你決定的事逐項列出，並估計要用多少時間；每項可以作答或暫緩。', '確認單、問題和驗收 Zero 產出都在這裏；問題每次顯示三題，每題附 Zero 建議與理由。', '不再需要回答的題收在「已收起」，寫明誰收起及原因，可以取回再答；已由新確認單取代的，會連到新單。']],
-    ['真實進展', 'assets/feat-inputs.webp', ['交給 Zero 的每件事按月列出，可打開回饋卡看 Zero 收到甚麼、改了甚麼。', '發現有錯，在回饋卡按「更正這次輸入」，可以撤回、改日期或改類型。', 'Zero 近期交付及 Zero 的工作一覽：每件做了甚麼、何時交付。']],
+    ['待決事項', 'assets/feat-pending.webp', ['要你決定的事逐項列出，並估計要用多少時間；每項可以作答或暫緩。', '確認單、問題和驗收 Zero 產出都在這裏；問題每次顯示三題，每題附 Zero 建議與理由。', '兩個或以上的里程碑都有下一個對外動作時，可以選 Zero 先為哪一個準備。', '不再需要回答的題收在「已收起」，寫明誰收起及原因，可以取回再答；已由新確認單取代的，會連到新單。']],
     ['公司概覽', 'assets/feat-company.webp', ['開局：和 Zero 一起想，由一句構思開始，分五步填好生意模式圖；可附上計劃書等文件。', '校對：第一屏三題、按一下改、拖動排序、整頁確認。', '重新擬定公司概覽時，舊概覽中有進度的內容逐項由你決定保留、併入新概覽或歸檔；沒有進度的直接歸檔，之後可以在業務路徑取回。']],
-    ['公司現況', 'assets/overview-1440.webp', ['頁頂一排數字：目前目標、本月收入及淨額、付款客戶、待決事項。', '業務路徑一行看到目前在第幾個里程碑，以及下一個對外動作。', '生意模式圖：每一格的假設走到哪一步，由假設、口頭表示到形成依賴。']],
-    ['生意大腦', 'assets/feat-brain.webp', ['六項：生意體檢、紅藍對打、情景演練、商機掃描、路線推演、聯絡人。', '聯絡人：每個對象走到哪一步（未接觸、口頭表示、實際行動、付出成本、形成依賴）；名稱或類別不對，可按「更正」。新的對象由 Zero 整理；需要你決定的會放在確認單，可能與已有聯絡人重複時會先問你。', '每張結果卡可回應「有用／沒有用／要修改」，Zero 下次工作會參考你的意見。']],
-    ['業務路徑', 'assets/feat-path.webp', ['業務路徑圖與時間線：已確認、試行、Zero 建議及已撤的路線分開顯示。', '未來兩星期的日程可切換清單或月曆。', '工作可以標為完成或取消，事後可以還原；里程碑可以停做，Zero 不再為它出題或安排工作，還原後回復。', '目標日和「你要做」的日期可以直接改。']],
-    ['業績報告', 'assets/feat-money.webp', ['每月收入、支出、淨額、付款客戶及回頭客一覽，附最近六個月走勢。', '可以自己記一筆、匯入紀錄檔，或把收據交給 Zero，經確認單入帳。', '每筆紀錄可以修改、記退款、作廢或取消作廢；匯入錯了可以撤銷整批。']],
-    ['團隊', 'assets/feat-team.webp', ['Zero 團隊：最上面是 Zero 統籌，下面各崗位同級，每位有頭像、稱號、負責的里程碑、做法、知識背景及出處。', '崗位分待啟用、已啟用和暫停；待啟用的崗位有驗收啟用任務的入口，每個崗位都可以暫停或恢復，也可以請 Zero 重新擬崗位。', '團隊成員：共同創辦人、全職、兼職和外判成員各自負責哪個里程碑；成員離開後，名下未完成的工作可以改派。']],
-    ['紀錄', 'assets/feat-log.webp', ['決定、全部事件、全部工作三個篩選與搜尋。', '每個決定可展開 Zero 原建議與之後做了甚麼。']],
-    ['系統', 'assets/feat-system.webp', ['自動開工：自己開關，改頻率、時間和每週訪問日。', '每日做多少件：標準、加速、衝刺三檔，各附估計的每日 Zero 工作次數。', '今日用量：今日 Zero 工作次數，其中校對幾次；每日上限只作保險絲。', '最近 Zero 工作：每次開工的時間、由排程還是由你觸發、結果如何。', 'AI 工具設定、Zero 現況、健康提示，以及暫停或恢復 Zero。']]
+    ['公司現況', 'assets/overview-1440.webp', ['等你處理的事列在一處，最急的一件可以即時作答。', '運作環顯示 Zero 正在做哪件工作，旁邊寫明有多少項等你決定、交給 Zero 的事有沒有讀。', '業務路徑一行看到目前在第幾個里程碑，以及下一個對外動作。']],
+    ['生意大腦', 'assets/feat-brain.webp', ['五項：生意體檢、紅藍對打、商機掃描、路線推演、聯絡人。', '聯絡人：每個對象走到哪一步（未接觸、口頭表示、實際行動、付出成本、形成依賴）；名稱或類別不對，可按「更正」。新的對象由 Zero 整理；需要你決定的會放在確認單，可能與已有聯絡人重複時會先問你。', '結果卡可以回應「有用／沒有用／要修改」，Zero 下次工作會參考你的意見。']],
+    ['業務路徑', 'assets/feat-path.webp', ['可以分多條線，每個里程碑寫明屬哪條線、要等哪一個先完成；可以改先後，改錯可還原。', '有路線圖及時間線兩個看法，未來兩星期的日程列成清單。', '工作可以標為完成或取消，事後可以還原；里程碑可以停做，Zero 不再為它出題或安排工作，還原後回復。', '目標日和「你要做」的日期可以直接改。']],
+    ['業績報告', 'assets/feat-money.webp', ['每月收入、支出、淨額、付款客戶一覽，附最近六個月的收支圖。', '可以自己記一筆，或把收據交給 Zero，經確認單入帳。', '每筆紀錄可以修改、記退款、作廢或取消作廢。']],
+    ['團隊', 'assets/feat-team.webp', ['團隊成員：共同創辦人、全職、兼職和外判成員，各自負責哪個里程碑；狀態不對可以自己改，離開後可以標示。', '工作看板：每件工作做到哪裏，可以只看你要做的或 Zero 做的，也可以按里程碑篩選。']],
+    ['紀錄', 'assets/feat-log.webp', ['輸入清單、決定、全部事件、全部工作四個看法，可以搜尋。', '在輸入清單打開一次輸入，看 Zero 收到甚麼、改了甚麼；發現有錯，可以撤回、改日期或改類型。', '每個決定可展開 Zero 原建議與之後做了甚麼。']],
+    ['系統', 'assets/feat-system.webp', ['自動開工：自己開關，改頻率、時間和每週訪問日。', '每日做多少件：標準、加速、衝刺三檔，各附估計的每日 Zero 工作次數。', '今日用量：今日 Zero 工作次數，其中另核對幾次；每日上限只作保險絲。', '最近 Zero 工作：每次開工的時間、由排程還是由你觸發、結果如何。', 'AI 工具設定、Zero 現況、健康提示，以及暫停或恢復 Zero。']]
   ];
-  var cur = 3, tabs = [].slice.call(document.querySelectorAll('[role=tab]'));
+  var cur = 2, tabs = [].slice.call(document.querySelectorAll('[role=tab]'));
   var img = document.getElementById('pd-img'), title = document.getElementById('pd-title'), pts = document.getElementById('pd-points');
   function show(i, focus) {
     cur = i;
@@ -585,9 +648,9 @@ footer p { margin: 3px 0; }
   }
   tabs.forEach(function (t) {
     t.addEventListener('click', function () { show(+t.dataset.i); });
-    t.addEventListener('keydown', function (e) { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); show((cur + (e.key === 'ArrowRight' ? 1 : 9)) % 10, true); } });
+    t.addEventListener('keydown', function (e) { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); show((cur + (e.key === 'ArrowRight' ? 1 : P.length - 1)) % P.length, true); } });
   });
-  show(3);
+  show(2);
 
   var lb = document.getElementById('lb'), lbImg = document.getElementById('lb-img'), lbCap = document.getElementById('lb-cap'), list = [], at = 0, back = null;
   function open(items, i, from) { list = items; at = i; back = from; render(); lb.hidden = false; document.body.style.overflow = 'hidden'; document.getElementById('lb-close').focus(); }

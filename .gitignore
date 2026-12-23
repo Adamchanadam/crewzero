@@ -1,15 +1,14 @@
 # CrewZero 倉庫：只放程式、測試、文件、介紹頁
 # 真實資料、示範資料、其他公司嘅模擬與試驗（唔外傳）
-prototypes/proofread/data/
-prototypes/proofread/data-*/
-prototypes/proofread/demo-data/
-prototypes/value-trial-*/
+app/data/
+app/data-*/
+app/demo-data/
 sim/
 # 舊版本備份（體積大，喺本機）
 backups/
 # 設計稿與截圖原檔（體積大，喺本機）
-prototypes/proofread/mockups/
-prototypes/proofread/screenshots/
+app/mockups/
+app/screenshots/
 docs/plan/brand-characters/**/*.png
 # 舊版規劃書與測試紀錄（內有其他公司試驗內容）
 docs/plan/archive/
@@ -25,4 +24,4 @@ docs/brief/FOUNDER-METHOD-closed-loop-2026-10-27.md
 docs/plan/DESIGN-product-completion-2026-10-28.md
 docs/plan/PLAN-clay-team-ui-next-2026-10-30.md
 docs/plan/startup-os-PLAN.md
-prototypes/proofread/PROTOTYPE-HANDOFF.md
+app/PROTOTYPE-HANDOFF.md
