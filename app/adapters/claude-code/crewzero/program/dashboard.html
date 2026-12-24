@@ -1286,6 +1286,7 @@ body[data-tab="overview"] #orbit-head.ph{display:flex;flex-wrap:wrap;gap:6px 16p
   if (/[?&]from=(start|answer)(&|$)/.test(location.search)) V.wgLand = true;   // 由開場頁或作答頁帶入：第一次畫好即捲到「現在到哪裏」
   if (/[?&]f=work(&|$)/.test(location.search)) V.log.list = 'tasks';
   else if (/[?&]f=inputs(&|$)/.test(location.search)) V.log.list = 'inputs';
+  else if (/[?&]f=meetings(&|$)/.test(location.search)) V.log.list = 'meetings';
   V.paused = DESK.paused();
   DESK.provide();
 
@@ -2706,18 +2707,50 @@ body[data-tab="overview"] #orbit-head.ph{display:flex;flex-wrap:wrap;gap:6px 16p
     if (s.button === 'answer' && v.packId) acts.append(h('a', { class: 'btn primary', href: '/#/ask/' + v.packId }, N.t('openSheetN', { n: s.open })));
     // J9-9（2026-12-03 第 3 日；N-073）：未能處理的一件在紀錄頁亦有重試鍵（與首頁「未能處理」一行同一接口；只在本機頁面，手機頁面伺服器亦拒收）
     var retry = DESK.retryControl(v); if (retry) acts.append(retry);
-    acts.append(h('a', { class: 'btn', href: '/#/feedback/' + v.id, 'data-feedback': v.id, onclick: function () { try { sessionStorage.setItem('crewzero-feedback-return', JSON.stringify({ href: DESK.href.inputs, id: v.id })); } catch (e) { } } }, N.ui.recFeedback || N.ui.inFeedback));
+    // 需求 P12：會議紀錄分類的一行多一粒「打開會議紀錄」；由這裏打開回饋卡，返回掣回到會議紀錄分類
+    var mtgList = V.log.list === 'meetings' && v.meeting, back = mtgList ? MTG_HREF : DESK.href.inputs;
+    if (mtgList) acts.append(h('button', { type: 'button', class: 'btn', 'data-mtg-open': v.id, onclick: function () { openMeeting(v); } }, D.mtgOpen));
+    acts.append(h('a', { class: 'btn', href: '/#/feedback/' + v.id, 'data-feedback': v.id, onclick: function () { try { sessionStorage.setItem('crewzero-feedback-return', JSON.stringify({ href: back, id: v.id })); } catch (e) { } } }, N.ui.recFeedback || N.ui.inFeedback));
     // 兩個日子：「交給 Zero」一定寫；交入時選了日期才寫「發生」（沒有選的是收件當日，屬假定，不寫）
     var dates = h('div', { class: 'in-dates' }, v.dateChosen ? h('span', null, D.inHappened + ' ', h('b', null, md(v.dateChosen))) : null, v.receivedAt ? h('span', null, D.inGiven + ' ', h('b', null, when(v.receivedAt))) : null);
-    return h('li', { 'data-input': v.id, 'data-state': s.code }, DESK.inputTag(v), h('div', { class: 'tt' }, h('b', null, DESK.inputTitle(v), v.source === 'chat' ? [' ', tag(N.ui.inFromChat, 'mine')] : null), h('small', null, DESK.inputLine(v)), s.code === 'failed' || s.retryQueued || s.retrying ? h('small', { class: 'in-times' }, DESK.inputTimes(v)) : null, v.files.length ? DESK.attachList(v) : null), dates, acts);
+    return h('li', { 'data-input': v.id, 'data-state': s.code }, DESK.inputTag(v), h('div', { class: 'tt' }, h('b', null, V.log.list === 'meetings' && v.meeting ? mtgTitle(DESK.inputTitle(v)) : DESK.inputTitle(v), v.source === 'chat' ? [' ', tag(N.ui.inFromChat, 'mine')] : null, V.log.list === 'meetings' && v.meeting && v.meeting.unsure ? [' ', tag(D.mtgUnsure, 'warn')] : null), h('small', null, DESK.inputLine(v)), s.code === 'failed' || s.retryQueued || s.retrying ? h('small', { class: 'in-times' }, DESK.inputTimes(v)) : null, v.files.length ? DESK.attachList(v) : null), dates, acts);
   }
-  function inputsPanel() {
-    var all = (V.data.inputs || {}).all || [], months = [];
+  // 需求 P12：會議紀錄分類沿用輸入清單的畫法，先篩出 meeting 一欄才分組及計件數
+  var MTG_HREF = DESK.href.meetings;   // 網址只在 names.js pageHref 定義
+  var MTG_LEGEND = /^>\s*⚠️?\s*不肯定，請核對（共\s*\d+\s*處）/m;   // 與 run.mjs MINUTE_LEGEND 同一規則（log-meetings-test 用同一批例子驗兩邊）
+  var mtgSeq = 0;
+  // 會議紀錄分類每行只顯示會議主題：去掉「發生了一件事（…）：會議紀錄：」及「講者對照」之後的字；認不出就照原標題
+  function mtgTitle(t) { var s = String(t || ''), m = /^發生了一件事（[^）]*）：會議紀錄：([\s\S]*)$/.exec(s), body = m ? m[1].split(/\s*講者對照[:：]/)[0].trim() : s; return body || s; }
+  // 打開會議紀錄：按掣時才逐份讀候選附件（原附件網址，同源），回應成功而且有標示行才算；一份即排版顯示，兩份或以上列檔名給人揀，一份都沒有寫明原因，不自動改開其他附件
+  function openMeeting(v) {
+    var seq = ++mtgSeq, box = h('div', { id: 'mtg-view' }, h('p', { class: 'muted' }, D.mtgLoading)), files = (v.meeting && v.meeting.files) || [];
+    var nameOf = function (n) { var f = (v.files || []).filter(function (x) { return x.n === n; })[0]; return f ? f.name : ''; };
+    var url = function (n) { return '/api/input-file?id=' + encodeURIComponent(v.id) + '&n=' + n; };
+    modal(D.mtgTitle, box, true);
+    var show = function (one) {
+      if (seq !== mtgSeq || !document.body.contains(box)) return;
+      box.textContent = '';
+      box.append(h('p', { class: 'small muted' }, h('b', null, one.name), '　' + D.mtgAsGiven + '　', h('a', { href: url(one.n), download: one.name }, D.mtgDownload)),
+        window.SOS_MD ? window.SOS_MD(one.text) : h('pre', { class: 'file' }, one.text));
+    };
+    Promise.all(files.map(function (n) {
+      return fetch(url(n), { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) { return MTG_LEGEND.test(t || '') ? { n: n, name: nameOf(n), text: t } : null; }).catch(function () { return null; });
+    })).then(function (got) {
+      if (seq !== mtgSeq || !document.body.contains(box)) return;
+      var okList = got.filter(Boolean);
+      box.textContent = '';
+      if (okList.length === 1) return show(okList[0]);
+      if (!okList.length) return box.append(h('p', null, D.mtgNoFile), h('p', null, h('a', { class: 'btn', href: '/#/feedback/' + v.id, 'data-feedback': v.id, onclick: function () { try { sessionStorage.setItem('crewzero-feedback-return', JSON.stringify({ href: MTG_HREF, id: v.id })); } catch (e) { } } }, N.ui.recFeedback || N.ui.inFeedback)));
+      box.append(h('p', null, D.mtgPick), h('div', { class: 'acts' }, okList.map(function (one) { return h('button', { type: 'button', class: 'btn', 'data-mtg-pick': String(one.n), onclick: function () { show(one); } }, one.name); })));
+    });
+  }
+  function inputsPanel(list) {
+    var mtg = list === 'meetings', all = ((V.data.inputs || {}).all || []).filter(function (v) { return !mtg || !!v.meeting; }), months = [];
     var open = all.filter(function (v) { return IN_UNFINISHED.indexOf(v.status.code) >= 0; }), done = all.filter(function (v) { return IN_UNFINISHED.indexOf(v.status.code) < 0; });
     done.forEach(function (v) { var k = String(v.receivedAt || '').slice(0, 7), g = months[months.length - 1]; if (!g || g.k !== k) { g = { k: k, list: [] }; months.push(g); } g.list.push(v); });
-    return h('section', { class: 'panel', id: 'in-inbox' }, DESK.logFilters('inputs'), h('div', { class: 'ph' }, h('h2', null, D.inbox)),
-      h('p', { class: 'small muted' }, D.recNote),
-      all.length ? null : h('p', { class: 'empty' }, D.recNone),
+    return h('section', { class: 'panel', id: 'in-inbox' }, DESK.logFilters(mtg ? 'meetings' : 'inputs'), h('div', { class: 'ph' }, h('h2', null, mtg ? D.logMeetings : D.inbox)),
+      h('p', { class: 'small muted' }, mtg ? D.mtgNote : D.recNote),
+      all.length ? null : h('p', { class: 'empty' }, mtg ? D.mtgNone : D.recNone),
       open.length ? h('div', { id: 'in-unfinished' }, h('h3', { class: 'in-group' }, D.inUnfinished, ' ', h('small', { class: 'muted' }, d('inUnfinishedNote', { n: open.length }))), h('ul', { class: 'recent' }, open.map(inputRow))) : null,
       months.length ? h('div', { id: 'in-done' }, h('h3', { class: 'in-group' }, D.inDoneGroup, ' ', h('small', { class: 'muted' }, D.inDoneNote)), months.map(function (g, i) {
         var y = g.k.slice(0, 4), m = Number(g.k.slice(5, 7));
@@ -2789,7 +2822,7 @@ body[data-tab="overview"] #orbit-head.ph{display:flex;flex-wrap:wrap;gap:6px 16p
   /* ---------- 分頁：紀錄 ---------- */
   function pageLog() {
     var x = V.data, L = V.log;
-    if (L.list === 'inputs') return [inputsPanel()];
+    if (L.list === 'inputs' || L.list === 'meetings') return [inputsPanel(L.list)];
     var src = L.list === 'events' ? x.events.map(function (e) { return { at: e.at, who: e.actor === 'zero' || e.actor === 'ai' ? D.logAI : e.actor === 'founder' ? D.logYou : e.actor === 'shell' ? D.system : '', type: e.type, text: e.title }; })
       : x.tasks.map(function (t) { return { at: t.updatedAt, who: t.teammate || (t.adhoc ? '臨時' : ''), type: t.recentlyCancelled ? 'cancelled' : t.column, text: t.title + '（' + (D['col_' + t.column] || (t.recentlyCancelled ? N.ui.f02CancelledShort : '')) + (t.milestone ? ' · ' + t.milestone : '') + '）' }; });
     var types = {}; src.forEach(function (r) { types[r.type] = 1; });

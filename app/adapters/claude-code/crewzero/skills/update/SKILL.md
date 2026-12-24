@@ -12,7 +12,7 @@ CrewZero 插件入面嘅更新指令（只係轉接層，核心係程式資料�
 
 ## 指令叫法
 
-第一版只支援 Claude Code：安裝 `/crewzero:install`；打開 CrewZero（每日入口）`/crewzero:dashboard`；和 Zero 討論 `/crewzero:discuss`；更新 `/crewzero:update`。
+第一版只支援 Claude Code：安裝 `/crewzero:install`；打開 CrewZero（每日入口）`/crewzero:dashboard`；和 Zero 討論 `/crewzero:discuss`；轉會議紀錄 `/crewzero:minutes`；更新 `/crewzero:update`。
 
 相關插件指令只供 Zero 使用，不交給創辦人；只有代做失敗時，才請創辦人到 AI 工具的插件設定更新 CrewZero，完成後再說「更新 CrewZero」。
 
@@ -35,7 +35,7 @@ CrewZero 插件入面嘅更新指令（只係轉接層，核心係程式資料�
 
 2. **寫入之前一定要停**：用白話講版本會更新、舊版會先備份（只保留最近兩個版本的備份，較舊的會清走）、公司資料不會改動，再問「好嗎？」。然後停，等創辦人答。冇答「好」（或者同樣明確嘅同意）就唔好做任何寫入。
 3. 創辦人答「好」之後執行：`node "<程式>/update.mjs" "<項目根>" --apply`
-   - 結束碼 0：更新完成，照命令印出嘅結果用一兩句話講（新版本號、公司資料沒有改動），再講下一步係打開 CrewZero（`/crewzero:dashboard`）；舊版嘅 `desk` 指令已經取消，之後只用呢個入口，想傾生意問題就講「和 Zero 討論」。
+   - 結束碼 0：更新完成，照命令印出嘅結果用一兩句話講（新版本號、公司資料沒有改動），再講下一步係打開 CrewZero（`/crewzero:dashboard`）；舊版嘅 `desk` 指令已經取消，之後只用呢個入口，想傾生意問題就講「和 Zero 討論」；有會議逐字稿要整理成會議紀錄，輸入 `/crewzero:minutes`。
    - 結束碼 4：Zero 啱啱開始咗工作，命令冇改任何檔；講一句，請創辦人遲啲再試。
    - 其他：更新未完成。命令會自己由備份還原，照佢印出嘅內容用白話講清楚：係咪已經還原、公司資料冇改動、原因係乜同下一步點做（見「命令出錯時點講」）。唔好自己改檔或者刪嘢。
 

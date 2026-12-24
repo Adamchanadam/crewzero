@@ -403,13 +403,13 @@
 
   // 紀錄：四個清單（輸入清單、決定、全部事件、全部工作）同一個外形。由 build9.mjs 放入 nx.js 的 #LOG#。
   // 全部事件、全部工作：用 /api/dashboard 已有的資料按日重排（原有搜尋、類型照留，加「誰做」、搜尋不分大小寫、一次 30 件）；輸入清單、決定：原有元素改排法。
-  var LF = { q: '', who: '', type: '', n: 30, list: '' }, LNAME = { inputs: '輸入清單', decisions: '決定', events: '全部事件', work: '全部工作' }, LSAY = { inputs: '你交給 Zero 的每一件事，去到哪一步。', decisions: '每次確認都會記下：Zero 原本建議、你的答案，以及 Zero 隨後的工作。', events: '公司發生過的事，由新到舊。', work: '每件工作最後一次更新，由新到舊。' };
+  var LF = { q: '', who: '', type: '', n: 30, list: '' }, LNAME = { inputs: '輸入清單', meetings: '會議紀錄', decisions: '決定', events: '全部事件', work: '全部工作' }, LSAY = { inputs: '你交給 Zero 的每一件事，去到哪一步。', meetings: '你在 AI 工具用「轉會議紀錄」交給 Zero 的會議。靠會議紀錄檔頂部的標示行辨認；認不出的仍在「輸入清單」。', decisions: '每次確認都會記下：Zero 原本建議、你的答案，以及 Zero 隨後的工作。', events: '公司發生過的事，由新到舊。', work: '每件工作最後一次更新，由新到舊。' };
   function dayName(d) { var n = gap(d, today0()); return n === 0 ? '今日' : n === 1 ? '昨日' : cmd(d); }
   function log() {
     var bar = $('#log-filters'), app = $('#app'); if (!bar || !app) return; var old1 = bar.closest('.panel'); if (old1) old1.before(bar); var on = $('[aria-current]', bar), cur1 = on ? on.dataset.logf : 'events'; if (LF.list !== cur1) LF = { q: '', who: '', type: '', n: 30, list: cur1 };
     var top = $('.nx-logtop', app); if (!top || !top.contains(bar)) { if (top) top.remove(); top = el('section', 'nx-logtop', '<h2></h2><p></p><div class="nx-ltools"></div>'); bar.before(top); $('p', top).after(bar); bar.classList.add('nx-ltabs'); }
     set($('h2', top), LNAME[cur1]); set($('p', top), LSAY[cur1]); app.dataset.list = cur1;
-    if (cur1 === 'events' || cur1 === 'work') feed(top, cur1); else if (cur1 === 'inputs') inputs(); else decisions(top);
+    if (cur1 === 'events' || cur1 === 'work') feed(top, cur1); else if (cur1 === 'inputs' || cur1 === 'meetings') inputs(cur1); else decisions(top);
   }
   function searchBox(T, say) { var i = $('input', T); if (!i) { i = el('input'); i.type = 'search'; i.placeholder = say; i.setAttribute('aria-label', say); i.value = LF.q; i.oninput = function () { LF.q = i.value; LF.n = 30; log(); }; T.prepend(i); } return i; }
   function feed(top, list) {
@@ -429,7 +429,7 @@
     if (!hit.length) { var nil = el('p', 'nx-lnil'); nil.textContent = (q || LF.who || LF.type ? '沒有符合的紀錄。' : '未有紀錄。') + (oldSay ? oldSay + '。' : ''); if (oldSay) nil.id = 'log-older'; F.append(nil); }
     var f = el('div', 'nx-more', '<span></span><button type="button">再看 30 件</button>'); if (hit.length) { var all = shown.length === hit.length, sp = $('span', f); sp.textContent = '列出 ' + shown.length + ' 件，共 ' + hit.length + ' 件' + (oldSay && all ? '；' + oldSay : ''); if (oldSay && all) sp.id = 'log-older'; if (all) $('button', f).remove(); else $('button', f).onclick = function () { LF.n += 30; log(); }; F.append(f); }
   }
-  function inputs() { var P = $('#in-inbox'); if (!P) return; P.classList.add('nx-linbox'); var h = $('.ph', P); if (h) h.classList.add('nx-off2'); $$(':scope>p.small', P).forEach(function (p) { p.classList.add('nx-off2'); }); var T = $('.nx-ltools'); searchBox(T, '搜尋交給 Zero 的事'); var q = LF.q.trim().toLowerCase(), n = 0; $$('li[data-input]', P).forEach(function (l) { var ok = !q || tx(l).toLowerCase().indexOf(q) >= 0; l.classList.toggle('nx-hide2', !ok); if (ok) n++; if (ok && q) { var d = l.closest('details'); if (d && !d.open) d.open = true; } }); var z = $('.nx-lnil', P); if (!n && q) { if (!z) P.append(el('p', 'nx-lnil', '沒有符合的紀錄。')); } else if (z) z.remove(); }
+  function inputs(list) { var P = $('#in-inbox'); if (!P) return; P.classList.add('nx-linbox'); var h = $('.ph', P); if (h) h.classList.add('nx-off2'); $$(':scope>p.small', P).forEach(function (p) { p.classList.add('nx-off2'); }); var T = $('.nx-ltools'); searchBox(T, list === 'meetings' ? '搜尋會議' : '搜尋交給 Zero 的事'); var q = LF.q.trim().toLowerCase(), n = 0; $$('li[data-input]', P).forEach(function (l) { var ok = !q || tx(l).toLowerCase().indexOf(q) >= 0; l.classList.toggle('nx-hide2', !ok); if (ok) n++; if (ok && q) { var d = l.closest('details'); if (d && !d.open) d.open = true; } }); var z = $('.nx-lnil', P); if (!n && q) { if (!z) P.append(el('p', 'nx-lnil', '沒有符合的紀錄。')); } else if (z) z.remove(); }
   function decisions(top) {
     var app = $('#app'), T = $('.nx-ltools', top), g = $(':scope>p.guide', app), tabs = $(':scope>.tabs.logf', app); if (g) g.classList.add('nx-off2'); if (tabs && tabs.parentNode !== T) { $$('.tabs', T).forEach(function (x) { x.remove(); }); T.append(tabs); } searchBox(T, '搜尋決定');
     // 每日一組：日子在左，當日的作答在右
@@ -623,7 +623,7 @@
     return { spec: spec, ring: ring, warm: warm };
   })();
 
-  // 紅藍對打「直播樣板」（2026-12-17；計劃由 agy Gemini 4 Neon 出，收據在 %LOCALAPPDATA%\agy_stage\wg-live-out）。由 build9.mjs 放入 nx.js 的 #LIVE#。
+  // 紅藍對打「直播樣板」（2026-12-17）。由 build9.mjs 放入 nx.js 的 #LIVE#。
   // 只讀 /api/debate、/api/debate/match、/api/dashboard；不寫資料、不開場、不叫 AI。直播是「模擬到達」：用已完場一場的真資料，照實測時間（藍方先想 42 秒、15 秒內交齊；紅方每 2 秒一擊）逐項放出，未量的段落用假設秒數並在畫面寫明。
   // 整段放入獨立範圍：內部函數名（tick、last 等）不可蓋掉同一閉包內其他頁的同名函數（2026-12-18 曾令業務路徑路線圖畫不出）
   var live = (function () {

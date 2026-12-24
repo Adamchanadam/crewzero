@@ -14,7 +14,7 @@ CrewZero 係 Zero 團隊同創辦人一齊經營初創嘅工具。安裝會喺�
 
 ## 指令叫法
 
-第一版只支援 Claude Code。下面凡係叫創辦人「輸入」指令嘅地方：安裝 `/crewzero:install`；打開 CrewZero（每日入口）`/crewzero:dashboard`；和 Zero 討論 `/crewzero:discuss`；更新 `/crewzero:update`。創辦人喺其他 AI 工具用緊：照實講第一版只支援 Claude Code，Zero 嘅背景工作要用 Claude Code。
+第一版只支援 Claude Code。下面凡係叫創辦人「輸入」指令嘅地方：安裝 `/crewzero:install`；打開 CrewZero（每日入口）`/crewzero:dashboard`；和 Zero 討論 `/crewzero:discuss`；轉會議紀錄 `/crewzero:minutes`；更新 `/crewzero:update`。創辦人喺其他 AI 工具用緊：照實講第一版只支援 Claude Code，Zero 嘅背景工作要用 Claude Code。
 
 ## 先搵三個位置
 
@@ -36,7 +36,7 @@ CrewZero 係 Zero 團隊同創辦人一齊經營初創嘅工具。安裝會喺�
    - 結束碼 3：上層資料夾已有 CrewZero 安裝，冇改任何檔；照命令印出嘅一句講，請創辦人揀一個唔喺嗰個資料夾之內嘅新資料夾，然後停。
    - 其他：照印出嘅原因話畀創辦人知（用白話講原因同點做，見「命令出錯時點講」），唔算完成；唔好自己改檔或者再試第二種方法。
 4. 全新安裝**唔好**問每日自動開工：開工時間要等創辦人喺 CrewZero 確認公司概覽先定到，而家問咗亦批准唔到。
-5. 打開 CrewZero：`node "<安裝>/ask.mjs" --dashboard`。話畀創辦人知已經打開，下一步是頁頂「AI 工具未設定」的「前往設定」；確認公司概覽之後，可以在系統頁開啟每日自動開工，或者在對話說「安裝排程」。最後一定要說：「以後在 AI 對話說「打開 CrewZero」，便可再次打開；想先和 Zero 傾一傾，說「和 Zero 討論」。」
+5. 打開 CrewZero：`node "<安裝>/ask.mjs" --dashboard`。話畀創辦人知已經打開，下一步是頁頂「AI 工具未設定」的「前往設定」；確認公司概覽之後，可以在系統頁開啟每日自動開工，或者在對話說「安裝排程」。最後一定要說：「以後在 AI 對話說「打開 CrewZero」，便可再次打開；想先和 Zero 傾一傾，說「和 Zero 討論」；有會議逐字稿要整理成會議紀錄，輸入 `/crewzero:minutes`。」
 
 ## 登記每日自動開工（亦處理「安裝排程」「重新登記排程」）
 

@@ -7,7 +7,7 @@ CrewZero 在你的電腦上運行，配合已安裝並登入的 Claude Code 使�
 - 介紹頁：https://adamchanadam.github.io/crewzero/
 - 原始碼及版本說明：https://github.com/Adamchanadam/crewzero
 
-## 0.61.0
+## 0.62.0
 
 以下功能已用真實 AI 及真瀏覽器試過：
 
@@ -22,7 +22,7 @@ CrewZero 在你的電腦上運行，配合已安裝並登入的 Claude Code 使�
 - 商機掃描：在電腦按「現在掃描」可要求更新，Zero 忙時會排隊；這一站的機會放上方，寫明對你的價值、第一步及出處，其他站的機會按站放在下方。
 - Zero 工作中或有工作排隊時，主要頁面右下角會顯示狀態，可以收起，照常用其他頁。
 - 「30 秒看懂」：園區入口及地圖，按名牌或地點看主要頁面做甚麼；在電腦完成 AI 工具認證後，可由地圖直接去那一頁。
-- 會議紀錄及和 Zero 討論：會議紀錄的待辦逐行列入確認單，寫明負責人及日期；討論後要做的事，確認後寫入紀錄。
+- 會議紀錄及和 Zero 討論：在 Claude Code 輸入 `/crewzero:minutes`（或說「轉會議紀錄」）把逐字稿轉成會議紀錄，你逐位確認講者，看過草稿才交給 Zero；網頁「交給 Zero」有教學。紀錄的待辦逐行列入確認單，寫明負責人及日期；紀錄頁「會議紀錄」列出交過的會議，可在同一頁打開全文。討論後要做的事，確認後寫入紀錄。
 - 出錯及中斷：頁面寫明原因並可重試，不會把同一件事寫兩次；紀錄檔損壞時可以用上一份紀錄恢復。
 - 安裝、更新、還原及移除。
 - 手機：可以看、作答及交給 Zero。
@@ -67,9 +67,10 @@ CrewZero 在你的電腦上運行，配合已安裝並登入的 Claude Code 使�
 | 安裝到你的生意資料夾 | `/crewzero:install` |
 | 打開 CrewZero（每日入口） | `/crewzero:dashboard` |
 | 和 Zero 討論 | `/crewzero:discuss` |
+| 把會議逐字稿轉成會議紀錄 | `/crewzero:minutes` |
 | 更新程式 | `/crewzero:update` |
 
-亦可在 AI 對話直接說「安裝 CrewZero」「打開 CrewZero」「和 Zero 討論」或「更新 CrewZero」。安裝及更新前，AI 工具都會先問過你。
+亦可在 AI 對話直接說「安裝 CrewZero」「打開 CrewZero」「和 Zero 討論」「轉會議紀錄」或「更新 CrewZero」。安裝及更新前，AI 工具都會先問過你。
 
 ## CrewZero 在你電腦上做的事
 

@@ -14,6 +14,7 @@ export { milestoneInactive };
 import { routeFieldsOf, routeStep, applyRoute, hasRoute, routeEdit, routeRevert, routeEntries, waitingOn, countsTowardGoal, stationRoute, orderBasis } from './route-rules.mjs';
 import { canPrepare, prepareNote, prepareStations, listActions, pickStation, keepOnly, currentStation } from './line-actions.mjs';
 import { listShown } from './minutes-lib.mjs';
+import { isMinutesFileName } from './minutes-check.mjs';
 import { shellLockAlive } from './store-lib.mjs';
 import { factKey } from './fact-ops.mjs';
 const SCHEMA = createRequire(import.meta.url)('./schema.js');
@@ -1606,6 +1607,19 @@ export function inputStatus(input, { pack = null, answers = {}, runs = [], said 
 const inside = (base, rel) => { try { const r = path.resolve(base, String(rel || '')), rb = path.resolve(base), lst = fs.lstatSync(r); return !lst.isSymbolicLink() && lst.isFile() && r.startsWith(rb + path.sep) && fs.realpathSync(r).startsWith(fs.realpathSync(rb) + path.sep) ? r : null; } catch { return null; } };
 export const resolveDataFile = inside;
 const fileLabel = f => path.basename(String(f || '')).replace(/^[\d-]+-(?:note-[a-z]+-file|intake|prefill)-\d+-/, '');
+// 需求 P12：紀錄頁「會議紀錄」分類。只在有 minutes 標記（空物件或舊頁的帶編號物件都算）、經 AI 工具交入（source 或 channel 是 chat；兩欄都沒有＝來源待核對）、
+// 附件有以「會議紀錄.md」結尾的檔時才有。files 是候選附件的原序號（檔名剛好是「會議紀錄.md」的排先，其餘照原次序，同 run.mjs minuteCandidates），
+// 最多 5 份、不會是空陣列；未核對內容，頁面打開時才逐份核對標示行。網頁、手機或舊會議紀錄頁交入的不列。
+function meetingOf(input) {
+  const m = input && input.minutes;
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+  const src = typeof input.source === 'string' ? input.source : '', ch = typeof input.channel === 'string' ? input.channel : '';
+  const unsure = !src && !ch;
+  if (!unsure && src !== 'chat' && ch !== 'chat') return null;
+  const list = (Array.isArray(input.files) ? input.files : []).map((f, n) => ({ n, name: fileLabel(f) })).filter(x => isMinutesFileName(x.name));
+  const files = list.filter(x => x.name === '會議紀錄.md').concat(list.filter(x => x.name !== '會議紀錄.md')).slice(0, 5).map(x => x.n);
+  return files.length ? { files, ...(unsure ? { unsure: true } : {}) } : null;
+}
 // 原話：由已封存的筆記檔讀（檔頭之後、機器欄位之前）；讀不到就回空字串
 export function noteText(DIR, input) {
   const f = input && input.file ? inside(DIR.data, input.file) : null;
@@ -1698,6 +1712,7 @@ export function inputView(DIR, input, ctx = {}, { detail = false } = {}) {
     moneyIssues: Array.isArray(input.moneyIssues) ? input.moneyIssues.map(issue => Object.fromEntries(['file', 'files', 'fileOk', 'what', 'amountText', 'reasonKey'].filter(key => Object.hasOwn(issue ?? {}, key)).map(key => [key, issue[key]]))) : [],
     reason: input.reason || '', ...(input.droppedNote ? { droppedNote: String(input.droppedNote) } : {}), ...(input.askHidden === true ? { askHidden: true } : {}), moneyNotRecorded: Number(input.moneyNotRecorded) > 0,
     moneyMissing: Array.isArray(input.moneyMissing) ? input.moneyMissing.filter(key => ['amount', 'date', 'payer', 'method'].includes(key)) : [] };
+  { const mt = meetingOf(input); if (mt) v.meeting = mt; }
   if (detail) {
     const qa = full && Array.isArray(full.questions) ? full.questions.map(q => { const a = answers[q.id]; return { ask: String(q.ask || q.about || ''), answer: a ? String(Array.isArray(a.value) ? a.value.join('、') : a.value) : '', at: a ? a.at || '' : '', suggest: String(q.value || ''), ...(a && a.auto === true ? { auto: true } : {}),
       // J1 流程模擬審查（2026-11-23）：更改現有一項的行，回饋卡要寫改前及改後；只寫 ask（即現有內容）會令人以為在確認舊安排

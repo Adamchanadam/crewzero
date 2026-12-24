@@ -596,6 +596,14 @@
     intro_ok: '知道了', intro_more: '看更多', intro_what: '這是甚麼？', intro_whatAria: '再看這個功能的介紹', intro_ownResult: 'Zero 最近一次體檢找出的最薄弱一處', intro_ownAssumption: '你自己的一條假設', intro_sampleAssumption: '示範公司的一條假設', intro_draftAssumption: '你的其中一條假設（公司概覽未確認）', intro_samplePrefix: '示範公司・',
     intro_ownStation: '你業務路徑現時這一站', intro_sampleStation: '示範公司業務路徑現時這一站', intro_draftStation: '你業務路徑現時這一站（公司概覽未確認）', intro_ownGoal: '你的目前目標', intro_sampleGoal: '示範公司的目前目標', intro_draftGoal: '你的目前目標（公司概覽未確認）',
     intro_ownPipe: '你名單上的一位', intro_samplePipe: '示範公司名單上的一位', intro_draftPipe: '名單上的一位（公司概覽未確認）', intro_example: '例子（虛構咖啡豆網店）',
+    // 需求 P14：「交給 Zero」的會議逐字稿教學（按了才彈出；網頁不收逐字稿匯入）。主指令只在 minutesClaude 定義一處（與 discussClaude 同列）（獨立指令，創辦人 2026-12-24 定）；次要指令用 discussClaude 填入 {discuss}
+    minutesHelpBtn: '會議逐字稿？看教學', minutesCopy: '複製', minutesCopied: '已複製', minutesCopyFail: '已選取，請按 Ctrl+C', minutesCopyTouch: '已選取，請長按複製', minutesCopyManual: '未能複製，請手動選取指令',
+    intro_minutes_eyebrow: '交給 Zero · 會議逐字稿', intro_minutes_value: '會議逐字稿，回 Claude\u00a0Code 交給\u00a0Zero',
+    intro_minutes_run: '在已安裝 CrewZero 的項目開 Claude\u00a0Code，輸入：', intro_minutes_term: 'Claude Code', intro_minutes_file: '再告訴 Zero 檔案位置，例如「會議.txt」。',
+    intro_minutes_steps: [['you', '你確認講者', 'Zero 列出原句，你逐位確認講者及會議日期。'],
+      ['zero', 'Zero 寫紀錄', '把會議紀錄草稿存到項目資料夾，核對後給你看。'],
+      ['you', '你同意才交出', 'Zero 才把原逐字稿和紀錄交給 CrewZero，稍後到「待決事項」看確認單。']],
+    intro_minutes_note: '用有講者標記的文字檔，或可複製文字的 PDF。', intro_minutes_alt: '想先和 Zero 討論，用 {discuss}；直接說「轉會議紀錄」也可以。',
     intro_checkup_value: 'Zero 幫你找出生意最易出事的地方（最多三處），並建議怎樣用最少錢先試。', intro_checkup_auto: '不用另外按掣：公司概覽確認後，Zero 即做第一次；之後在每月覆核確認後再做。', intro_checkup_then: 'Zero 會找出最多三個最薄弱的環節，並為每個建議一個最低成本的測試。',
     intro_checkup_more: [['甚麼時候做', '公司概覽確認後，Zero 即做第一次。滿 28 日後，每月覆核會寫明確認後補做體檢，你確認才做。只做到一部分的，滿 7 日後下次開工補做。'], ['做完之後', '結果放在這一頁；有適合出題的建議（例如開一場紅藍對打），會放入待決事項。'], ['另外會列', '你可能未想到的事，及目前不建議做的事。']],
     intro_checkup_example: { title: '是否有訂戶願意為新鮮烘焙付較高月費', why: '只有一位博主口頭表示值得，尚未有訂戶付款', test: '就同一款豆向預訂者報兩個月費', stop: '如兩星期內沒有人選較高月費，便改以方便寄到家作賣點' },
@@ -1218,8 +1226,9 @@
     tellNeedEventText: '請寫下發生了甚麼事，或附上文件。',
     tellReceived: '已收到。Zero 稍後會讀，再在「接下來」問你確認。',
     tellNeedOverview: '確認公司概覽後，就可以告訴 Zero 發生的事。',
-    tellDiscuss: '想先和 Zero 討論？在 AI 對話輸入 {cmd}，或直接說「和 Zero 討論」。如有會議逐字稿要整理成會議紀錄，直接說「轉會議紀錄」。',
+    tellDiscuss: '想先和 Zero 討論？在 AI 對話輸入 {cmd}，或直接說「和 Zero 討論」。',   // 需求 P14：逐字稿改由「交給 Zero」標題旁的教學入口講（教學卡已寫可直接說「轉會議紀錄」），這裏不再重複
     tellHelpLine: '卡住或不明白？按右上角「需要幫助」，Zero 會按你目前的情況解釋。',
+    minutesClaude: '/crewzero:minutes',   // 需求 P14：/crewzero:minutes 只在這裏定義一處，教學卡及複製鍵都讀它
     discussClaude: '/crewzero:discuss', discussCodex: '$crewzero:discuss', discussAgy: '/discuss',
     discussAll: '/crewzero:discuss',
     // 最近交給 Zero 的事
@@ -2130,7 +2139,7 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
     shell: 'CrewZero', navDo: '你要做', navRun: '公司運作', navRef: '參考', metricsL: '業務指標',
     noQuarter: '未有里程碑', noPendingShort: '沒有待決事項', repliesWaiting: '你的回覆 {k} · 等 Zero 套用',
     refreshNow: '立即讀回', fxOn: '特效 開', fxOff: '特效 關', readNow: '已讀回', readAgo: '讀回 {n} 秒前', reducedNote: '系統已設定減少動態；頁面保留靜態閱讀',
-    logDecisions: '決定', logAll: '全部事件', logWork: '全部工作', logInputs: '輸入清單', setupInSystem: 'AI 工具設定', setupInSystemHint: '選擇 AI 工具並完成認證；未設定時 Zero 團隊不會開始工作。',
+    logDecisions: '決定', logAll: '全部事件', logWork: '全部工作', logInputs: '輸入清單', logMeetings: '會議紀錄', setupInSystem: 'AI 工具設定', setupInSystemHint: '選擇 AI 工具並完成認證；未設定時 Zero 團隊不會開始工作。',
     // 頁首指標
     mQuarter: '目前目標', mPending: '待決事項', mInputs: '交給 Zero 的事', mNextInterview: '下次訪問',
     since: '上次離開之後', sinceCatchUp: '{a} 錯過開工，已於 {b} 補做', sinceCatchUpRunning: '{a} 錯過開工，{b} 開始補做，仍在進行', sinceCatchUpFailed: '{a} 錯過開工，{b} 補做未能完成', sinceUnfinished: 'Zero 另有 {k} 次工作未完成', sinceRuns: 'Zero 完成了 {n} 次工作（{m} 次有新產出）', sinceWaiting: '有 {k} 條等你回答', sinceLatest: '最近發生：{t}', sinceNone: '沒有新事項',
@@ -2181,7 +2190,13 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
     evType_happened: '已發生的事', evType_inputFix: '更正輸入', 'evType_founder-op': '你的操作', evType_brain: '生意大腦', evType_other: '其他',
     interview: '每週訪問', startInterview: '開始訪問', lastInterview: '上次訪問', changedBy: '因此改了甚麼',
     inbox: '交給 Zero 的事', unprocessed: 'Zero 未讀', awaiting: '等你回覆', answer: '回答', recentInputs: '最近已處理', processed: '已處理', evCol: '發生了一件事', evRecent: '最近記錄',
-    recNote: '這裏只看紀錄。要交給 Zero 的新事，請按下方按鈕。', tellGo: '交給 Zero 一件事 →', recMonth: '{y} 年 {m} 月（{n} 件）', recNone: '還沒有交給 Zero 的事。',
+    recNote: '這裏只看紀錄。要交給 Zero 的新事，請按下方按鈕。',
+    // 需求 P12：紀錄頁「會議紀錄」分類
+    mtgNote: '你在 AI 工具用「轉會議紀錄」交給 Zero 的會議。靠會議紀錄檔頂部的標示行辨認；認不出的仍在「輸入清單」。',
+    mtgNone: '還沒有認得出的會議紀錄。在 AI 工具說「轉會議紀錄」，整理好交給 Zero 後會列在這裏；以前交過而不在這裏的，請看「輸入清單」。',
+    mtgOpen: '打開會議紀錄', mtgTitle: '會議紀錄', mtgUnsure: '來源待核對', mtgAsGiven: '這是交給 Zero 當時的版本', mtgDownload: '下載原檔', mtgLoading: '讀取中……',
+    mtgPick: '這件事有兩份或以上的會議紀錄，請選一份：',
+    mtgNoFile: '未能讀取這份會議紀錄：附件找不到、讀不到，或檔頂沒有標示行。可按「查看回饋」看這件事的處理情況。', tellGo: '交給 Zero 一件事 →', recMonth: '{y} 年 {m} 月（{n} 件）', recNone: '還沒有交給 Zero 的事。',
     recWork: 'Zero 的工作', recAuto: '自動開工', recNoWork: '暫無。', recFeedback: '查看回饋', recAttach: '附件：', recRunsNone: '還沒有工作紀錄。', recMore: '更多', recOpenFolder: '開啟資料夾',
     // 紀錄
     logEvents: '全部事件', logTasks: '全部工作', search: '搜尋', filterType: '類型', prevPage: '上一頁', nextPage: '下一頁', pageOf: '第 {p}／{n} 頁',
@@ -2723,7 +2738,7 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
   feedback.view = feedback.response.replace(/formResponse$/, 'viewform');
   var N = {
     // 各頁網址的唯一定義：頁頭導覽（desk.js）及 30 秒看懂園區地圖「去這一頁」都讀這一份；ext（延伸功能）第一版收起，舊網址由伺服器轉回公司現況
-    pageHref: { pending: '/', inputs: '/dashboard/log?f=inputs', company: '/proofread.html', overview: '/dashboard', brain: '/dashboard/brain', path: '/dashboard/path', money: '/dashboard/money', ext: '/dashboard/ext', team: '/dashboard/team', log: '/dashboard/log?f=inputs', system: '/dashboard/system' },
+    pageHref: { pending: '/', inputs: '/dashboard/log?f=inputs', meetings: '/dashboard/log?f=meetings', company: '/proofread.html', overview: '/dashboard', brain: '/dashboard/brain', path: '/dashboard/path', money: '/dashboard/money', ext: '/dashboard/ext', team: '/dashboard/team', log: '/dashboard/log?f=inputs', system: '/dashboard/system' },
     celebration: { firstFlag: '第一面旗', date: '{month} 月 {day} 日', grade: '對方做到哪一步：', nextGrade: ' → 下一步：', nextStage: ' → 下一個里程碑：', quote: 'Zero 陪你走到這裏了。下一步繼續。', close: '關閉', track: '對方做到哪一步的進度' },
     feedback: feedback,
     TODO_ICON: TODO_ICON, ui: ui, dash: dash, field: field, legacy: legacy, JARGON: JARGON, AI_TONE: AI_TONE, styleIssues: styleIssues, LEVEL_TAIL: LEVEL_TAIL, QTY_AFTER: QTY_AFTER, evName: evName, evKey: evKey, EV_KEYS: EV_KEYS, CLAIM_WORDS: CLAIM_WORDS, isPlaceholder: isPlaceholder, cellChange: cellChange, deColloquial: deColloquial, COLLOQUIAL_ALIAS: COLLOQUIAL_ALIAS, EV_OLD_NAMES: ['未有人講過', '有人講過', '有人做過', '有人付出代價', '冇咗會痛'],

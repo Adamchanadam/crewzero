@@ -734,3 +734,53 @@ html[data-page="brain"] .nx-olt{font-weight:600}
 html[data-page="brain"] .nx-olmock{padding:2px 10px;border-radius:999px;background:#efe5d2;color:#7a6650;font-size:13px;font-weight:700}
 @media(max-width:760px){html[data-page="brain"] .nx-owrow{grid-template-columns:1fr}html[data-page="brain"] .nx-owait h3,html[data-page="brain"] .nx-olater h3{font-size:26px}}
 html[data-page="brain"] .nx-omask{margin:10px 0 0;font-size:15px;font-weight:700;color:#7a6650}
+/* 需求 P14：會議逐字稿入口（.nx-mentry）及教學卡（#intro.nx-mdlg）。只作用於這個入口及這張卡。
+   入口＝無框「終端機小標」：深啡小方塊寫 >_，與表單動作分開；卡＝頂圖帶 + 一句標題 + 一個深啡終端機框（第①步，全卡唯一深色）+ 三格短步驟 + 一格細字提示。
+   顏色：深啡 #2a190e（頁頭同色）、琥珀＝你做、薄荷＝Zero 做（品牌狀態色）；字不少於 12 像素。 */
+#quick-input .nx-mentry{all:unset;box-sizing:border-box;cursor:pointer;flex:none;display:inline-flex;align-items:center;gap:9px;min-height:44px;padding:0 14px 0 8px;border-radius:999px;font-size:15px;font-weight:700;line-height:1.2;color:#5a3a20;white-space:nowrap;transition:background .2s,color .2s}
+#quick-input .nx-mentry:hover{background:rgba(42,25,14,.07);color:#2a190e}#quick-input .nx-mentry:focus-visible{outline:3px solid #e88d4f;outline-offset:2px}
+#quick-input .nx-mglyph{flex:none;display:inline-grid;place-items:center;width:32px;height:26px;border-radius:7px;background:#2a190e;color:#f7cf7d;font:800 12px/1 var(--mono);letter-spacing:-.02em;box-shadow:0 2px 0 rgba(42,25,14,.25)}
+#quick-input .give-bar>.nx-mentry{margin-left:2px}#quick-input .give-bar>.nx-mentry::before{content:"";flex:none;width:1px;height:26px;margin-right:6px;background:rgba(42,25,14,.2)}
+#quick-input .give-heading>.nx-mentry{margin-left:auto;min-height:38px;font-size:14px}
+/* 收起列不換行：960 像素或以下（與導覽收起同一斷點）收起入口，保住輸入框；入口仍在展開表單標題列。2026-12-24 換版前量得 640 闊輸入框只剩 36 像素 */
+@media (max-width:960px){#quick-input .give-bar>.nx-mentry{display:none}}
+#intro.nx-mdlg{width:min(660px,100%)}
+#intro.nx-mdlg .intro-hero{height:124px;object-position:50% 9%}
+#intro.nx-mdlg .intro-eyebrow{color:#8f4310}
+#intro.nx-mdlg .intro-value{margin:0 0 18px;font-size:24px;line-height:1.3;-webkit-text-stroke:.02em currentColor;letter-spacing:.01em;word-break:keep-all;text-wrap:balance}
+#intro.nx-mdlg :is(.nx-mtx,.nx-mfile,.nx-mnote){text-wrap:pretty}
+#intro.nx-mdlg .intro-auto:empty{display:none}
+#intro.nx-mdlg .nx-mhelp{display:grid;gap:18px;margin:0 0 18px}
+#intro.nx-mdlg .nx-mnum{flex:none;display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#f5c66a;color:#2a190e;font-size:14px;line-height:1;font-weight:900}
+#intro.nx-mdlg .zero .nx-mnum{background:#a9dcc6}
+#intro.nx-mdlg .nx-mlead{display:flex;align-items:center;gap:10px;margin:0 0 10px;font-size:16px;line-height:1.45;font-weight:800}
+#intro.nx-mdlg .nx-mterm{border-radius:16px;background:#2a190e;color:#fbeedb;box-shadow:0 12px 26px rgba(42,25,14,.24);overflow:hidden}
+#intro.nx-mdlg .nx-mbar{display:flex;align-items:center;gap:10px;min-height:40px;padding:4px 6px 4px 14px;background:rgba(255,238,215,.08);font:700 13px/1 var(--mono);color:#d9c3a6}
+#intro.nx-mdlg .nx-mbar i{flex:none;width:9px;height:9px;margin-right:30px;border-radius:50%;background:#e88d4f;box-shadow:15px 0 0 #f7cf7d,30px 0 0 #93b06c}
+#intro.nx-mdlg .nx-mcopy{all:unset;box-sizing:border-box;cursor:pointer;margin-left:auto;min-height:32px;padding:0 16px;display:inline-flex;align-items:center;border-radius:999px;background:#e88d4f;color:#2a1206;font-family:var(--ui);font-size:14px;font-weight:800}
+#intro.nx-mdlg .nx-mcopy:hover{background:#f19c62}#intro.nx-mdlg .nx-mcopy:focus-visible{outline:3px solid #f7cf7d;outline-offset:2px}
+#intro.nx-mdlg .nx-mline{display:flex;align-items:center;gap:12px;margin:0;padding:18px 20px 20px;font:700 21px/1.3 var(--mono)}
+#intro.nx-mdlg .nx-mps{color:#e88d4f}
+#intro.nx-mdlg .nx-mcmd{font:inherit;color:#fffaf0;background:none;padding:0;-webkit-user-select:all;user-select:all;overflow-wrap:anywhere}
+#intro.nx-mdlg .nx-mfile{margin:10px 0 0;font-size:15px;line-height:1.5;font-weight:600;color:#5a3a20}
+#intro.nx-mdlg .nx-msteps{list-style:none;margin:0;padding:18px 0 0;border-top:1.5px dashed rgba(42,25,14,.18);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+#intro.nx-mdlg .nx-msteps li{display:grid;grid-template-columns:26px minmax(0,1fr);column-gap:10px;row-gap:3px;align-content:start}
+#intro.nx-mdlg .nx-msteps .nx-mnum{grid-row:span 2}
+#intro.nx-mdlg .nx-msteps b{font-size:15px;line-height:26px;font-weight:900}
+#intro.nx-mdlg .nx-mtx{font-size:14px;line-height:1.5;color:#5a3a20}
+#intro.nx-mdlg .nx-mnote{margin:0;padding:12px 16px;border-radius:14px;background:#f3e6cf;font-size:14px;line-height:1.7;color:#5a3a20}
+#intro.nx-mdlg .nx-mnote code{padding:1px 8px;border-radius:6px;background:#fffaf0;box-shadow:inset 0 0 0 1px rgba(42,25,14,.2);font:700 13px/1.6 var(--mono);color:#2a190e;white-space:nowrap}
+@media (max-width:600px){
+ #quick-input .give-heading>.nx-mentry{min-height:44px;padding:0 6px;font-size:13px;gap:7px}#quick-input .give-heading>.nx-mentry .nx-mglyph{width:28px;height:24px}
+ #intro.nx-mdlg .intro-hero{height:72px;object-position:50% 6%}
+ #intro.nx-mdlg .intro-body{padding-top:14px}
+ #intro.nx-mdlg .intro-value{font-size:20px;margin-bottom:12px}
+ #intro.nx-mdlg .nx-mhelp{gap:12px;margin-bottom:12px}
+ #intro.nx-mdlg .nx-mlead{font-size:15px;margin-bottom:8px}
+ #intro.nx-mdlg .nx-mbar{min-height:36px}
+ #intro.nx-mdlg .nx-mline{padding:12px 16px 14px;font-size:18px}
+ #intro.nx-mdlg .nx-mfile{margin-top:8px}
+ #intro.nx-mdlg .nx-msteps{grid-template-columns:1fr;gap:8px;padding-top:12px}
+ #intro.nx-mdlg .nx-msteps li{row-gap:0}
+ #intro.nx-mdlg .nx-mnote{padding:10px 14px;font-size:13px;line-height:1.6}
+}

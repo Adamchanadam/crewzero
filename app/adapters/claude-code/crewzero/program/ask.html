@@ -1535,7 +1535,8 @@ details.calm summary .lead{margin:0}
     v.files = Array.isArray(v.files) ? v.files : []; v.linkErrors = Array.isArray(v.linkErrors) ? v.linkErrors : [];
     var back = null;
     // 由紀錄頁輸入清單打開：返回掣回到輸入清單（舊版分頁記下的 /dashboard/inputs 一樣當作輸入清單）
-    try { var saved = JSON.parse(sessionStorage.getItem('crewzero-feedback-return') || 'null'); if (saved && (saved.href === DESK.href.inputs || saved.href === '/dashboard/inputs') && saved.id === v.id) back = DESK.href.inputs; } catch (e) { }
+    try { var saved = JSON.parse(sessionStorage.getItem('crewzero-feedback-return') || 'null'); if (saved && (saved.href === DESK.href.inputs || saved.href === '/dashboard/inputs') && saved.id === v.id) back = DESK.href.inputs;
+    else if (saved && saved.href === DESK.href.meetings && saved.id === v.id) back = saved.href; /* 需求 P12：由會議紀錄分類打開 */ } catch (e) { }
     var U = N.ui, s = v.status, n = 0, rows = [], typeName = v.via === 'adhoc' ? U.reqAdhoc : v.via === 'order' ? U.reqOrder : v.via === 'debrief' ? U.inTyDebrief : U.reqEvent;
     var title = v.title ? DESK.inputTitle(v) : typeName + (v.date ? '（' + dayOf(v.date) + '）' : '') + (v.said ? '：' + clip(v.said, 50) : '');
     var head2 = h('p', { class: 'small muted', id: 'fb-meta' }, T('fbSentAt', { t: fmtWhen(v.receivedAt) }), ' · ', v.files.length ? T('inFilesN', { n: v.files.length }) : U.fbNoAttach, s.code === 'withdrawn' ? [' ', tag(U.inputFixWithdraw, 'mine')] : s.tag && U[s.tag] ? [' ', DESK.inputTag(v)] : null, v.source === 'chat' ? [' ', tag(U.inFromChat, 'mine')] : null);

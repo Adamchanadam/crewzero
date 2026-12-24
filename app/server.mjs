@@ -1101,7 +1101,7 @@ async function receiveNote(body, opts = {}) {
   if (body.type !== undefined && !NOTE_TYPES.includes(body.type)) return fail('要求類型不正確。');
   if (Object.hasOwn(body, 'aboutActorIds')) {
     const ids = body.aboutActorIds, actors = readJSON(path.join(DIR.ledger, 'state.json'), {})?.company?.actors;
-    if (!Array.isArray(ids) || ids.length < 1 || ids.length > 5 || ids.some(id => typeof id !== 'string') || new Set(ids).size !== ids.length || !Array.isArray(actors) || ids.some(id => !actors.some(actor => actor?.id === id && !actor.mergedInto))) return fail(NAMES.ui.mnyErrInvalid);
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > 5 || ids.some(id => typeof id !== 'string') || new Set(ids).size !== ids.length || !Array.isArray(actors) || ids.some(id => !actors.some(actor => actor?.id === id && !actor.mergedInto))) return { ...fail(NAMES.ui.mnyErrInvalid), field: 'aboutActorIds' };   // 畫面憑 field 才提議移除對象（逐字稿等其他拒收不出）
   }
   if (body.type === 'ideate') {
     if (body.text != null && typeof body.text !== 'string') return fail(NAMES.ui.ideateTooLong);

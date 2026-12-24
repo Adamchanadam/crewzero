@@ -33,6 +33,7 @@ Windows 電腦、[Node.js](https://nodejs.org)（免費程式），以及已安�
 | 安裝 | `/crewzero:install` |
 | 打開 CrewZero | `/crewzero:dashboard` |
 | 和 Zero 討論 | `/crewzero:discuss` |
+| 轉會議紀錄 | `/crewzero:minutes` |
 | 更新 | `/crewzero:update` |
 
 ## 取得新版

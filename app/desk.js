@@ -151,7 +151,7 @@ button.mark:hover .pen,button.mark:focus-visible .pen{opacity:1}
 #zero-float[data-mode=pill] .zf-toggle{inset:0;width:100%;border-radius:999px;color:transparent;font-size:0}
 #zero-float .zf-toggle:focus-visible{outline:2px solid #8a3f10;outline-offset:2px}
 @keyframes zf-spin{to{transform:rotate(360deg)}}@keyframes zf-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}@keyframes zf-ring{0%{transform:scale(1);opacity:.9}100%{transform:scale(2.4);opacity:0}}
-/* 生意大腦首次介紹（需求 P09）：一句價值、一張卡（自己的結果／自己的假設／例子）、「怎樣開始」一行、「知道了」「睇多啲」 */
+/* 生意大腦首次介紹（需求 P09）：一句價值、一張卡（自己的結果／自己的假設／例子）、「怎樣開始」一行、「知道了」「看更多」 */
 .intro-back{position:fixed;inset:0;z-index:45;background:rgba(42,25,14,.46);display:flex;align-items:center;justify-content:center;padding:20px}
 #intro{position:relative;width:min(640px,100%);max-height:calc(100vh - 40px);overflow:auto;background:#fffaf0;border-radius:24px;box-shadow:0 24px 60px rgba(42,25,14,.35);color:#2a190e}
 #intro .intro-hero{display:block;width:100%;max-width:none;margin:0;padding:0;border:0;height:120px;object-fit:cover;object-position:60% 92%;border-radius:24px 24px 0 0}
@@ -1002,6 +1002,7 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
   function apiError(r, j) {
     var code = j && typeof j.error === 'string' ? j.error : '';
     var e = new Error(code || String(r.status)); e.code = code; e.status = r.status;
+    if (j && typeof j.field === 'string') e.field = j.field;   // 哪一欄出錯（例如 aboutActorIds：揀的聯絡人不能用）
     // 伺服器嘅中文原因：只收有中文、冇英文字母開頭嘅句（防止日後有人將錯誤原文放入 message）
     if (j && typeof j.message === 'string' && /[一-鿿]/.test(j.message) && !/^[A-Za-z]/.test(j.message)) e.said = j.message;
     return e;
@@ -1168,6 +1169,31 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
     return el('div', { cls: 'intro-card' }, el('span', { cls: 'lab' }, label), o.title ? el('h3', null, o.title) : null, o.tag ? el('p', { cls: 'src' }, o.tag) : null, o.quote ? el('p', { cls: 'q' }, '「' + o.quote + '」') : null,
       o.rows && o.rows.length ? el('dl', null, o.rows.filter(function (r) { return r[1]; }).reduce(function (a, r) { return a.concat(el('dt', null, r[0]), el('dd', null, r[1])); }, [])) : null, o.then ? el('p', { cls: 'then' }, o.then) : null);
   }
+  // 需求 P14：會議逐字稿教學（沿用首次介紹的視窗，加 nx-mdlg 只改這張卡）；第①步是終端機框，主指令只取 U.minutesClaude，次要指令取 U.discussClaude；按入口只開教學，不開表單、不送出
+  function minutesCopy(btn) {
+    var say = function (t) { btn.textContent = t; clearTimeout(btn.nxT); btn.nxT = setTimeout(function () { btn.textContent = U.minutesCopy; }, 1800); };
+    var pick = function () { try { var r = document.createRange(), s = window.getSelection(); r.selectNodeContents(btn.closest('.nx-mterm').querySelector('.nx-mcmd')); s.removeAllRanges(); s.addRange(r); } catch (e) { } var got = ''; try { got = String(window.getSelection()).trim(); } catch (e) { } var touch = false; try { touch = window.matchMedia('(pointer: coarse)').matches; } catch (e) { } say(got === U.minutesClaude ? (touch ? U.minutesCopyTouch : U.minutesCopyFail) : U.minutesCopyManual); };   // Sol S4 第 03 項：選不到就不叫人按 Ctrl+C
+    try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(U.minutesClaude).then(function () { say(U.minutesCopied); }, pick); else pick(); } catch (e) { pick(); }
+  }
+  function minutesHelpCard() {
+    var steps = U.intro_minutes_steps || [], alt = String(U.intro_minutes_alt || '').split('{discuss}');
+    var copy = el('button', { type: 'button', cls: 'nx-mcopy', onclick: function () { minutesCopy(copy); } }, U.minutesCopy);
+    return el('div', { cls: 'nx-mhelp' },
+      el('div', { cls: 'nx-mrun' }, el('p', { cls: 'nx-mlead' }, el('span', { cls: 'nx-mnum' }, '1'), el('span', null, U.intro_minutes_run)),
+        el('div', { cls: 'nx-mterm' }, el('div', { cls: 'nx-mbar' }, el('i', { 'aria-hidden': 'true' }), el('span', null, U.intro_minutes_term), copy),
+          el('p', { cls: 'nx-mline' }, el('span', { cls: 'nx-mps', 'aria-hidden': 'true' }, '❯'), el('code', { cls: 'nx-mcmd' }, U.minutesClaude))),
+        el('p', { cls: 'nx-mfile' }, U.intro_minutes_file)),
+      el('ol', { cls: 'nx-msteps', start: '2' }, steps.map(function (s, i) {
+        return el('li', { cls: s[0] === 'zero' ? 'zero' : 'you' }, el('span', { cls: 'nx-mnum' }, String(i + 2)), el('b', null, s[1]), el('span', { cls: 'nx-mtx' }, s[2]));
+      })),
+      el('p', { cls: 'nx-mnote' }, U.intro_minutes_note, el('br'), alt[0], alt.length > 1 ? el('code', null, U.discussClaude) : null, alt.length > 1 ? alt[1] : null));
+  }
+  function openMinutesHelp() {
+    var back = intro('minutes', { eyebrow: U.intro_minutes_eyebrow, hero: '/assets/crew-nx-log.webp', card: minutesHelpCard() }, true), box = back && back.querySelector('#intro');
+    if (box) box.classList.add('nx-mdlg');
+    return back;
+  }
+  function minutesHelpBtn() { return el('button', { type: 'button', cls: 'nx-mentry', 'data-minutes-help': '1', onclick: openMinutesHelp }, el('span', { cls: 'nx-mglyph', 'aria-hidden': 'true' }, '>_'), el('span', null, U.minutesHelpBtn)); }
   function intro(id, o, force) {
     o = o || {};
     var open = document.getElementById('intro');
@@ -1599,7 +1625,7 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
         applyPendingGive();
       }).catch(function (e) {
         clearTimeout(timeoutTimer); if (V.giveTimeoutTimer === timeoutTimer) V.giveTimeoutTimer = null; V.giveSending = false; submit.disabled = false; note.textContent = why(e); showPendingFailure();
-        if (e.status === 400 && actorIds.length) actorError.replaceChildren(h('span', null, U.t3ActorRejected), ' ', h('button', { type: 'button', class: 'btn link', id: 'quick-remove-actor-retry', onclick: function () { V.giveActorIds = []; V.giveActorName = ''; V.giveLastPreset = ''; saveGiveDraft(); updateMinutesActorNote(); actorError.replaceChildren(); submit.click(); } }, U.t3RemoveActorRetry));
+        if (e.status === 400 && actorIds.length && e.field === 'aboutActorIds') actorError.replaceChildren(h('span', null, U.t3ActorRejected), ' ', h('button', { type: 'button', class: 'btn link', id: 'quick-remove-actor-retry', onclick: function () { V.giveActorIds = []; V.giveActorName = ''; V.giveLastPreset = ''; saveGiveDraft(); updateMinutesActorNote(); actorError.replaceChildren(); submit.click(); } }, U.t3RemoveActorRetry));
       });
     } }, U.giveSubmit);
     function resetGive() {
@@ -1616,7 +1642,7 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
     var moreButton = h('button', { type:'button', class:'btn link small', id:'give-more', 'aria-expanded':String(!moreOptions.hidden), onclick:function () { moreOptions.hidden = !moreOptions.hidden; moreButton.setAttribute('aria-expanded', String(!moreOptions.hidden)); } }, U.giveMore);
     function showMore() { moreOptions.hidden = false; moreButton.setAttribute('aria-expanded', 'true'); }
     picker.hidden = true;
-    form.append(h('div', { class: 'give-heading' }, h('h2', null, U.giveTitle), h('button', { type: 'button', class: 'btn small', onclick: function () { form.hidden = true; bar.hidden = false; syncCompact(); } }, U.giveClose)),
+    form.append(h('div', { class: 'give-heading' }, h('h2', null, U.giveTitle), minutesHelpBtn(), h('button', { type: 'button', class: 'btn small', onclick: function () { form.hidden = true; bar.hidden = false; syncCompact(); } }, U.giveClose)),   // 需求 P14：逐字稿入口放標題列「收起」旁，不插入表單中間
       h('p', { id: 'tell-intro' }, U.giveLead), text, mentionList, aboutBox,
       h('div', { class: 'give-row' }, h('span', null, U.giveFiles), fileList, fileButton, picker, h('span', { class: 'small muted' }, U.giveFileHint + '；' + U.photoShrinkNote)),
       h('p', { class: 'small muted', 'data-receipt-hint': '1' }, U.giveReceiptHint), minutesSlot, minutesActorNote, linkFields, linkList,
@@ -1628,7 +1654,7 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
     var barInput = h('input', { id: 'give-open', class: 'give-input', type: 'text', placeholder: window.innerWidth <= 600 ? U.givePhone : U.givePlaceholder, 'aria-label': U.giveContent, onfocus: open });
     var bar = h('div', { class: 'give-bar' }, h('b', { class: 'b' }, U.giveTitle), barInput,
       h('button', { type: 'button', class: 'btn small', onclick: function () { open(); picker.click(); } }, U.giveFile),
-      h('button', { type: 'button', class: 'btn small', onclick: open }, U.giveOpenForm));   // 收起時框內沒有內容，不用主色；打開後的「送出給 Zero」才是主掣（J1 F10）；這個鍵只會打開表單，所以叫「填寫」不叫「送出」（需求 B01，J1 單元 20 N-001）
+      h('button', { type: 'button', class: 'btn small', onclick: open }, U.giveOpenForm), minutesHelpBtn());   // 需求 P14：逐字稿教學入口；手機闊度由 nx.css 收起（保住輸入框）。收起時框內沒有內容，不用主色；打開後的「送出給 Zero」才是主掣（J1 F10）；這個鍵只會打開表單，所以叫「填寫」不叫「送出」（需求 B01，J1 單元 20 N-001）
     var receipt = h('div', { class: 'give-receipt', hidden: true, 'aria-live': 'polite' });
     var compact = h('button', { type:'button', class:'btn small', id:'give-compact', hidden:true, onclick:open }, U.giveCompact);
     var root = h('section', { id: 'quick-input', class: 'give-root' }, compact, bar, form, receipt);
@@ -1735,9 +1761,9 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
     settleSoon();
     return box;
   }
-  // 紀錄分頁四個篩選：輸入清單（J1 單元 19，原真實進展頁）在前，其餘三個照舊；決定篩選就係決定紀錄
+  // 紀錄分頁五個篩選：輸入清單（J1 單元 19，原真實進展頁）在前，會議紀錄（需求 P12）緊隨，其餘三個照舊；決定篩選就係決定紀錄
   function logFilters(cur) {
-    var F = [['inputs', D.logInputs, HREF.inputs], ['decisions', D.logDecisions, '/#/log'], ['events', D.logAll, '/dashboard/log'], ['work', D.logWork, '/dashboard/log?f=work']];
+    var F = [['inputs', D.logInputs, HREF.inputs], ['meetings', D.logMeetings, HREF.meetings], ['decisions', D.logDecisions, '/#/log'], ['events', D.logAll, '/dashboard/log'], ['work', D.logWork, '/dashboard/log?f=work']];
     return el('nav', { cls: 'logf-bar', 'aria-label': D.log, id: 'log-filters' }, F.map(function (f) { var on = f[0] === cur; return el('a', { cls: on ? 'on' : null, href: f[2], 'aria-current': on ? 'page' : null, 'data-logf': f[0] }, f[1]); }));
   }
   function brainWaiting(d) { var b = d.brain || {}; return b.waitCount != null ? b.waitCount : (b.items || []).filter(function (x) { return x.status === 'waiting'; }).length; }

@@ -256,7 +256,7 @@ export function serverOwnership(port, reportedPid, programRoot) {
   const norm = s => process.platform === 'win32' ? String(s).replaceAll('/', '\\').toLocaleLowerCase('en-US') : String(s);
   return norm(command).includes(norm(path.join(programRoot, 'server.mjs'))) ? 'same' : 'other';
 }
-export const ownsServerPort = (port, reportedPid, programRoot) => serverOwnership(port, reportedPid, programRoot) === 'same';export const SERVER_VERSION = 'proofread-chain-0.61.0';
+export const ownsServerPort = (port, reportedPid, programRoot) => serverOwnership(port, reportedPid, programRoot) === 'same';export const SERVER_VERSION = 'proofread-chain-0.62.0';
 // 新版預設由 4400 開始（需求第五節第 4 點：避開 0.45.0 的 4380–4389，兩份可同時開）；SOS_PORT 可以改（測試用）
 export const BASE_PORT = Number(process.env.SOS_PORT) || 4400;
 // 正實例的通行證檔（需求第五節第 5 點：放 crewzero，不與 0.45.0 的 startup-os 混在一起）
