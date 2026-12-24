@@ -12,7 +12,7 @@ const homes = {};
 function assign(names, check, apply) {
   for (const name of names.split(' ')) homes[name] = { check, apply };
 }
-assign('setGoal setOneLiner setInfo reschedule cancelNext setNext prepareFor snooze unsnooze setTarget setTaskDue peopleSync', 'server.mjs#founderOp', 'dash-lib.mjs#applyFounderOps');
+assign('setGoal setOneLiner setInfo reschedule cancelNext setNext prepareFor snooze unsnooze setTarget setTaskDue peopleSync oppScan', 'server.mjs#founderOp', 'dash-lib.mjs#applyFounderOps');
 assign('setRhythm', 'server.mjs#rhythmSetup', 'dash-lib.mjs#applyFounderOps');
 assign('setPace pauseZero resumeZero', 'ledger-ops.mjs#checkRolesOp', 'pace-lib.mjs#applyPaceOps');
 assign('rolePause', 'ledger-ops.mjs#checkRolesOp', 'roles-ops.mjs#pauseCard');

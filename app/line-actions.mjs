@@ -25,6 +25,13 @@ export const prepareNote = state => { const all = [((state && state.company) || 
 // 合資格的站（按次序）：完成後追問等揀站只在這些站中揀
 export const prepareStations = state => list(state && state.milestones).filter(m => m && m.id && canPrepare(state, m.id)).sort((a, b) => (a.order || 0) - (b.order || 0));
 
+// 需求 P03：商機掃描的「現時這一站」（外殼交給 Zero 及頁面擺位共用這一個判法）：今日準備那一站（原位動作可準備而有所屬站）；
+// 沒有就是次序最前、可準備的站；再沒有就是次序最前、已確認而未完成的站；都沒有交 null。
+export function currentStation(state) {
+  const p = listActions(state).find(a => a.primary && a.prepare && a.milestoneId);
+  const m = (p && stationOf(state, p.milestoneId)) || prepareStations(state)[0] || list(state && state.milestones).filter(x => x && x.id && x.pathStatus === 'confirmed' && x.state !== 'done' && x.state !== 'stopped' && !x.archivedAt).sort((a, b) => (a.order || 0) - (b.order || 0))[0];
+  return m ? { id: m.id, name: m.short || m.title || '' } : null;
+}
 // 交出全部動作（原位在先）；每項加 primary（是否原位）、cancelled、unassigned（沒有所屬里程碑）、inactive（所屬站已完成或停做）。只讀，不改帳本。
 export function listActions(state) {
   const c = (state && state.company) || {}, out = [];

@@ -6,213 +6,362 @@
 <title>30 秒看懂 CrewZero</title>
 <script src="/names.js"></script>
 <style>
+/* 歡迎頁「30 秒看懂」：走入 CrewZero 新世界。品牌色、字重、深啡頁頭及綠色收尾照「品牌及外形基準」；
+   本頁自己的場景：樂園入口（路牌、地圖牌）、路牌式四步、可按的園區地圖（你在此處）、告示板。 */
 :root {
-  --bg: #110f0d; --stage: #161411; --line: rgba(255,255,255,.095);
-  --text: #f4eee5; --muted: #c2b6a5; --amber: #e88d4f; --amber-soft: #ffc18e; --ember: #ffb066;
+  --bg: #f7eddb; --panel: #fffaf0; --text: #2a190e; --muted: #6b5645; --soft: #5a3a20; --line: rgba(42,25,14,.18);
+  --key: #e88d4f; --keyink: #2a1206; --label: #a84d18; --bar: #2a190e; --barink: #fbeedb;
+  --blue: #bcd4e8; --green: #93b06c; --greenink: #1d2a10; --here: #d8452f;
+  --wood: #a8703f; --wood-d: #7a4a24; --wood-l: #c99460;
   --ui: Inter, "Segoe UI", "Microsoft JhengHei", "PingFang TC", sans-serif;
   --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
-  color-scheme: dark;
+  --fs-section: 44px; --edge: max(36px, calc(50vw - 684px));
+  color-scheme: light;
 }
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
-body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--ui); font-size: 16px; line-height: 1.65; overflow-x: hidden; }
+html { scroll-behavior: smooth; scroll-padding-top: 88px; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--ui); font-size: 17px; line-height: 1.65; overflow-x: hidden; }
 img { display: block; max-width: 100%; }
-code { font-family: var(--mono); font-size: .92em; color: var(--amber-soft); background: rgba(232,141,79,.12); border: 1px solid rgba(232,141,79,.26); border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
-:focus-visible { outline: 2px solid var(--amber-soft); outline-offset: 3px; }
-
-/* 第一屏：循環 */
-.hero { position: relative; min-height: 100vh; min-height: 100svh; display: grid; grid-template-columns: minmax(340px, 400px) minmax(0, 1fr); align-items: center; gap: 8px;
-  padding-block: 28px; padding-left: max(48px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); overflow: hidden;
-  background: radial-gradient(900px 620px at 70% 52%, #221f1c 0%, rgba(22,20,17,.55) 46%, transparent 74%), var(--bg); }
-.copy { position: relative; z-index: 2; min-width: 0; }
-.eyebrow { display: inline-flex; align-items: center; gap: 9px; margin: 0 0 14px; font-size: 13px; font-weight: 600; letter-spacing: .14em; color: var(--amber-soft); }
-.eyebrow i { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 12px var(--amber); }
-h1 { margin: 0 0 12px; font-size: clamp(34px, 3.5vw, 50px); line-height: 1.16; font-weight: 700; letter-spacing: -.01em; text-wrap: balance; }
-h1 em { font-style: normal; color: var(--amber-soft); }
-.lead { margin: 0 0 26px; color: var(--muted); font-size: 17px; max-width: 26em; }
-.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.steps li { display: grid; grid-template-columns: 34px 1fr; gap: 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid transparent; animation: rowOn 12s infinite; animation-delay: calc(var(--i) * 3s); }
-.num { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; color: #1b0f06; background: var(--amber); }
-.steps b { display: block; font-size: 16.5px; line-height: 1.35; font-weight: 650; }
-.steps span.t { display: block; color: var(--muted); font-size: 14px; line-height: 1.5; margin-top: 2px; }
-@keyframes rowOn { 0%, 22% { background: rgba(232,141,79,.11); border-color: rgba(232,141,79,.3); } 27%, 100% { background: transparent; border-color: transparent; } }
-
-.stage { min-width: 0; width: 100%; max-width: calc((100vh - 24px) * 1.42); justify-self: center; }
-.stage-in { position: relative; width: 124%; margin-left: -12%; }
-.stage img { width: 100%; height: auto;
-  -webkit-mask-image: linear-gradient(90deg, transparent 2%, #000 15%, #000 85%, transparent 98%), linear-gradient(180deg, transparent 0, #000 5%, #000 95%, transparent 100%); -webkit-mask-composite: source-in;
-  mask-image: linear-gradient(90deg, transparent 2%, #000 15%, #000 85%, transparent 98%), linear-gradient(180deg, transparent 0, #000 5%, #000 95%, transparent 100%); mask-composite: intersect; }
-.stage svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.arc { fill: none; stroke: #fff1dc; stroke-width: 7; stroke-linecap: round; opacity: 0; filter: url(#glow); animation: arcOn 12s infinite; animation-delay: calc(var(--i) * 3s); }
-@keyframes arcOn { 0%, 8% { opacity: 0; stroke-dashoffset: 1; } 12% { opacity: 1; stroke-dashoffset: 1; } 24% { opacity: 1; stroke-dashoffset: 0; } 28%, 100% { opacity: 0; stroke-dashoffset: 0; } }
-.chev { fill: none; stroke: #ffd9b0; stroke-width: 11; stroke-linecap: round; stroke-linejoin: round; filter: url(#glow); }
-.pin { position: absolute; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; padding: 5px 13px 5px 5px; border-radius: 999px; font-size: clamp(13px, 1.05vw, 15px); font-weight: 650;
-  background: rgba(14,12,10,.84); border: 1px solid rgba(255,193,142,.4); box-shadow: 0 6px 22px rgba(0,0,0,.5); animation: pinOn 12s infinite; animation-delay: calc(var(--i) * 3s); }
-.pin .num { width: 24px; height: 24px; font-size: 13px; }
-@keyframes pinOn { 0%, 22% { border-color: var(--amber-soft); box-shadow: 0 0 0 4px rgba(232,141,79,.2), 0 0 26px rgba(232,141,79,.55); } 27%, 100% { border-color: rgba(255,193,142,.4); box-shadow: 0 6px 22px rgba(0,0,0,.5); } }
-
-.more { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); color: var(--muted); font-size: 13px; text-decoration: none; display: inline-flex; gap: 8px; align-items: center; z-index: 3; }
-.more::after { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--amber-soft); border-bottom: 2px solid var(--amber-soft); transform: rotate(45deg) translateY(-2px); }
-
-/* 第二屏：四件事，一次只放一幅圖 */
-.tips { min-height: 100vh; min-height: 100svh; display: grid; grid-template-columns: minmax(340px, 470px) minmax(0, 1fr); gap: clamp(24px, 4vw, 64px); align-items: center;
-  padding-block: 56px; padding-left: max(48px, env(safe-area-inset-left, 0px)); padding-right: max(48px, env(safe-area-inset-right, 0px)); background: linear-gradient(180deg, var(--bg), #100e0c 40%, var(--bg)); }
-.tips h2 { margin: 0 0 20px; font-size: clamp(28px, 2.7vw, 38px); line-height: 1.2; font-weight: 700; }
-.tablist { display: grid; gap: 8px; min-width: 0; }
-.tab { position: relative; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; padding: 15px 18px 15px 20px; border-radius: 14px; background: transparent; border: 1px solid var(--line); transition: background .25s, border-color .25s; }
-.tab b { display: block; font-size: 17.5px; font-weight: 650; line-height: 1.35; }
-.tab p { margin: 5px 0 0; color: var(--muted); font-size: 14.5px; line-height: 1.6; }
-.tab small { display: block; margin-top: 6px; color: var(--muted); font-size: 13px; }
-.tab:hover { background: rgba(255,255,255,.035); }
-.tab[aria-selected="true"] { background: rgba(232,141,79,.1); border-color: rgba(232,141,79,.42); }
-.tab[aria-selected="true"]::before { content: ""; position: absolute; left: -1px; top: 14px; bottom: 14px; width: 3px; border-radius: 3px; background: var(--amber); box-shadow: 0 0 10px var(--amber); }
-.frame { position: relative; aspect-ratio: 3 / 2; border-radius: 20px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 30px 80px rgba(0,0,0,.6); min-width: 0; }
-.frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.025); transition: opacity .55s ease, transform 1.2s ease; }
-.frame img.on { opacity: 1; transform: none; }
-
-/* 收尾 */
-.go { padding-block: 44px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); text-align: center; border-top: 1px solid var(--line); }
-.go h2 { margin: 0 0 18px; font-size: 26px; font-weight: 700; }
-.go .btns { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
-.btn { display: inline-block; padding: 13px 26px; border-radius: 12px; text-decoration: none; font-weight: 650; border: 1px solid rgba(255,193,142,.4); color: var(--text); }
-.btn.primary { background: var(--amber); border-color: var(--amber); color: #1b0f06; }
+a { color: inherit; }
+button { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--bar); outline-offset: 3px; }
+.wrap { padding: 0 var(--edge); position: relative; }
+code { font-family: var(--mono); font-size: .9em; background: #f3e4c8; border-radius: 8px; padding: 2px 8px; white-space: nowrap; }
+p { margin: 0 0 10px; text-wrap: pretty; }
+h1, h2, h3 { text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
+h1, h2 { font-weight: 900; -webkit-text-stroke: .024em currentColor; letter-spacing: .02em; }
+h2 { font-size: var(--fs-section); line-height: 1.22; margin: 0 0 12px; }
+h3 { font-size: 21px; line-height: 1.35; margin: 0 0 4px; font-weight: 800; }
+.eyebrow { font-size: 18px; font-weight: 800; color: var(--label); margin: 0 0 6px; }
+.sub { font-size: 18px; color: var(--soft); font-weight: 600; max-width: 40em; margin: 0; }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 54px; padding: 0 28px; border-radius: 14px; border: 2px solid rgba(42,25,14,.4); background: transparent; text-decoration: none; font-size: 18px; font-weight: 800; cursor: pointer; color: var(--text); }
+.btn:hover { border-color: var(--text); }
+.btn.primary { background: var(--key); border-color: var(--key); color: var(--keyink); }
+.btn.primary:hover { background: #ef9a60; border-color: #ef9a60; }
 .btn[aria-disabled="true"] { opacity: .65; cursor: wait; }
-.go p { margin: 14px 0 0; color: var(--muted); font-size: 13.5px; }
 
-.card-img { display: none; }
-.hero-go { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; padding-left: 12px; }
-.hero-go .btn { padding: 11px 20px; font-size: 15px; }
-.demo-note { display: none; margin: 10px 0 0; color: var(--muted); font-size: 14px; }
+/* 頁頭：深啡一條 */
+.bar { position: sticky; top: 0; z-index: 30; background: var(--bar); color: var(--barink); }
+.bar .wrap { display: flex; align-items: center; gap: 16px; height: 72px; }
+.logo { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 20px; }
+.logo i { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 17px; color: var(--text); background: #fff; }
+.bar .btn { margin-left: auto; min-height: 46px; padding: 0 20px; font-size: 16px; }
+.bar :focus-visible { outline-color: var(--barink); }
+
+/* 頁頂：樂園入口；字放在左邊天空及樹籬 */
+.hero-top { position: relative; }
+.hero .art { position: relative; height: clamp(440px, 45vw, 70vh); background: #cfe3ef url("/assets/crew-nx-welcome-gate.webp") center 55% / cover no-repeat; }
+.hero-copy { position: absolute; left: var(--edge); top: 0; bottom: 30px; width: min(36vw, 560px); display: flex; flex-direction: column; justify-content: center; align-items: flex-start; color: #2f1a0b; }
+.chip { display: inline-block; font-size: 18px; font-weight: 800; color: var(--barink); background: var(--wood-d); border-radius: 10px; padding: 4px 14px; margin: 0 0 12px; box-shadow: 0 3px 0 rgba(42,25,14,.25); }
+h1 { font-size: min(clamp(42px, 4.4vw, 64px), 9.4vh); line-height: 1.12; margin: 0 0 14px; }
+.hero .lead { font-size: 18px; line-height: 1.62; font-weight: 700; margin: 0 0 22px; max-width: 100%; color: #3a2312; }
+.cta { display: flex; flex-wrap: wrap; gap: 12px; }
+.hero .btn:not(.primary) { background: rgba(255,250,240,.9); border-color: transparent; }
+.hero .btn:not(.primary):hover { background: var(--panel); }
+.demo-note { display: none; margin: 10px 0 0; font-weight: 700; }
 .demo-note:not(:empty) { display: block; }
-.no-pass { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 24px 16px; background: radial-gradient(900px 640px at 50% 38%, #100e0c 0%, #110f0d 72%); }
+
+/* 四步：一排木路牌，下面一條沙路虛線串起 */
+.route { padding: 46px 0 30px; }
+.signs { list-style: none; margin: 18px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px; position: relative; }
+.signs::before { content: ""; position: absolute; left: 0; right: 0; top: 27px; height: 10px; background: radial-gradient(circle, #d9a066 4px, transparent 4.8px) left center / 22px 10px repeat-x; z-index: 0; }
+.signs li { position: relative; z-index: 1; }
+.board { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 34px 0 10px; color: var(--barink); font-weight: 900; font-size: 18px; line-height: 1.25;
+  background: linear-gradient(180deg, var(--wood-l), var(--wood) 55%, var(--wood-d)); clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 50%, calc(100% - 22px) 100%, 0 100%); border-radius: 8px 0 0 8px; filter: drop-shadow(0 3px 0 rgba(42,25,14,.25)); }
+.board .n { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--panel); color: var(--wood-d); font-size: 18px; font-weight: 900; }
+.signs p { margin: 12px 4px 0; color: var(--soft); font-size: 15.5px; line-height: 1.55; }
+
+/* 園區地圖：名牌放在地圖上，按了在旁邊看這一頁做甚麼 */
+.mapsec { padding: 46px 0 70px; }
+.mapgrid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 26px; align-items: start; margin-top: 20px; }
+.map-scroll { border-radius: 26px; border: 12px solid var(--wood); box-shadow: inset 0 0 0 3px var(--wood-d), 0 12px 30px rgba(42,25,14,.22); background: var(--wood); overflow: hidden; }
+.map-board { position: relative; width: 100%; aspect-ratio: 1920 / 1152; background: #b9d48c url("/assets/crew-nx-welcome-map.webp") center / cover no-repeat; border-radius: 14px; }
+.pin { position: absolute; transform: translate(-50%, -100%); display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px 4px 5px; border: 0; border-radius: 999px; background: var(--panel); color: var(--text); font-size: 15px; font-weight: 800; white-space: nowrap; cursor: pointer; box-shadow: 0 3px 8px rgba(42,25,14,.3); }
+.pin::after { content: ""; position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%); border: 7px solid transparent; border-bottom: 0; border-top-color: var(--panel); }
+.pin i { width: 26px; height: 26px; flex: none; background: url("/assets/crew-ws-icons.webp") calc(var(--c,0) * 50%) calc(var(--r,0) * 50%) / 300% 300% no-repeat; }
+.pin[data-page="inputs"] i { background: url("/assets/crew-nx-props.webp") 100% 0 / 400% 300% no-repeat; }
+.pin.down { transform: translate(-50%, 0); }
+.pin.down::after { bottom: auto; top: -7px; border-top: 0; border-bottom: 7px solid var(--panel); }
+.pin.down[aria-pressed="true"]::after { border-bottom-color: var(--key); }
+.pin:hover { background: #fff3df; }
+.pin[aria-pressed="true"] { background: var(--key); color: var(--keyink); }
+.pin[aria-pressed="true"]::after { border-top-color: var(--key); }
+.here { position: absolute; transform: translate(-50%, -100%); display: inline-flex; align-items: center; gap: 6px; padding: 5px 14px 5px 8px; border-radius: 999px; background: var(--here); color: #fff; font-size: 16px; font-weight: 900; white-space: nowrap; box-shadow: 0 3px 10px rgba(120,20,10,.4); pointer-events: none; }
+.here::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px rgba(255,255,255,.35); animation: ping 1.6s ease-out infinite; }
+.here::after { content: ""; position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); border: 8px solid transparent; border-bottom: 0; border-top-color: var(--here); }
+@keyframes ping { 0% { box-shadow: 0 0 0 0 rgba(255,255,255,.7); } 100% { box-shadow: 0 0 0 10px rgba(255,255,255,0); } }
+.map-info { background: var(--panel); border-radius: 22px; padding: 22px 24px; box-shadow: 0 8px 22px rgba(42,25,14,.12); position: sticky; top: 100px; }
+.map-info .ic { display: block; width: 64px; height: 64px; margin: 0 0 10px; background: url("/assets/crew-ws-icons.webp") calc(var(--c,0) * 50%) calc(var(--r,0) * 50%) / 300% 300% no-repeat; }
+.map-info[data-page="inputs"] .ic { background: url("/assets/crew-nx-props.webp") 100% 0 / 400% 300% no-repeat; }
+.map-info h3 { font-size: 24px; font-weight: 900; }
+.map-info p { margin: 6px 0 0; color: var(--soft); font-size: 16px; }
+.map-info a { display: inline-block; margin-top: 12px; font-weight: 800; color: #24476b; text-underline-offset: 4px; }
+.map-info a.go-btn { display: flex; width: 100%; margin-top: 16px; min-height: 48px; font-size: 17px; color: var(--keyink); text-decoration: none; }
+/* 地標本身可按：滑鼠移上（或名牌被選中、移上名牌）時地標亮起 */
+.spot { position: absolute; border-radius: 40%; cursor: pointer; transition: background .2s, box-shadow .2s; }
+.spot:hover, .spot.hover { background: rgba(255,246,220,.3); box-shadow: 0 0 0 3px rgba(255,250,240,.95), 0 0 28px 8px rgba(255,214,120,.6); }
+.spot.on { box-shadow: 0 0 0 4px var(--key), 0 0 26px 6px rgba(232,141,79,.45); }
+.spot.on:hover, .spot.on.hover { background: rgba(255,246,220,.3); box-shadow: 0 0 0 4px var(--key), 0 0 30px 10px rgba(255,214,120,.65); }
+.map-info .hint { margin-top: 14px; padding-top: 12px; border-top: 1.5px solid var(--line); font-size: 14.5px; color: var(--muted); }
+
+/* 只要記住四件事：一塊木告示板，四張紙用圖釘釘住 */
+.notice { padding: 40px 0 76px; }
+.board-wrap { background: linear-gradient(180deg, #d9ab74, #c99460); border: 14px solid var(--wood-d); border-radius: 22px; padding: 0 28px 30px; box-shadow: 0 14px 30px rgba(42,25,14,.22); position: relative; }
+.board-wrap::before, .board-wrap::after { content: ""; position: absolute; bottom: -70px; width: 22px; height: 56px; background: var(--wood-d); border-radius: 0 0 6px 6px; z-index: -1; }
+.board-wrap::before { left: 14%; } .board-wrap::after { right: 14%; }
+.board-head { margin: 0 -28px 24px; padding: 18px 28px; background: var(--wood-d); color: var(--barink); display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.board-head h2 { margin: 0; font-size: 38px; }
+.board-head span { font-weight: 800; color: #f2c99a; }
+.four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }
+.note { position: relative; background: var(--panel); padding: 26px 20px 20px; border-radius: 4px; box-shadow: 0 6px 14px rgba(42,25,14,.22); transform: rotate(var(--t, 0deg)); }
+.note::before { content: ""; position: absolute; top: 9px; left: 50%; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #f07a63, #b53b26); box-shadow: 0 2px 2px rgba(0,0,0,.25); }
+.note .nx-prop { width: 84px; margin: 0 0 6px -6px; }
+.nx-prop { display: block; background: url("/assets/crew-nx-props.webp") calc(var(--c,0) * 33.3333%) calc(var(--r,0) * 50%) / 400% 300% no-repeat; aspect-ratio: 1; }
+.note p { margin: 0; color: var(--soft); font-size: 15.5px; line-height: 1.6; }
+.note small { display: block; margin-top: 6px; color: var(--muted); font-size: 14px; }
+
+/* 生意大腦五個功能：取大腦房的淺藍（深藍只在產品該頁用）；字句讀 names.js 的 intro_<功能>_*，與各頁首次介紹同一句 */
+.block { position: relative; isolation: isolate; padding: 96px 0 100px; }
+.block::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--blk); clip-path: polygon(0 44px, 100% 0, 100% calc(100% - 44px), 0 100%); }
+#feats .split { display: grid; grid-template-columns: minmax(0, .7fr) minmax(0, 1.3fr); gap: 56px; align-items: start; }
+#feats .head { position: sticky; top: 104px; }
+#feats .sub { color: #2f4a63; max-width: 30em; }
+.feat-list { display: grid; gap: 14px; }
+.feat { background: var(--panel); border-radius: 22px; overflow: hidden; }
+.feat summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 20px; align-items: center; padding: 12px 22px 12px 12px; }
+.feat summary::-webkit-details-marker { display: none; }
+.feat summary img { width: 200px; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 14px; }
+.feat summary b { display: block; font-size: 22px; font-weight: 900; -webkit-text-stroke: .02em currentColor; margin-bottom: 2px; }
+.feat summary span { display: block; font-size: 16px; line-height: 1.55; color: var(--soft); }
+.feat summary em { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-style: normal; font-weight: 800; font-size: 15px; color: #24476b; text-decoration: underline; text-underline-offset: 4px; }
+.feat summary em::before { content: "＋"; text-decoration: none; }
+.feat[open] summary em { display: none; }
+.feat .in { margin: 0 22px 0 232px; padding: 4px 0 20px; border-top: 1.5px solid var(--line); }
+.feat .in p { margin: 10px 0 0; font-size: 16px; line-height: 1.6; }
+.feat .in b { display: block; margin-top: 14px; color: #24476b; font-size: 16px; font-weight: 800; }
+.feat .in b + p { margin-top: 2px; }
+
+/* 收尾：綠底，只見一班工作中的 crew */
+.go { position: relative; isolation: isolate; overflow: hidden; color: var(--greenink); padding: 120px 0 64px; }
+.go::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--green); clip-path: polygon(0 74px, 100% 0, 100% 100%, 0 100%); }
+.go .wrap > :not(.crew) { max-width: min(600px, 44vw); position: relative; z-index: 2; }
+.go .btn { background: transparent; border-color: rgba(29,42,16,.45); color: var(--greenink); }
+.go .btn.primary { background: var(--panel); border-color: var(--panel); }
+.go .cta { margin-top: 22px; }
+.go p.note2 { margin: 18px 0 0; color: #2b3b18; font-weight: 600; }
+.crew { display: block; position: absolute; right: max(0px, calc(50vw - 900px)); bottom: -54px; width: min(860px, 52vw); aspect-ratio: 1570 / 560; background: url("/assets/crew-nx-crew.webp") right bottom / contain no-repeat; }
+
+.no-pass { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 24px 16px; background: var(--bg); }
 .no-pass[hidden] { display: none; }
-.no-pass-card { width: min(600px, 100%); padding: 22px 26px; border: 1px solid var(--line); border-radius: 14px; background: rgba(35,31,28,.96); box-shadow: 0 18px 40px -24px rgba(0,0,0,.8); }
+.no-pass-card { width: min(600px, 100%); padding: 24px 28px; border-radius: 24px; background: var(--panel); box-shadow: 0 8px 24px rgba(42,25,14,.18); }
 .no-pass-card h2 { margin: 4px 0 10px; font-size: clamp(25px, 4vw, 30px); line-height: 1.3; }
-.no-pass-card p { margin: 0 0 10px; }
 .no-pass-card .small { color: var(--muted); font-size: 14px; }
 
-@media (max-width: 960px) {
-  .hero { grid-template-columns: minmax(0, 1fr); min-height: 0; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 28px 24px; }
-  .stage { order: -1; max-width: none; margin-top: 10px; }
-  .stage-in { width: 136%; margin-left: -18%; }
-  .pin { padding: 3px; font-size: 0; gap: 0; }
-  .pin .num { width: 26px; height: 26px; font-size: 14px; }
-  h1 { font-size: 32px; }
-  .lead { margin-bottom: 14px; font-size: 16px; }
-  .hero-go { padding-left: 0; }
-  .hero-go .btn { flex: 1 1 auto; text-align: center; }
-  .more { display: none; }
-  .tips { grid-template-columns: minmax(0, 1fr); min-height: 0; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 32px; }
-  .frame { display: none; }
-  .tablist { gap: 18px; }
-  .tab { padding: 0 0 14px; cursor: default; border-radius: 16px; overflow: hidden; background: rgba(255,255,255,.025) !important; border-color: var(--line) !important; }
-  .tab::before { display: none; }
-  .tab b, .tab p, .tab small { padding-inline: 16px; }
-  .tab b { margin-top: 12px; }
-  .card-img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .here::before { animation: none; } }
+@media (max-width: 1240px) {
+  #feats .split { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  #feats .head { position: static; }
+  .four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mapgrid { grid-template-columns: minmax(0, 1fr); }
+  .map-info { position: static; }
 }
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  .steps li, .pin, .arc { animation: none; }
-  .frame img { transition: none; transform: none; }
+@media (max-width: 1100px) {
+  .hero .art { height: 50vw; background-position: 70% 55%; }
+  .hero-copy { position: static; width: auto; padding: 26px var(--edge) 8px; }
+  h1 { font-size: 50px; } .hero .lead { max-width: 40em; }
+  .signs { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 30px; } .signs::before { display: none; }
+}
+@media (max-width: 1000px) {
+  :root { --fs-section: 36px; }
+  .go .wrap > :not(.crew) { max-width: none; }
+  .go { padding-bottom: 0; } .crew { position: static; width: auto; margin: 26px calc(var(--edge) * -1) 0; }
+}
+@media (max-width: 600px) {
+  :root { --fs-section: 31px; --edge: 18px; }
+  body { font-size: 16px; }
+  .bar .wrap { height: 64px; gap: 10px; } .logo { font-size: 18px; } .logo i { width: 40px; height: 40px; } .bar .btn { padding: 0 14px; }
+  .hero .art { height: 80vw; background-size: auto 100%; background-position: 78% 0; }
+  h1 { font-size: min(38px, 9.4vw); } .chip { font-size: 16px; } .hero .lead { font-size: 17px; }
+  .cta, .cta .btn { width: 100%; }
+  .signs { grid-template-columns: minmax(0, 1fr); row-gap: 18px; }
+  /* 地圖在手機放大，可左右拖看，右邊漸隱表示還有 */
+  .map-scroll { overflow-x: auto; border-width: 8px; border-radius: 18px; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 90%, transparent); mask-image: linear-gradient(90deg, #000 90%, transparent); }
+  .map-scroll::-webkit-scrollbar { display: none; }
+  .map-board { width: 760px; border-radius: 10px; }
+  .pin { font-size: 14px; }
+  .board-wrap { border-width: 10px; padding: 0 16px 20px; }
+  .board-head { margin: 0 -16px 18px; padding: 14px 16px; } .board-head h2 { font-size: 28px; }
+  .four { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .note { transform: none; }
+  .block { padding: 64px 0 66px; } .block::before { clip-path: polygon(0 18px, 100% 0, 100% calc(100% - 18px), 0 100%); }
+  .feat-list { gap: 10px; }
+  .feat summary { grid-template-columns: 96px minmax(0, 1fr); gap: 14px; align-items: start; padding: 12px 14px 12px 12px; }
+  .feat summary img { width: 96px; border-radius: 10px; }
+  .feat summary b { font-size: 19px; } .feat summary span { font-size: 15px; }
+  .feat .in { margin: 0 14px; padding-bottom: 16px; } .feat .in p, .feat .in b { font-size: 15px; }
+  .go { padding-top: 76px; } .go::before { clip-path: polygon(0 18px, 100% 0, 100% 100%, 0 100%); }
+  .crew { margin-top: 20px; }
 }
 </style>
 </head>
 <body>
+<header class="bar">
+  <div class="wrap">
+    <span class="logo"><i aria-hidden="true">CZ</i>CrewZero</span>
+    <a class="btn primary" data-welcome-setup href="/#/setup">開始設定</a>
+  </div>
+</header>
 <main>
   <section class="hero" aria-labelledby="t">
-    <div class="copy">
-      <p class="eyebrow"><i></i>30 秒看懂</p>
-      <h1 id="t">你定方向，<br><em>Zero 團隊</em>推進。</h1>
-      <p class="lead">創業起步常常孤軍作戰。Zero 是你的 AI 隊員，在背後陪你由構思開始一起打拚。</p>
-      <ol class="steps">
-        <li style="--i:0"><span class="num">1</span><div><b>告訴 Zero 或答題</b><span class="t">有文件就交；沒有文件，回答幾條問題也可以。</span></div></li>
-        <li style="--i:1"><span class="num">2</span><div><b>Zero 團隊去做</b><span class="t">整理資料、找出弱點、寫好要點及建議。只做準備，不對外。</span></div></li>
-        <li style="--i:2"><span class="num">3</span><div><b>做好的交到你面前</b><span class="t">每項都附建議和理由。要發出去的，由你親自發。</span></div></li>
-        <li style="--i:3"><span class="num">4</span><div><b>你來決定</b><span class="t">接受、退回或改寫。你的決定，就是下一輪的方向。</span></div></li>
-      </ol>
-      <div class="hero-go"><a class="btn primary" data-welcome-setup href="/#/setup">開始設定</a><a class="btn" data-welcome-demo href="#demo">先看虛構公司示範</a></div>
-      <p class="demo-note" id="demo-note" aria-live="polite"></p>
-    </div>
-    <div class="stage" id="stage"><div class="stage-in">
-      <img src="/assets/crew-welcome-loop.webp" width="1672" height="941" alt="插圖：圓形轉盤上一圈發光的路線連起四個里程碑：門口放下一疊文件；工作枱上三位成員在工作；Zero 敬禮，前面放着做好的文件和未寄的信；一份打了勾的文件放在石座上。">
-      <svg viewBox="0 0 1672 941" aria-hidden="true" id="loop">
-        <defs><filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
-      </svg>
-      <span class="pin" style="--i:0;left:49.8%;top:3%"><span class="num">1</span>告訴 Zero</span>
-      <span class="pin" style="--i:1;left:72.5%;top:59%"><span class="num">2</span>Zero 團隊去做</span>
-      <span class="pin" style="--i:2;left:50%;top:92.5%"><span class="num">3</span>交到你面前</span>
-      <span class="pin" style="--i:3;left:25.5%;top:59%"><span class="num">4</span>你來決定</span>
-    </div></div>
-    <a class="more" href="#tips">再看四件事</a>
-  </section>
-
-  <section class="tips" id="tips" aria-labelledby="t2">
-    <div>
-      <h2 id="t2">只要記住四件事</h2>
-      <div class="tablist" role="tablist" aria-label="四件要記住的事">
-        <button class="tab" role="tab" aria-selected="true" data-i="0"><img class="card-img" src="/assets/crew-welcome-door.webp" alt=""><b>只有一個入口</b><p>每天在 Claude Code 對話輸入 <code>/crewzero:dashboard</code>，打開 CrewZero。想先和 Zero 傾一傾，輸入 <code>/crewzero:discuss</code> 或說「和 Zero 討論」。</p><small>第一版只支援 Claude Code。</small></button>
-        <button class="tab" role="tab" aria-selected="false" data-i="1"><img class="card-img" src="/assets/crew-welcome-questions.webp" alt=""><b>校對公司概覽，只先答最重要的 3 條</b><p>每條都附 Zero 的建議和理由；未答的先照建議，之後想改，在公司概覽改。</p></button>
-        <button class="tab" role="tab" aria-selected="false" data-i="2"><img class="card-img" src="/assets/crew-welcome-boundary.webp" alt=""><b>對外的事由你做</b><p>Zero 不會發送任何內容，也不會代你答應、簽署或付款。</p></button>
-        <button class="tab" role="tab" aria-selected="false" data-i="3"><img class="card-img" src="/assets/crew-welcome-unstuck.webp" alt=""><b>卡住就按「需要幫助」</b><p>在頁頂看這一頁做甚麼、下一步做甚麼，或請 Zero 幫你；生意上的問題，可以「和 Zero 討論」。</p></button>
+    <div class="hero-top">
+      <div class="art" role="img" aria-label="插圖：樂園入口，Zero 和三位成員站在掛彩旗的木拱門前，Zero 揮手歡迎；左邊有木路牌，右邊有一塊插着紅色圖釘的地圖牌，門內是小路、小店、鐘樓及藍色圓頂。"></div>
+      <div class="hero-copy">
+        <p class="chip" data-n="welcome_chip"></p>
+        <h1 id="t">你定方向，<br>Zero 團隊推進。</h1>
+        <p class="lead">創業起步常常孤軍作戰。Zero 是你的 AI 隊員，在背後陪你由構思開始一起打拚。</p>
+        <div class="cta"><a class="btn primary" data-welcome-setup href="/#/setup">開始設定</a><a class="btn" data-welcome-demo href="#demo">先看虛構公司示範</a></div>
+        <p class="demo-note" id="demo-note" aria-live="polite"></p>
       </div>
     </div>
-    <div class="frame" id="frame" role="tabpanel" aria-live="off">
-      <img class="on" src="/assets/crew-welcome-door.webp" alt="插圖：拱門半開透出暖光，Zero 站在門邊敬禮。">
-      <img src="/assets/crew-welcome-questions.webp" alt="插圖：三張卡片排成一行，兩張已打勾發亮，第三張等你回答，其餘卡片放在一旁；Zero 敬禮，六位成員停手等候。">
-      <img src="/assets/crew-welcome-boundary.webp" alt="插圖：封好的信放在石座上，繩後的成員只看不碰。">
-      <img src="/assets/crew-welcome-unstuck.webp" alt="插圖：兩位成員用放大鏡和聽診器檢查一團打結的繩，繩由結中理成一條直線；Zero 提着燈在後面。">
+  </section>
+
+  <section class="route" aria-labelledby="t1">
+    <div class="wrap">
+      <p class="eyebrow" id="t1" data-n="welcome_routeTitle"></p>
+      <ol class="signs">
+        <li><div class="board"><span class="n">1</span>告訴 Zero 或答題</div><p>有文件就交；沒有文件，回答幾條問題也可以。</p></li>
+        <li><div class="board"><span class="n">2</span>Zero 團隊去做</div><p>整理資料、找出弱點、寫好要點及建議。只做準備，不對外。</p></li>
+        <li><div class="board"><span class="n">3</span>做好的交到你面前</div><p>要你決定的，都附 Zero 的建議和理由；要發出去的，由你親自發。</p></li>
+        <li><div class="board"><span class="n">4</span>你來決定</div><p>接受、退回或改寫。你的決定，就是下一輪的方向。</p></li>
+      </ol>
     </div>
   </section>
 
-  <section class="go" aria-label="開始">
-    <h2>下一步，只有一步</h2>
-    <div class="btns"><a class="btn primary" data-welcome-setup href="/#/setup">開始設定</a><a class="btn" data-welcome-demo href="#demo">先看虛構公司示範</a></div>
-    <p>這頁之後可在「需要幫助」再次打開。</p>
+  <section class="mapsec" id="map" aria-labelledby="t2">
+    <div class="wrap">
+      <h2 id="t2" data-n="welcome_mapTitle"></h2>
+      <p class="sub" data-n="welcome_mapLead"></p>
+      <div class="mapgrid">
+        <div class="map-scroll"><div class="map-board" id="map-board" role="group" aria-labelledby="t2"><span class="here" id="here" data-n="welcome_here"></span></div></div>
+        <aside class="map-info" id="map-info" aria-live="polite"><i class="ic" aria-hidden="true"></i><h3 id="info-name"></h3><p id="info-text"></p><a id="info-link" href="#feats" hidden data-n="welcome_toFeats"></a><a class="btn primary go-btn" id="info-go" href="/" hidden data-n="welcome_goPage"></a><p class="hint" data-n="welcome_mapHint"></p></aside>
+      </div>
+    </div>
+  </section>
+
+  <section class="notice" id="tips" aria-labelledby="t3">
+    <div class="wrap">
+      <div class="board-wrap">
+        <div class="board-head"><span data-n="welcome_noticeTag"></span><h2 id="t3">只要記住四件事</h2></div>
+        <div class="four">
+          <div class="note" style="--t:-1.2deg"><i class="nx-prop" style="--c:2;--r:2" aria-hidden="true"></i><h3>只有一個入口</h3><p>每天在 Claude Code 對話輸入 <code>/crewzero:dashboard</code>，打開 CrewZero。想先和 Zero 傾一傾，輸入 <code>/crewzero:discuss</code> 或說「和 Zero 討論」。</p><small>第一版只支援 Claude Code。</small></div>
+          <div class="note" style="--t:1deg"><i class="nx-prop" style="--c:0;--r:0" aria-hidden="true"></i><h3>校對公司概覽，只先答最重要的 3 條</h3><p>每條都附 Zero 的建議和理由；未答的先照建議，之後想改，在公司概覽改。</p></div>
+          <div class="note" style="--t:-.6deg"><i class="nx-prop" style="--c:3;--r:1" aria-hidden="true"></i><h3>對外的事由你做</h3><p>Zero 不會發送任何內容，也不會代你答應、簽署或付款。</p></div>
+          <div class="note" style="--t:1.4deg"><i class="nx-prop" style="--c:2;--r:1" aria-hidden="true"></i><h3>卡住就按「需要幫助」</h3><p>在頁頂看這一頁做甚麼、下一步做甚麼，或請 Zero 幫你；生意上的問題，可以「和 Zero 討論」。</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" style="--blk:var(--blue)" id="feats" aria-labelledby="t4">
+    <div class="wrap split">
+      <div class="head"><h2 id="t4"></h2><p class="sub" id="feats-lead"></p></div>
+      <div class="feat-list" id="feat-list"></div>
+    </div>
+  </section>
+
+  <section class="go" aria-labelledby="t5">
+    <div class="wrap">
+      <h2 id="t5">下一步，只有一步</h2>
+      <div class="cta"><a class="btn primary" data-welcome-setup href="/#/setup">開始設定</a><a class="btn" data-welcome-demo href="#demo">先看虛構公司示範</a></div>
+      <p class="note2">這頁之後可在「需要幫助」再次打開。</p>
+      <i class="crew" aria-hidden="true"></i>
+    </div>
   </section>
 </main>
 <div class="no-pass" id="no-pass" role="alertdialog" aria-labelledby="no-pass-title" hidden>
-  <section class="no-pass-card"><p class="eyebrow"><i></i>CrewZero</p><h2 id="no-pass-title"></h2><p id="no-pass-desk"></p><p class="small" id="no-pass-why"></p></section>
+  <section class="no-pass-card"><p class="eyebrow">CrewZero</p><h2 id="no-pass-title"></h2><p id="no-pass-desk"></p><p class="small" id="no-pass-why"></p></section>
 </div>
 <script>
 (function () {
-  var C = { x: 835, y: 472, rx: 482, ry: 277 };
-  var ARCS = [[-72, -22], [24, 72], [108, 156], [202, 252]];
-  var svg = document.getElementById('loop'), NS = 'http://www.w3.org/2000/svg';
-  var pt = function (d) { var a = d * Math.PI / 180; return [C.x + C.rx * Math.cos(a), C.y + C.ry * Math.sin(a)]; };
-  ARCS.forEach(function (arc, i) {
-    var a = pt(arc[0]), b = pt(arc[1]);
-    var p = document.createElementNS(NS, 'path');
-    p.setAttribute('d', 'M' + a[0] + ' ' + a[1] + ' A' + C.rx + ' ' + C.ry + ' 0 0 1 ' + b[0] + ' ' + b[1]);
-    p.setAttribute('class', 'arc'); p.setAttribute('pathLength', '1'); p.style.setProperty('--i', i);
-    p.style.strokeDasharray = '.26 1'; svg.appendChild(p);
-    var mid = (arc[0] + arc[1]) / 2, m = pt(mid), n = pt(mid + 1);
-    var deg = Math.atan2(n[1] - m[1], n[0] - m[0]) * 180 / Math.PI;
-    var ch = document.createElementNS(NS, 'path');
-    ch.setAttribute('d', 'M-13 -17 L9 0 L-13 17'); ch.setAttribute('class', 'chev');
-    ch.setAttribute('transform', 'translate(' + m[0] + ' ' + m[1] + ') rotate(' + deg + ')'); svg.appendChild(ch);
+  // 字句只在 names.js（intro_<功能>_*、help_<頁>、welcome_*），與各頁首次介紹及「需要幫助」同一句
+  var N0 = window.SOS_NAMES || {}, U0 = N0.ui || {}, D0 = N0.dash || {}, el = function (t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+
+  // 頁內固定字句（data-n）讀名稱表
+  [].forEach.call(document.querySelectorAll("[data-n]"), function (e) { e.textContent = U0[e.getAttribute("data-n")] || ""; });
+
+  // 生意大腦五個功能
+  document.getElementById('t4').textContent = U0.welcome_featsTitle || '';
+  document.getElementById('feats-lead').textContent = U0.welcome_featsLead || '';
+  var list = document.getElementById('feat-list');
+  ['checkup', 'wargame', 'opportunities', 'routes', 'pipeline'].forEach(function (id) {
+    if (!U0['intro_' + id + '_value']) return;
+    var d = el('details', 'feat'); d.setAttribute('data-feat', id);
+    var s = el('summary'), img = el('img'); img.src = '/assets/crew-nx-in-' + id + '.webp'; img.alt = '';
+    var t = el('div'); t.append(el('b', null, D0['brain_' + id] || ''), el('span', null, U0['intro_' + id + '_value']), el('em', null, U0.welcome_featMore || ''));
+    s.append(img, t); d.append(s);
+    var inner = el('div', 'in'); inner.append(el('p', null, U0['intro_' + id + '_auto'] || ''));
+    (U0['intro_' + id + '_more'] || []).forEach(function (m) { inner.append(el('b', null, m[0]), el('p', null, m[1])); });
+    d.append(inner); list.append(d);
   });
 
-  var tabs = [].slice.call(document.querySelectorAll('.tab')), imgs = [].slice.call(document.querySelectorAll('#frame img'));
-  var show = function (i) { tabs.forEach(function (t, n) { t.setAttribute('aria-selected', n === i ? 'true' : 'false'); t.tabIndex = n === i ? 0 : -1; }); imgs.forEach(function (m, n) { m.classList.toggle('on', n === i); }); };
-  var timer = null, stop = function () { clearInterval(timer); timer = null; };
-  tabs.forEach(function (t, i) {
-    t.addEventListener('click', function () { stop(); show(i); });
-    t.addEventListener('keydown', function (e) { if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return; e.preventDefault(); stop(); var n = (i + (e.key === 'ArrowDown' ? 1 : tabs.length - 1)) % tabs.length; show(n); tabs[n].focus(); });
-  });
-  show(0);
-  var still = matchMedia('(prefers-reduced-motion: reduce)').matches, wide = matchMedia('(min-width: 961px)').matches;
-  if (!still && wide && 'IntersectionObserver' in window) {
-    var cur = 0;
-    new IntersectionObserver(function (es) { if (es[0].isIntersecting && !timer && cur >= 0) timer = setInterval(function () { cur = (cur + 1) % tabs.length; show(cur); }, 5000); else if (!es[0].isIntersecting) stop(); }, { threshold: .5 }).observe(document.getElementById('tips'));
-    tabs.forEach(function (t) { t.addEventListener('click', function () { cur = -1; }); });
+  // 園區地圖：每頁一個名牌，位置（地圖闊、高的百分比）對準地圖上的地標；圖示與頁頭同一張（crew-ws-icons，三乘三）
+  var MAP = [
+    // [頁, 名稱, 名牌左%, 名牌上%, 圖示欄, 圖示列, 方向, 地標範圍 [左, 上, 右, 下]%]
+    // 地標：紙張櫃枱、送貨手推車、條紋小店、傳送帶工房、燈泡圓頂、三岔路軌、收據機、拍照台、大簿、鐘樓
+    // 方向 d＝名牌在地標下面、箭咀向上（免得蓋住上方的鄰居）；地標範圍＝按得到、滑鼠移上會亮的位置
+    ['pending', null, 24, 77, 0, 0, 'd', [11, 50, 30, 77]], ['inputs', null, 69, 53, 0, 0, 'd', [62, 33, 74, 53]], ['company', null, 79, 79, 1, 0, 'd', [69, 52, 89, 79]], ['overview', null, 87, 51, 2, 0, 'd', [78, 26, 96, 51]],
+    ['brain', null, 84, 25, 0, 1, 'd', [77, 1, 91, 25]], ['path', null, 61, 21, 1, 1, 'd', [53, 2, 69, 21]], ['money', null, 42, 25, 2, 1, 'd', [36, 3, 48, 25]], ['team', null, 22, 24, 0, 2, 'd', [14, 3, 30, 24]],
+    ['log', null, 14, 50, 1, 2, 'd', [3, 26, 25, 50]], ['system', null, 52, 56, 2, 2, 'd', [46, 18, 58, 56]]
+  ];
+  // 「去這一頁」的連結：各頁網址只在 names.js 的 pageHref 定義（頁頭導覽讀同一份）；只在已設定好 AI 工具時出現
+  var HREF = N0.pageHref || {};
+  var ready = false, cur = -1;
+  var HERE = [48, 79];   // 入口，Zero 頭頂
+  var names = {}; (U0.welcome_pages || []).forEach(function (p) { names[p[1]] = p[0]; });
+  var board = document.getElementById('map-board'), info = document.getElementById('map-info'), pins = [];
+  var here = document.getElementById('here'); here.style.left = HERE[0] + '%'; here.style.top = HERE[1] + '%';
+  MAP = MAP.filter(function (m) { return (m[1] || names[m[0]]) && U0['help_' + m[0]]; });
+  var spots = [];
+  function goLink() {   // 已設定好才有「去這一頁」；未設定的新用戶各頁仍是空的，不放
+    var a = document.getElementById('info-go'), m = MAP[cur];
+    a.hidden = !(ready && m && HREF[m[0]]); if (!a.hidden) a.href = HREF[m[0]];
   }
+  function pick(i) {
+    var m = MAP[i]; cur = i;
+    pins.forEach(function (b, n) { b.setAttribute('aria-pressed', n === i ? 'true' : 'false'); });
+    spots.forEach(function (s, n) { s.classList.toggle('on', n === i); });
+    info.setAttribute('data-page', m[0]); info.style.setProperty('--c', m[4]); info.style.setProperty('--r', m[5]);
+    document.getElementById('info-name').textContent = m[1] || names[m[0]] || '';
+    document.getElementById('info-text').textContent = U0['help_' + m[0]] || '';
+    document.getElementById('info-link').hidden = m[0] !== 'brain';
+    goLink();
+  }
+  MAP.forEach(function (m, i) {
+    // 地標本身：按了同按名牌一樣；滑鼠移上會亮。鍵盤及讀屏照用名牌按鈕，地標不另入 Tab 次序
+    var r = m[7], s = el('span', 'spot'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('data-page', m[0]);
+    s.style.left = r[0] + '%'; s.style.top = r[1] + '%'; s.style.width = (r[2] - r[0]) + '%'; s.style.height = (r[3] - r[1]) + '%';
+    s.addEventListener('click', function () { pick(i); });
+    var b = el('button', m[6] === 'd' ? 'pin down' : 'pin'); b.type = 'button'; b.setAttribute('data-page', m[0]); b.style.left = m[2] + '%'; b.style.top = m[3] + '%';
+    var ic = el('i'); ic.setAttribute('aria-hidden', 'true'); b.style.setProperty('--c', m[4]); b.style.setProperty('--r', m[5]);
+    b.append(ic, document.createTextNode(m[1] || names[m[0]]));
+    b.addEventListener('click', function () { pick(i); });
+    b.addEventListener('mouseenter', function () { s.classList.add('hover'); }); b.addEventListener('mouseleave', function () { s.classList.remove('hover'); });
+    b.addEventListener('focus', function () { s.classList.add('hover'); }); b.addEventListener('blur', function () { s.classList.remove('hover'); });
+    board.insertBefore(s, board.firstChild); board.append(b); spots.push(s); pins.push(b);
+  });
+  if (pins.length) pick(0);
+  // 手機上地圖比畫面闊：一打開就把入口（你在此處）放在中間
+  var sc = document.querySelector('.map-scroll');
+  function centerHere() { if (sc.scrollWidth > sc.clientWidth + 4) sc.scrollLeft = sc.scrollWidth * HERE[0] / 100 - sc.clientWidth / 2; }
+  centerHere(); addEventListener('load', centerHere);
 
   var setupLinks = [].slice.call(document.querySelectorAll('[data-welcome-setup]'));
   var demoLinks = [].slice.call(document.querySelectorAll('[data-welcome-demo]'));
   var note = document.getElementById('demo-note');
-  function setSetup(ready) {
-    setupLinks.forEach(function (link) { link.textContent = ready ? ((window.SOS_NAMES || {}).ui || {}).backDesk : '開始設定'; link.href = ready ? '/' : '/#/setup'; });
+  function setSetup(ok) {
+    setupLinks.forEach(function (link) { link.textContent = ok ? ((window.SOS_NAMES || {}).ui || {}).welcome_enter : '開始設定'; link.href = ok ? '/' : '/#/setup'; });
+    ready = ok; goLink();
   }
   function showPair() {
     var U = (window.SOS_NAMES || {}).ui || {}, box = document.getElementById('no-pass');
@@ -232,8 +381,8 @@ h1 em { font-style: normal; color: var(--amber-soft); }
     demoLinks.forEach(function (link) { link.setAttribute('aria-disabled', 'true'); link.textContent = '正在打開示範…'; });
     note.textContent = '';
     fetch('/api/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'openDemo' }) })
-      .then(function (r) { if (!r.ok) throw new Error('open'); return r.json(); })
-      .then(function () { note.textContent = '示範會在新分頁打開。'; setTimeout(function () { note.textContent = ''; reset(); }, 10000); }, function () { note.textContent = '暫時未能打開示範，請稍後再試。'; reset(); });
+      .then(function (r) { if (r.status === 403) { var e = new Error('phone'); e.phone = true; throw e; } if (!r.ok) throw new Error('open'); return r.json(); })
+      .then(function () { note.textContent = '已要求打開示範，請看瀏覽器的新分頁。'; setTimeout(function () { note.textContent = ''; reset(); }, 10000); }, function (e) { note.textContent = e && e.phone ? '請在電腦打開虛構公司示範。' : '暫時未能打開示範，請稍後再試。'; reset(); });
     function reset() { demoLinks.forEach(function (link) { link.removeAttribute('aria-disabled'); link.textContent = '先看虛構公司示範'; }); }
   }
   demoLinks.forEach(function (link) { link.addEventListener('click', openDemo); });

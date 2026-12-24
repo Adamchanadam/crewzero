@@ -56,6 +56,8 @@
   FOUNDER_OPS.push({name:'setGoal',stage:'0.50',kind:'goal',fields:['text','endsOn'],valueFields:['text','endsOn'],titleKey:'founderGoalSet',undo:'redo'});
   FOUNDER_OPS.push({name:'setOneLiner',stage:'0.50',kind:'goal',fields:['oneLiner','oneLinerAt'],valueFields:['text'],titleKey:'founderOneLinerSet',undo:'redo'});
   FOUNDER_OPS.push({name:'setInfo',stage:'0.50',kind:'goal',fields:['info'],valueFields:['text'],titleKey:'founderInfoSet',undo:'redo'});
+  // 需求 P03 第④點（甲）：按「現在掃描」，只記「已要求」，不改公司紀錄（同 peopleSync）
+  FOUNDER_OPS.push({name:'oppScan',stage:'0.50',kind:null,fields:[],valueFields:[],titleKey:'oppScanRequested',undo:'n/a'});
   FOUNDER_OPS.push({name:'moneyUnvoid',stage:'0.45',kind:'money',fields:['status'],valueFields:['status'],titleKey:'moneyUnvoid',undo:'inverse:moneyVoid'});
   FOUNDER_OPS.push({name:'questionClose',stage:'0.45',kind:null,fields:['closed'],valueFields:['qids','reason'],titleKey:'qcEventClosed',undo:'inverse:questionReopen'});
   FOUNDER_OPS.push({name:'questionReopen',stage:'0.45',kind:null,fields:['closed'],valueFields:['qid'],titleKey:'qcEventReopened',undo:'inverse:questionClose'});

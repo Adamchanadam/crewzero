@@ -23,7 +23,7 @@ import { PACE_KEYS, fuseOf, startsOnDay, runSkipReason } from './pace-lib.mjs';
 import { applyActorOp, ACTOR_OPS, hasContactInfo, ownerKind, resolveActorId, norm, isLive, prospectStartBlock, duplicateActor, liveActors, ROLE_MAX, NAME_MAX, TEAM_TYPES, pickList } from './people-ops.mjs';
 import { applyTermOp } from './terms-ops.mjs';
 import { parseGoogleLink } from './link-fetch.mjs';
-import { hosts,version, clearCliTrust, certified, certCurrent, cleanEnv, resolveCommand, preparedAdapter, restrictions } from './host-lib.mjs';
+import { hosts,version, clearCliTrust, certified, certCurrent, cleanEnv, resolveCommand, preparedAdapter, restrictions, webAccess } from './host-lib.mjs';
 import { rhythmOf, nextRunAt, ymd, scheduleEligibility, slotClosed, slotSkippedOnly, isMissed, isSlotRun } from './rhythm-lib.mjs';
 import { provenanceOf, provenanceLine, unconfirmed, loadPrefills } from './prefill-lib.mjs';
 import { isOutputMd, isInboxNote, isInboxNoteOf, isInboxIntake, isInboxPrefill, confirmedDigest, confirmedSnapshot, NAMES, localIso, clockNow, isSim, writeJSON, readJSON, readListStrict, packHash, dataDirs, listPacks, loadPack, loadAnswers, readLog, logTotal, rootId, legacyRootId, ownsServerPort as ownsPort, serverOwnership, INTAKE_QUESTIONS, BIZ_TYPES, intakeQuestions, bizTypeLabel, SERVER_VERSION, BASE_PORT as DEFAULT_PORT, passFilePath, parseFounderReply, validateAskReply, fnv } from './ask-lib.mjs';
@@ -489,7 +489,9 @@ const waitingOps = () => {
 const workSig = () => JSON.stringify([pendingFiles(), retryRaw(), pendingMatches(DIR).map(m => m.id + ':' + m.next + ':' + ((m.restep || {}).state || '')), waitingOps()]);
 // 有沒有待處理（唯一定義處）：收件、重試、辯論回合、未合併的操作
 const debatesWaiting = () => pendingMatches(DIR).length > 0 && !((readJSON(path.join(DIR.ledger, 'state.json'), {}) || {}).health || {}).pausedByFounder;   // 暫停時待續的辯論不算（恢復時續做）
-const workWaiting = () => !!(pendingFiles().length || retryRaw() || debatesWaiting() || waitingOps());
+// 需求 P03 第④點（甲）：「現在掃描」合併後仍未做（外殼先做了整理名單）也算有工作在等
+const oppScanWaiting = () => !!(((readJSON(path.join(DIR.ledger, 'state.json'), null) || {}).oppScan || {}).requested);
+const workWaiting = () => !!(pendingFiles().length || retryRaw() || debatesWaiting() || waitingOps() || oppScanWaiting());
 const aiStartBytes = () => { try { return fs.statSync(path.join(DIR.ledger, 'ai-starts.log')).size; } catch { return 0; } };
 // 帳本讀不到：不叫外殼（它會即停），畫面出提示（ledgerHealth）；恢復後照常
 const ledgerOk = () => ledgerHealth(DIR.ledger).ok;
@@ -1693,7 +1695,8 @@ process.on('exit', () => practiceStop());
 // J8（需求 L08）：「給意見」由頁面以表單內容送去外部表單，只有頁面回應放行這一個網址；其他回應一律不准提交到任何地方。提交的限制只寫在這裏，頁面檔的 meta 不另寫（兩份會同時生效，較嚴的一份會擋下送出）
 const FEEDBACK_FORM = NAMES.feedback.response;
 // J8（需求 L05）：手機通行證打開的頁面由伺服器標明 on-phone，頁面照此收起只可在電腦上做的按鈕（樣式在 desk.js 一處列明）
-const pageShell = (res, file, pass) => { const html = fs.readFileSync(file, 'utf8'); return send(res, 200, pass && pass.kind === 'phone' ? html.replace('<html ', '<html class="on-phone" ') : html, TYPES['.html'], FEEDBACK_FORM); };
+// 頁殼在 <html> 加類名：手機通行證加 on-phone；CZ_NO_WELCOME=1（測試世界）加 no-intro，生意大腦首次介紹不出（需求 P09）
+const pageShell = (res, file, pass) => { const raw = fs.readFileSync(file, 'utf8'), cls = [pass && pass.kind === 'phone' ? 'on-phone' : '', process.env.CZ_NO_WELCOME === '1' ? 'no-intro' : ''].filter(Boolean).join(' '), html = cls ? raw.replace('<html ', '<html class="' + cls + '" ') : raw; return send(res, 200, html, TYPES['.html'], FEEDBACK_FORM); };
 // J8（需求 L05）：手機通行證可送的操作只在這裏列明；未列明的（包括日後新增的入口）一律拒絕。
 // 答案內夾帶的權限、經營節奏另由 changesLocalOnly 擋；開局、預填、紅藍對打等與「交給 Zero」同一入口的其他種類不准。
 const PHONE_NOTE_TYPES = [undefined, 'event', 'order', 'help'];
@@ -2512,10 +2515,10 @@ function founderOp(body) {
     if (result?.ok) schedule(200);
     return result || { ok: false, error: 'busy', message: NAMES.ui.founderOpBusy };
   }
-  if (!body || typeof body !== 'object' || !['reschedule', 'cancelNext', 'setNext', 'prepareFor', 'setGoal', 'setOneLiner', 'setInfo', 'snooze', 'unsnooze', 'setTarget', 'setTaskDue', 'peopleSync', ...ROLES_OP_NAMES, ...ACTOR_OPS.filter(op => op !== 'actorAdd'), 'termAdd', 'termRename', 'termRemove', 'taskDone', 'taskCancel', 'taskRetitle', 'milestoneUndone', 'milestoneArchive', 'milestoneRestore', 'assumptionGrade', 'assumptionDrop', 'restore', 'routeOrder', 'questionClose', 'questionReopen'].includes(body.op) || typeof body.target !== 'string' || body.target.length > 120) return { ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid };
+  if (!body || typeof body !== 'object' || !['reschedule', 'cancelNext', 'setNext', 'prepareFor', 'setGoal', 'setOneLiner', 'setInfo', 'snooze', 'unsnooze', 'setTarget', 'setTaskDue', 'peopleSync', 'oppScan', ...ROLES_OP_NAMES, ...ACTOR_OPS.filter(op => op !== 'actorAdd'), 'termAdd', 'termRename', 'termRemove', 'taskDone', 'taskCancel', 'taskRetitle', 'milestoneUndone', 'milestoneArchive', 'milestoneRestore', 'assumptionGrade', 'assumptionDrop', 'restore', 'routeOrder', 'questionClose', 'questionReopen'].includes(body.op) || typeof body.target !== 'string' || body.target.length > 120) return { ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid };
   const ds = dashboardState(DIR), all = ([]).concat(ds.todo || [], ds.brainTodo || [], ds.snoozed || []), byId = Object.fromEntries(all.map(item => [item.id, item]));
   const value = body.value && typeof body.value === 'object' && !Array.isArray(body.value) ? body.value : {};
-  const keys = { reschedule: ['date', 'station'], cancelNext: ['station'], setNext: ['text', 'date', 'milestoneId', 'station'], prepareFor: ['station'], setGoal: ['text', 'endsOn'], setOneLiner: ['text'], setInfo: ['text'], snooze: ['until'], unsnooze: [], setTarget: ['date'], setTaskDue: ['date'], peopleSync: [], ...ROLES_OPS, actorRename: ['name'], actorKind: ['kind', 'role', 'teamType'], actorMerge: ['into'], actorStatus: ['status'], actorAliasRemove: ['alias'], actorTeam: ['team'], taskOwner: ['owner'], termAdd: ['name', 'kind'], termRename: ['name'], termRemove: [], taskDone: ['status'], taskCancel: ['status'], taskRetitle: ['title'], milestoneUndone: [], milestoneArchive: [], milestoneRestore: [], assumptionGrade: ['grade'], assumptionDrop: ['status'], restore: ['of', 'opId', 'station'], routeOrder: ['route', 'stop', 'basis'], questionClose: ['qids', 'reason'], questionReopen: ['qid'] }[body.op];
+  const keys = { reschedule: ['date', 'station'], cancelNext: ['station'], setNext: ['text', 'date', 'milestoneId', 'station'], prepareFor: ['station'], setGoal: ['text', 'endsOn'], setOneLiner: ['text'], setInfo: ['text'], snooze: ['until'], unsnooze: [], setTarget: ['date'], setTaskDue: ['date'], peopleSync: [], oppScan: [], ...ROLES_OPS, actorRename: ['name'], actorKind: ['kind', 'role', 'teamType'], actorMerge: ['into'], actorStatus: ['status'], actorAliasRemove: ['alias'], actorTeam: ['team'], taskOwner: ['owner'], termAdd: ['name', 'kind'], termRename: ['name'], termRemove: [], taskDone: ['status'], taskCancel: ['status'], taskRetitle: ['title'], milestoneUndone: [], milestoneArchive: [], milestoneRestore: [], assumptionGrade: ['grade'], assumptionDrop: ['status'], restore: ['of', 'opId', 'station'], routeOrder: ['route', 'stop', 'basis'], questionClose: ['qids', 'reason'], questionReopen: ['qid'] }[body.op];
   if (Object.keys(value).some(key => keys.indexOf(key) < 0) || Object.entries(value).some(([key, item]) => typeof item === 'string' && item.length > 200 && !(key === 'text' && ['setGoal', 'setOneLiner', 'setInfo'].includes(body.op)))) return { ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid };
   let opValue = value, infoPageId = '';
   const opId = newOpId();
@@ -2641,6 +2644,16 @@ function founderOp(body) {
     // 請 Zero 整理名單：只在公司概覽已確認、未有未答的整理題、未在整理中時接受；只記「已要求」，不寫名單
     const sync = (ds.people || {}).sync || { state: 'none' };
     if (body.target !== 'people' || !['idle', 'done'].includes(sync.state)) return { ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid };
+  } else if (body.op === 'oppScan') {
+    // 需求 P03 第④點（甲）「現在掃描」：與「現在開工」同一套跳過條件，加 AI 工具要能上網；會被跳過就不收，照實回原因（不開 AI）
+    if (body.target !== 'opportunities') return { ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid };
+    // 原因句寫明怎樣解決；不以英文字母開頭（頁面只顯示這類伺服器原因，desk.js apiError）
+    const skip = runNowSkip(), why = { intakeNotComplete: 'oppScanNoOverview', overviewPending: 'oppScanNoOverview', pausedByFounder: 'oppScanPaused', autoStopped: 'oppScanAutoStopped', budgetExhausted: 'oppScanBudget', adapterNotCertified: 'oppScanNoCert' }[skip];
+    if (skip) return { ok: false, error: 'skip', reason: skip, message: NAMES.ui[why] || NAMES.ui['skip_' + skip] || NAMES.ui.errGeneric };
+    const cert = certified(ROOT, DIR.ledger);
+    if (cert.host && webAccess(cert.host) === 'none') return { ok: false, error: 'skip', reason: 'noWeb', message: NAMES.ui.oppScanNoWeb };
+    const scanning = (readJSON(path.join(DIR.ledger, 'status.json'), { runs: [] }).runs || []).some(r => r && r.kind === 'opportunities' && r.state === 'running');
+    if ((state.oppScan || {}).requested || pending.some(item => item?.op === 'oppScan') || scanning) return { ok: false, error: 'stale', message: NAMES.ui.oppScanBusy };
   } else if (body.op === 'reschedule') {
     const na = Object.hasOwn(value, 'station') ? nextActionRecordAt(applyFounderOps(state, pending), value.station) : ds.nextAction;   // 乙1 單元 5：帶站即核對該站的動作
     if (body.target !== 'nextAction' || !na?.text || na.cancelledAt || !isDay(value.date)) return { ok: false, error: 'invalid', message: NAMES.ui.founderOpInvalid };
@@ -3254,7 +3267,7 @@ const handler = async (req, res) => {
       if (p === '/api/celebrations/seen') return send(res, ...claimCelebration(body.id));
       if (p === '/api/asks/reopen') { const result = reopenFactQuestion(body); return send(res, result.ok ? 200 : ['busy', 'stale', 'demo', 'superseded'].includes(result.error) ? 409 : 400, result); }
       if (p === '/api/source-url') { const result = fixSourceUrl(body); return send(res, result.ok ? 200 : result.error === 'stale' ? 409 : 400, result); }
-      if (p === '/api/founder-op') { const result = founderOp(body); return send(res, result.ok ? 202 : ['busy', 'changed', 'stale', 'demo', 'superseded'].includes(result.error) ? 409 : 400, result); }
+      if (p === '/api/founder-op') { const result = founderOp(body); return send(res, result.ok ? 202 : ['busy', 'changed', 'stale', 'demo', 'superseded', 'skip'].includes(result.error) ? 409 : 400, result); }
       if (p === '/api/canvas') { const result = canvasAction(body); return send(res, result.ok ? 202 : ['busy', 'stale'].includes(result.error) ? 409 : 400, result); }
       if (p === '/api/ideate') { const result = await receiveJourney(body); if (!result.ok) return send(res, result.error === 'busy' || result.error === 'stale' ? 409 : 400, result); schedule(200); return send(res, 202, result); }
       if (p === '/api/input-reread') return send(res, ...await rereadInput(body));

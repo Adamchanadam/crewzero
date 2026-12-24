@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 import { itemList, activeDealActors, applyChange, milestoneInactive, demoteNextMilestone, nextActionStrict, nextActionRecords, putNextAt, promoteActions } from './item-ops.mjs';
 export { milestoneInactive };
 import { routeFieldsOf, routeStep, applyRoute, hasRoute, routeEdit, routeRevert, routeEntries, waitingOn, countsTowardGoal, stationRoute, orderBasis } from './route-rules.mjs';
-import { canPrepare, prepareNote, prepareStations, listActions, pickStation, keepOnly } from './line-actions.mjs';
+import { canPrepare, prepareNote, prepareStations, listActions, pickStation, keepOnly, currentStation } from './line-actions.mjs';
 import { listShown } from './minutes-lib.mjs';
 import { shellLockAlive } from './store-lib.mjs';
 import { factKey } from './fact-ops.mjs';
@@ -370,6 +370,9 @@ export function applyFounderOps(state, ops = []) {
     } else if (item.op === 'peopleSync') {
       // 請 Zero 整理名單：只記「已要求」，外殼下一次先做（people-ops peopleSyncDue）
       out.peopleSync = { ...(out.peopleSync || {}), requested: true, requestedAt: item.at || localIso() };
+    } else if (item.op === 'oppScan') {
+      // 需求 P03 第④點（甲）：按「現在掃描」只記「已要求」及時間，外殼下一次只做商機掃描（run.mjs oppScanRun）；新要求清走上次的失敗原因
+      out.oppScan = { requested: true, requestedAt: item.at || localIso() };
     } else if (ACTOR_OPS.includes(item.op) && typeof item.target === 'string') {
       // 名單改正（改名、類別、合併、不再接觸、成員狀態、工作負責人）：純函數在 people-ops.mjs；失敗（找不到、重名、已合併）時原樣不動
       const r = applyActorOp({ company: out.company || {}, tasks: out.tasks || [], milestones: out.milestones || [] }, item.op, { ...value, id: item.target, from: item.target, at: item.at || '', opId: item.id || '' });
@@ -488,6 +491,47 @@ function paceOverlay(out, item) {
   return next === slice ? out : { ...out, company: next.company, health: next.health };
 }
 // Zero 整理名單的狀態（團隊頁及推進板入口用）：none（未確認概覽／示範）、requested（已要求，Zero 下一次先做）、asked（已擬好題，packId 指向待決事項）、done（此版概覽已整理）、idle（可以要求）
+// 需求 P03 第④點（甲）「現在掃描」一格：上次掃描日期、三態（可按／已要求／掃描中）、沒有新發現、上次按掣的失敗原因、未答的上一包商機題
+// res：生意大腦這一項的結果（真實資料是帳本結果檔，示範或資料夾來源是 brain.json；brain-lib 讀好）
+export function oppScanView(DIR, state, runs, packs, res) {
+  const o = res || null, os = (state || {}).oppScan || {}, all = Array.isArray(runs) ? runs : [];
+  const scanning = all.some(r => r && r.state === 'running' && (r.kindRaw === 'opportunities' || r.kind === 'opportunities' || r.brainItem === 'opportunities'));
+  const status = scanning ? 'running' : os.requested ? 'requested' : 'idle';
+  const offer = (readJSON(path.join(DIR.ledger, 'brain-offers.json'), {}) || {}).opportunities, waitPackId = offer && offer.packId && (packs || []).some(p => p.id === offer.packId) ? offer.packId : '';
+  return { state: status, queued: status === 'requested' && all.some(r => r && r.state === 'running'), lastAt: (o && o.updatedAt) || '', empty: !!o && o.status === 'done' && Array.isArray(o.list) && o.list.every(c => c && c.scannedAt),   // 沒有新發現：清單是空，或只有由上次帶過來的頁底卡
+    // 失敗原因只在其後沒有一次掃描完成時顯示（之後每日工作掃描成功即不再寫）
+    failed: status === 'idle' && os.lastTry && os.lastTry.reason && !(o && o.updatedAt && Date.parse(o.updatedAt) >= Date.parse(os.lastTry.at || '')) ? String(os.lastTry.reason) : '', waitPackId };
+}
+// 需求 P03 第④點（乙）（丙）（丁）商機掃描頁的擺位（只讀；現時這一站與外殼同一判法 line-actions currentStation，所以到了某站，屬該站的卡即升上色帶）：
+// 色帶＝這次掃描屬現時這一站的新發現（照 Zero 清單次序）；仍等你決定＝開着的商機題包內未答的題，屬較早一次掃描的（這次的新發現只在色帶，不重複）；
+// 頁底＝屬後面某站的新發現，及屬後面某站的未答舊卡（每站一組）；所屬站未能確定的另放頁底一組。舊格式結果（沒有所屬站一欄）全部放色帶。
+export function oppLayoutView(DIR, state, packs, res) {
+  const o = res || null, list = (o && Array.isArray(o.list) ? o.list : []).filter(Boolean);
+  const cs = currentStation(state), ms = Array.isArray(state && state.milestones) ? state.milestones : [];
+  const known = id => ms.find(x => x && x.id === id) || null, live = id => { const m = known(id); return m && m.pathStatus !== 'retired' && m.state !== 'done' && m.state !== 'stopped' && !m.archivedAt ? m : null; };
+  const legacy = list.length > 0 && !list.some(c => 'stationId' in c), tnorm = t => String(t || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+  // 這次掃描放出的題（色帶卡加「作答」）及較早一次的未答題（仍等你決定）
+  const wait = [], askedNow = new Map();
+  for (const p0 of packs || []) {
+    const p = p0 && loadPack(DIR, p0.id);
+    if (!p || !p.rhythm || p.rhythm.kind !== 'opportunity') continue;
+    const answers = (loadAnswers(DIR, p.id) || {}).answers || {}, now = !!(o && p.rhythm.resultAt === o.updatedAt);
+    for (const q of p.questions || []) if (q && q.oppData && !(answers[q.id] && String(answers[q.id].value == null ? '' : answers[q.id].value).trim())) { if (now) askedNow.set(q.opp || '', p.id); else wait.push({ ...q.oppData, packId: p.id, qid: q.id, oppId: q.opp || '', askedAt: p.askedAt || '', resultAt: p.rhythm.resultAt || '' }); }
+  }
+  // 同一張：Zero 沿用上次編號（previousId）或標題相同；不比本次編號（編號只精確到分鐘，兩次掃描可撞號）
+  const same = (c, w) => !!((c.previousId && c.previousId === w.oppId) || (tnorm(c.title) && tnorm(c.title) === tnorm(w.title)));
+  const band = [], later = new Map(), unplaced = [], waiting = [];
+  // active：該站也在進行中（另一條線），頁面寫「屬某站」而不寫「到某站時」
+  const toLater = (m, item) => { if (!later.has(m.id)) later.set(m.id, { stationId: m.id, station: m.short || m.title || '', order: m.order || 0, active: canPrepare(state, m.id), items: [] }); later.get(m.id).items.push(item); };
+  for (const c0 of list.filter(c => !wait.some(w => same(c, w)))) {
+    const c = askedNow.has(c0.id) ? { ...c0, askPackId: askedNow.get(c0.id) } : c0;
+    if (legacy || !cs || c.stationId === cs.id) { band.push(c); continue; }
+    const m = c.stationId && live(c.stationId), k = c.stationId && known(c.stationId);
+    if (m) toLater(m, { ...c, wait: false }); else unplaced.push(k ? { ...c, doneStation: k.short || k.title || '' } : c);
+  }
+  for (const w of wait) { const m = w.stationId && cs && w.stationId !== cs.id && live(w.stationId); if (m) toLater(m, { ...w, wait: true }); else waiting.push(w); }
+  return { station: cs, band, waiting, later: [...later.values()].sort((a, b) => a.order - b.order), unplaced, legacy, updatedAt: (o && o.updatedAt) || '' };
+}
 export function peopleSyncView(DIR, state) {
   const s = state || {}, ps = s.peopleSync || {}, key = peopleSyncKey(s);
   if (!key || s.demo === true) return { state: 'none' };
@@ -996,7 +1040,7 @@ export function dashboardState(DIR, extra = {}) {
 
   /* AI 工作紀錄：帳本 runs + 原型外殼嘅 status.json */
   // 呢次工作屬邊項生意大腦：由外殼狀態檔真實記錄讀出（體檢／商機掃描嘅進行中步驟、紅藍對打、情景演練）；冇對應就留空
-  const brainItemOf = r => { const st = (r.steps || []).find(s => String(s.key || '').startsWith('brain-') && s.state === 'running'); return st ? String(st.key).slice(6) : r.kind === 'debate' ? 'wargame' : r.noteType === 'practice-prep' || r.noteType === 'debrief' ? 'scenario' : ''; };
+  const brainItemOf = r => { const st = (r.steps || []).find(s => String(s.key || '').startsWith('brain-') && s.state === 'running'); return st ? String(st.key).slice(6) : r.kind === 'opportunities' ? 'opportunities' : r.kind === 'debate' ? 'wargame' : r.noteType === 'practice-prep' || r.noteType === 'debrief' ? 'scenario' : ''; };
   const shellRuns = (status.runs || []).map(r => ({ id: r.id, type: r.kind === 'intake' ? 'inbox' : r.kind === 'note' ? 'inbox' : 'inbox', label: (r.steps || []).find(s => s.key === 'ai')?.label || r.label || String((r.steps || []).find(s => s.key === 'received')?.detail || ''), state: r.state === 'running' ? 'running' : r.state === 'done' ? 'ended' : r.state === 'failed' ? 'failed' : r.state === 'waiting' ? 'waiting' : 'ended',
     startedAt: r.startedAt, endedAt: r.endedAt || '', lastAt: (r.steps || []).map(x => String(x.at || '')).concat(String(r.startedAt || ''), String(r.aiActive || '')).sort().pop(), summary: r.result && r.result.summary || r.error || '', artifacts: (r.result && r.result.artifacts || []).length, moduleIds: ['ai-week', 'artifacts'], aiStarted: !!(r.steps || []).find(s => s.key === 'ai'), aiActive: !!r.aiActive, kindRaw: r.kind || '', brainItem: brainItemOf(r) }));
   // 同一次 run 兩邊都有（排程 run、你送出後嘅 run 都記入帳本）：照用外殼狀態嗰份（名稱、狀態、產出），加上帳本嘅觸發來源同收尾；只喺帳本有嘅（例如跳過嘅排程 run）照帳本
@@ -1019,6 +1063,7 @@ export function dashboardState(DIR, extra = {}) {
   const brainBase = loadBrain(DIR, { now, runs: status.runs || [], packs, state }), brainPackHrefs = brainTodo.filter(t => t.brain).map(t => t.href);
   const brainWaitOnly = (brainBase.items || []).filter(x => x.status === 'waiting' && !brainPackHrefs.includes(x.waitHref) && !/^\/#\/ask\//.test(x.waitHref || ''));
   const brain = { ...brainBase, pending: brainTodo.length, waitCount: brainTodo.filter(t => t.brain).length + brainWaitOnly.length };
+  { const oppItem = (brain.items || []).find(x => x.id === 'opportunities'); if (oppItem) { oppItem.scan = oppScanView(DIR, state, runs, packs, oppItem.detail); oppItem.layout = oppLayoutView(DIR, state, packs, oppItem.detail); } }
   const actorIds = ((state.company || {}).actors) || [], moneyForPeople = moneyWithResolvedActors(readMoney(DIR), actorIds);
   const enrichProspects = detail => {
     if (!detail || !Array.isArray(detail.prospects)) return detail;

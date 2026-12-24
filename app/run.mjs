@@ -43,7 +43,7 @@ import { readCanvas, readCanvasFile, buildCanvasBase, ofThisPage } from './canva
 import { matchAssumptions, keepUnmatchedMilestones, activeMilestones, planMerge, transferMilestone, mergeProblem, keepRouteFields, rehangNextAction, cleanMergeAnswers, renamePageMilestones, renameIn } from './sync-ops.mjs';
 import { makeId, newInputId, newOpId, newRunId, loadLedger, saveLedger, placePack, takeShellLock, dropShellLock, keepShellLock, SHELL_BEAT_MS, recordAiStart, trimRuns } from './store-lib.mjs';
 import { checkRoute, applyRoute, hasRoute, isRepeat, startProblem, orderCandidate, orderBasis, orderApplied, orderSource, routeSentence, routeProblemText, ROUTE_FIELDS, routeEdit, routeRevert, routeEntries, waitingOn, countsTowardGoal, periodCount } from './route-rules.mjs';
-import { listActions, prepareStations, preparing } from './line-actions.mjs';
+import { listActions, prepareStations, preparing, currentStation } from './line-actions.mjs';
 import { periodText, appendEvent, applyChange, itemList, activeDealActors, milestoneInactive, demoteNextMilestone, nextActionAt, nextActionRecordAt, promoteActions, nextActionRecords, nextActionAddress, nextActionStrict, putNextAt } from './item-ops.mjs';
 import { zeroFormType, reroutePlan, routeOf, typeFixed, askedBeforeTypeChange, founderPickable } from './form-type.mjs';
 import { withdrawPlan, redatePlan } from './input-fix.mjs';
@@ -460,6 +460,7 @@ function founderEventTitle(op, st = null) {
   if (op.op === 'actorTeam') return NAMES.t('actorTeamed', { n: clip(who(op.target), 20) });
   if (op.op === 'taskOwner') return NAMES.t('taskOwnerChanged', { t: clip(taskTitle(op.target), 20), n: v.owner === 'founder' ? NAMES.ui.chgOwnerMe : who(v.owner) });
   if (op.op === 'peopleSync') return U.peopleSyncRequested;
+  if (op.op === 'oppScan') return U.oppScanRequested;
   // 0.41.0 新 op：節奏、暫停、崗位（字句鍵見進度檔「要加的鍵」；其中 pace_*、skip_pausedByFounder 為現有或資料約定第 11 節的鍵）
   if (op.op === 'setPace') return NAMES.t('founderPaceChanged', { p: NAMES.t('pace_' + (PACE.PACE_KEYS.includes(v.pace) ? v.pace : 'standard')) });
   if (op.op === 'pauseZero') return U.skip_pausedByFounder;
@@ -5504,15 +5505,23 @@ function newSandbox(run, selectedBiz = null, name = '') {
    公司概覽成頁確認嗰次工作做第一次；每月覆核（距上次 28 日或以上）再做。同一次工作入面做，唔會令自動停多計一次。
    供料：已確認公司概覽、帳本假設清單同里程碑、創辦人上次對結果卡嘅意見。 */
 const BRAIN_JOBS = { checkup: { task: 'ai-checkup.md', out: 'checkup.json', check: (raw, L, at) => checkCheckup(raw, L, at) }, opportunities: { task: 'ai-opportunities.md', out: 'opportunities.json', check: (raw, L, at) => checkOpportunities(raw, at, L) } };
-// 商機掃描：已確認、已有生意體檢、距上次 6 日或以上，而且係訪問日前一日或訪問日
-const OPP_FRESH_DAYS = 6;
-function opportunitiesDue(s, today) {
-  const o = readJSON(brainFile(DIR, 'opportunities'), null), nextOn = s.interviews && s.interviews.nextOn;
-  return !!(readJSON(CONFIRMED, null) && fs.existsSync(brainFile(DIR, 'checkup')) && nextOn && today >= addDays(nextOn, -1) && (!o || !o.updatedAt || (clockNow() - new Date(o.updatedAt)) / 86400000 >= OPP_FRESH_DAYS));
+// 商機掃描（需求 P03 第⑤點）：公司概覽已確認，距上次掃描滿 7 日即在每日工作順道做（未掃描過即做）；創辦人按「現在掃描」另由 oppScanRun 即做，做完同樣由該次重新計
+const OPP_FRESH_DAYS = 7;
+// 「滿 7 日」按日曆日計（不按鐘點：同一時間開工不會拖到第 8 日）；讀不到日期即當未做過
+const oppDayOf = v => { const t = new Date(v || ''); return Number.isNaN(+t) ? '' : `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
+const oppDaysSince = v => { const d = oppDayOf(v); return d ? Math.round((Date.parse(todayIso()) - Date.parse(d)) / 86400000) : Infinity; };
+// 上次完成，及上次試過而做不成（AI 已開工；oppScan.lastTry.ai），都由那一日起計 7 日：持續失敗時不會日日重開 AI；創辦人可隨時按「現在掃描」
+function opportunitiesDue(s) {
+  const o = readJSON(brainFile(DIR, 'opportunities'), null), t = ((s || loadState()).oppScan || {}).lastTry;
+  return !!(readJSON(CONFIRMED, null) && oppDaysSince(o && o.updatedAt) >= OPP_FRESH_DAYS && oppDaysSince(t && t.ai ? t.at : '') >= OPP_FRESH_DAYS);
 }
-const OPP_KINDS = ['政策', '資助', '時間窗', '競爭空隙'];
+// 記下一次做不成的掃描（頁面「現在掃描」一格照寫原因）；ai＝AI 已開工，計入 7 日
+function noteOppTry(reason, ai) { const s = loadState(); s.oppScan = { ...(s.oppScan || {}), lastTry: { day: todayIso(), at: localIso(), reason: clip(String(reason || U.oppScanFailed).replace(/\s+/g, ' '), 80), ...(ai ? { ai: true } : {}) } }; saveState(s); }
+// 需求 P03 第③點五個類別；舊結果的「時間窗」照原字顯示，新交回的當「限時機會」
+const OPP_KINDS = ['政策', '資助', '市場動向', '競爭空隙', '限時機會'];
 // 只可按編號或正規化標題攔截；AI 改寫標題後的同一機會無法機械辨認，須依靠 AI 指示。
 const opportunityTitle = title => String(title || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+const oppKind = k => OPP_KINDS.includes(k) ? k : k === '時間窗' ? '限時機會' : '';
 const opportunityMatch = (id, title, priorId, prior) => !!((id && id === priorId) || (opportunityTitle(title) && opportunityTitle(title) === opportunityTitle(prior.title)));
 // 創辦人對各商機的答覆（opportunity-decisions.json；結果卡按「沒有用」並寫「不再提」的一併計入）；商機掃描及每日工作帶上已有研究共用
 function opportunityDecisions() {
@@ -5566,13 +5575,20 @@ function checkOpportunities(raw, at, L) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.list)) return { ok: false, reason: '商機掃描的格式不正確' };
   const txt = (v, n) => String(v == null ? '' : v).trim().slice(0, n), tag = at.replace(/\D/g, '').slice(0, 12);
   const prose = clipProse;   // J4 單元 B：敘述欄超長退到句末並寫明其後未顯示
+  const stations = new Set((L.milestones || []).map(m => m && m.id).filter(Boolean));
   // 外部事實一定要有出處：沒有合格網址的機會不收；出處＝網址的網站名加本次掃描日期（names.js oppSource，J4 過關核對 A），畫面以連結顯示
   // as：AI 建議做成臨時工作（task）定係路徑選項（path，會改到已確認嘅站）；兩樣都要你決定先做
   const rejected = (L.rejectedOpportunities || []);
   const knownIds = new Set([...(L.knownOpportunityIds || []), ...rejected.map(x => x.id)]);
   const previousId = o => { const id = txt(o?.previousId, 100); return knownIds.has(id) ? id : ''; };
-  const list = raw.list.filter(o => !rejected.some(x => opportunityMatch(previousId(o), txt(o?.title, 80), x.id, x))).slice(0, 5).map((o, i) => ({ id: 'opp-' + tag + '-' + (i + 1), ...(previousId(o) ? { previousId: previousId(o) } : {}), kind: OPP_KINDS.includes(o && o.kind) ? o.kind : '時間窗', as: o && o.as === 'path' ? 'path' : 'task', title: txt(o && o.title, 80), why: prose(o && o.why, 300), firstTest: prose(o && o.firstTest, 200), window: txt(o && o.window, 60), windowDate: txt(o && o.windowDate, 10), counterpartId: ((L.counterparts || []).some(a => a.id === o?.counterpartId) ? o.counterpartId : ''), url: /^https:\/\/[^\s]{4,300}$/.test(String(o && o.url || '')) ? String(o.url) : '', fullText: !!o && o.fullText === true && L.webAccess !== 'search' })).map(o => ({ ...o, source: markSource(NAMES.oppSource({ url: o.url }, at), o, L.webAccess) })).filter(o => { if (o.windowDate && (!/^\d{4}-\d{2}-\d{2}$/.test(o.windowDate) || Number.isNaN(Date.parse(o.windowDate)) || new Date(o.windowDate).toISOString().slice(0, 10) !== o.windowDate || o.windowDate < at.slice(0, 10))) return false; return o.title && o.why && o.firstTest && o.source; });
-  if (!list.length) return { ok: false, reason: '商機掃描未有寫出附出處的機會' };
+  const list = raw.list.filter(o => !rejected.some(x => opportunityMatch(previousId(o), txt(o?.title, 80), x.id, x))).slice(0, 5).map((o, i) => ({ id: 'opp-' + tag + '-' + (i + 1), ...(previousId(o) ? { previousId: previousId(o) } : {}), kind: oppKind(o && o.kind), as: o && o.as === 'path' ? 'path' : 'task', title: txt(o && o.title, 80), value: prose(o && o.value, 160), why: prose(o && o.why, 300), firstTest: prose(o && o.firstTest, 200), windowDate: txt(o && o.windowDate, 10), stationId: stations.has(txt(o && o.stationId, 60)) ? txt(o.stationId, 60) : '', stationAsked: txt(o && o.stationId, 60), counterpartId: ((L.counterparts || []).some(a => a.id === o?.counterpartId) ? o.counterpartId : ''), url: /^https:\/\/[^\s]{4,300}$/.test(String(o && o.url || '')) ? String(o.url) : '', fullText: !!o && o.fullText === true && L.webAccess !== 'search' })).map(o => ({ ...o, source: markSource(NAMES.oppSource({ url: o.url }, at), o, L.webAccess) })).filter(o => { if (o.windowDate && (!/^\d{4}-\d{2}-\d{2}$/.test(o.windowDate) || Number.isNaN(Date.parse(o.windowDate)) || new Date(o.windowDate).toISOString().slice(0, 10) !== o.windowDate || o.windowDate < at.slice(0, 10))) return false; if (o.title && (!o.kind || !o.value)) log(`商機掃描：「${clip(o.title, 30)}」${!o.kind ? '類別不在五類' : '沒有寫對你的價值'}，不收`); return o.kind && o.title && o.value && o.why && o.firstTest && o.source; });
+  // 所屬站對不上站表：不當現時這一站，頁面放頁底；記一行（需求 P03；不放寬核對）
+  for (const o of list) { if (!o.stationId) log(`商機掃描：「${clip(o.title, 30)}」${o.stationAsked ? `寫的所屬站不在站表（${clip(o.stationAsked, 20)}）` : '沒有寫所屬站'}，放頁底`); delete o.stationAsked; }
+  if (!list.length) {
+    // 需求 P03 第④點（甲）：Zero 交空清單（不是中斷或部分完成、AI 工具可以上網）＝今次沒有新發現，照樣算完成並更新上次掃描日期；寫了卡而全部不合格照舊是失敗
+    if (!raw.list.length && raw.partial !== true && L.webAccess && L.webAccess !== 'none') return { ok: true, result: { status: 'done', updatedAt: at, summary: NAMES.dash.oppNone, partial: false, list: [] } };
+    return { ok: false, reason: '商機掃描未有寫出附出處、類別及對你的價值齊全的機會' };
+  }
   return { ok: true, result: { status: 'done', updatedAt: at, summary: prose(raw.summary, 120) || NAMES.dash.brainDone_opportunities, partial: raw.partial === true, list } };
 }
 const checkupStale = () => { const c = readJSON(brainFile(DIR, 'checkup'), null); return !c || !c.updatedAt || (clockNow() - new Date(c.updatedAt)) / 86400000 >= (c.partial === true ? 7 : 28); };
@@ -5593,10 +5609,25 @@ function brainLedger() {
     hints, existingTests,
     // 里程碑的次序、現況、目標及下一個對外動作只在公司概覽（confirmed-page.md）交出；這裏只給編號對照（轉強卡 routeImpact 要寫編號），免兩份寫法相撞（J4 過關核對 2026-12-15）
     milestones: (s.milestones || []).filter(m => m.pathStatus !== 'retired' && zeroIds.has(`milestone:${m.id}`)).sort((a, b) => (a.order || 0) - (b.order || 0)).map(m => ({ id: m.id, name: m.short })),
+    // 需求 P03：現時這一站（與頁面擺位同一判法，line-actions currentStation）；Zero 看不到的站不交
+    currentStation: (cs => cs && zeroIds.has(`milestone:${cs.id}`) ? cs : null)(currentStation(s)),
     counterparts: ((s.company || {}).actors || []).map(a => ({ id: a.id, name: a.name })) };
 }
 // Zero 上一次寫的結果不交回作參考：連標題都會帶着當時的狀態（走查見到：寫着「可待某一站使用」的結果，在該站開始後仍被照寫）。
 // 商機只交回你答過的（要知道你暫不還是不再提），沒有答過的由 Zero 按現況重新找；對打只收上次體檢弱位的標題及所指假設
+// 上次結果內記在頁底（heldLater）的卡：所屬站仍未完成或停做、創辦人未答未拒、不在開着的題包內、這次沒有再寫的，最多五張；保留原來的掃描日期
+function keptLater(prev, fresh, decisions) {
+  const ms = loadState().milestones || [], live = id => ms.some(m => m && m.id === id && m.pathStatus !== 'retired' && m.state !== 'done' && m.state !== 'stopped' && !m.archivedAt);
+  const rejected = rejectedOpportunities(decisions), asked = waitingOpportunities(), same = (n, c) => (n.previousId && n.previousId === c.id) || opportunityTitle(n.title) === opportunityTitle(c.title);
+  return ((prev && prev.list) || []).filter(c => c && c.heldLater && c.stationId && live(c.stationId) && !(decisions[c.id] || {}).answer && !rejected.some(x => opportunityMatch(c.id, c.title, x.id, x)) && !asked.some(w => w.id === c.id || same(w, c)) && !(fresh || []).some(n => same(n, c)))
+    .slice(0, 5).map(c => ({ ...c, scannedAt: c.scannedAt || prev.updatedAt }));
+}
+// 已放上待決事項而未答的商機（開着的商機題包內未答的題）：編號、標題、網址
+function waitingOpportunities() {
+  const p = openRhythm('opportunity'); if (!p) return [];
+  const answers = loadAnswers(DIR, p.id).answers || {};
+  return (p.questions || []).filter(q => q && q.oppData && !hasAnswer(answers[q.id])).map(q => ({ id: q.opp || '', title: q.oppData.title || '', url: q.oppData.url || '' }));
+}
 const answeredOpportunities = (prev, decisions) => ({ list: (prev.list || []).filter(o => (decisions[o.id] || {}).answer).map(o => ({ id: o.id, title: o.title, url: o.url, answer: decisions[o.id].answer })) });
 const checkupWeakOf = ck => ({ updatedAt: ck.updatedAt, weak: (ck.weak || []).map(w => ({ title: w.title, assumptionId: w.assumptionId })) });
 // 創辦人上次對呢一項結果卡嘅意見（有用／沒有用／要修改＋一句）：寫入下一次工作說明
@@ -5633,12 +5664,15 @@ function zeroPerformanceSummary() {
 // 一次工作入面加一步生意大腦工作（唔結束成次工作）；成功回 true
 // J2 U4（N-203）：上一次 brainStep 是否因 AI 工具失敗而做不成（不計次數用完，與校對 toolFail 同一規則）；每日工作前置步驟據此計入工具連續失敗
 let lastBrainToolFail = '';
+// 上次 brainStep 做不成的原因及 AI 有沒有開工（商機掃描照記，頁面「現在掃描」一格寫原因）
+let lastBrainReason = '', lastBrainAiRan = false;
+// opts.key：步驟鍵（創辦人按鍵觸發的獨立一次用 'ai'，令工作紀錄認得 Zero 有開工；同 peopleSyncStep）
 async function brainStep(run, item, opts = {}) {
-  lastBrainToolFail = '';
-  const key = 'brain-' + item, label = U['brainJob_' + item], job = BRAIN_JOBS[item];
-  if (pausedNow()) return false; // 暫停中：唔開 AI，下次再做
+  lastBrainToolFail = ''; lastBrainReason = ''; lastBrainAiRan = false;
+  const key = opts.key || 'brain-' + item, label = U['brainJob_' + item], job = BRAIN_JOBS[item];
+  if (pausedNow()) { lastBrainReason = U.skip_pausedByFounder; return false; } // 暫停中：唔開 AI，下次再做
   const ad = certified(ROOT, DIR.ledger);
-  if (!ad.host) return false;
+  if (!ad.host) { lastBrainReason = ad.reason || U.skip_adapterNotCertified; return false; }
   const sb = path.join(DIR.sandbox, run.id + '-' + item);
   fs.mkdirSync(path.join(sb, 'out'), { recursive: true });
   writeCounterparts(sb);
@@ -5653,15 +5687,17 @@ async function brainStep(run, item, opts = {}) {
   if (performance.money && performance.money.current && (performance.money.current.income || performance.money.current.expense || performance.money.current.payers)) writeJSON(path.join(sb, 'performance.json'), performance);
   else if ((performance.extensions.rows || []).length) writeJSON(path.join(sb, 'performance.json'), performance);
   if (item === 'opportunities') L.knownOpportunityIds = [...Object.keys(decisions), ...(prev?.list || []).map(o => o.id)];
-  if (prev && item === 'opportunities') writeJSON(path.join(sb, 'previous.json'), answeredOpportunities(prev, decisions));
+  // 商機：答過的照交；已問而未答的（題包內）另列 waiting，已記在頁底、到站才用得着的另列 kept，Zero 都不再重提（需求 P03 第④點（丙）（丁）；頁面按沿用編號或標題去重，改寫標題的靠說明）
+  if (item === 'opportunities') { const waiting = waitingOpportunities(), kept = keptLater(prev, [], decisions).map(c => ({ id: c.id, title: c.title, url: c.url })); if (prev || waiting.length) writeJSON(path.join(sb, 'previous.json'), { ...answeredOpportunities(prev || { list: [] }, decisions), waiting, kept }); writeOppYardstick(sb); }
   fs.writeFileSync(path.join(sb, 'feedback.md'), '# 創辦人上次對結果卡的意見\n\n' + (fb.length ? fb.map(f => `- 「${f.card}」：${f.verdict}${f.text ? '——' + f.text : ''}`).join('\n') : '（沒有）') + '\n');
   datedTask(sb, job.task);
   writeJSON(path.join(sb, 'job.json'), { type: item, today: todayIso(), feedback: fb.length, ...(opts.timeoutMinutes ? { timeoutMinutes: opts.timeoutMinutes } : {}) });
   step(run, key, label, 'running', 'Zero 處理中');
+  lastBrainAiRan = true;
   const r = await runAI(sb, opts.timeoutMinutes ? { timeoutMinutes: opts.timeoutMinutes } : undefined);
   if (r.meta) run.aiCost = { usd: ((run.aiCost && run.aiCost.usd) || 0) + (r.meta.total_cost_usd || 0), ms: ((run.aiCost && run.aiCost.ms) || 0) + (r.meta.duration_ms || 0) };
   const interrupted = !r.waiting && !r.childError && (r.timedOut === true || r.budgetExceeded === true) && !(r.meta?.permission_denials || []).length && !/(permission.denied|access.denied|unauthori[sz]ed|not permitted|\bdenied\b|"permission_denials"\s*:\s*\[\s*(?!\])|"state"\s*:\s*"(?:denied|rejected)"|安全|權限)/i.test(String(r.reason || '') + ' ' + String(r.stderr || '') + ' ' + String(r.safetyOutput || ''));
-  if ((!r.ok || r.waiting) && !interrupted) { step(run, key, label, 'failed', r.reason || 'Zero 未能完成'); if (!r.waiting && r.reason !== U.skip_budgetExhausted) lastBrainToolFail = item; return false; }
+  if ((!r.ok || r.waiting) && !interrupted) { lastBrainReason = r.reason || 'Zero 未能完成'; if (r.waiting || r.reason === U.skip_budgetExhausted) lastBrainAiRan = false; step(run, key, label, 'failed', lastBrainReason); if (!r.waiting && r.reason !== U.skip_budgetExhausted) lastBrainToolFail = item; return false; }
   if (item === 'checkup' && !interrupted) await rewriteOnce(sb, run);
   let raw = readJSON(path.join(sb, 'out', job.out), null);
   let chk = job.check(interrupted && raw && typeof raw === 'object' ? { ...raw, partial: true } : raw, L, localIso());
@@ -5671,10 +5707,12 @@ async function brainStep(run, item, opts = {}) {
     const retry = await runAI(sb, opts.timeoutMinutes ? { timeoutMinutes: opts.timeoutMinutes } : undefined);
     if (retry.ok) { await rewriteOnce(sb, run); raw = readJSON(path.join(sb, 'out', job.out), null); chk = job.check(raw, L, localIso()); }
   }
-  if (!chk.ok) { step(run, key, label, interrupted || raw?.partial ? 'skipped' : 'failed', interrupted || raw?.partial ? '未完成，未有可用內容' : chk.reason); return false; }
+  if (!chk.ok) { lastBrainReason = interrupted || raw?.partial ? '未完成，未有可用內容' : chk.reason; step(run, key, label, interrupted || raw?.partial ? 'skipped' : 'failed', lastBrainReason); return false; }
   if (chk.result.partial) { chk.result.status = 'partial'; chk.result.summary = '部分完成，只覆蓋已交出的項目。' + (chk.result.summary || ''); }
   chk.result.feedbackUsed = fb.length;
   if (item === 'checkup') chk.result.industryCheck = await markBrokenLinks(chk.result.industryCheck, 'source');
+  // 需求 P03 第④點（丁）：這次屬後面某站的卡標明 heldLater；上次記在頁底而仍未到站、未答未拒的帶過來（部分完成的一次亦帶，否則頁底的卡會消失），到站即在頁面升上色帶，之後的掃描才出題
+  if (item === 'opportunities') { const cs = currentStation(loadState()); for (const o of chk.result.list) if (o.stationId && cs && o.stationId !== cs.id) o.heldLater = true; chk.result.list = chk.result.list.concat(keptLater(prev, chk.result.list, decisions)); }
   if (item === 'opportunities') chk.result.list = await markBrokenLinks(chk.result.list, 'source');
   fs.mkdirSync(path.dirname(brainFile(DIR, item)), { recursive: true });
   brainPending(item, { resultAt: chk.result.updatedAt, runId: run.id });   // J9：先記下未放上待決事項，才存結果；中間中斷，下次開工補放
@@ -5690,7 +5728,9 @@ function brainPending(item, value) { const all = readJSON(BRAIN_PENDING, {}) || 
 function settleBrain(run, item, res) {
   const event = title => { if (!(loadState().events || []).some(e => e?.type === 'brain' && e.title === title && (e.relatedIds || []).includes(run.id))) return title; return ''; };
   if (item !== 'checkup') {
-    const title = event((res.partial ? '商機掃描部分完成' : NAMES.dash['brainDone_' + item]) + '：' + clip((res.list[0] || {}).title || '', 30));
+    // 沒有新發現寫成整句，不留「：」加空白；由上次帶過來的頁底卡（有 scannedAt）不當今次的結果
+    const fresh = res.list.filter(c => c && !c.scannedAt);
+    const title = event((res.partial ? '商機掃描部分完成' : NAMES.dash['brainDone_' + item]) + '：' + (fresh.length ? clip(fresh[0].title || '', 30) : NAMES.dash.oppNone.replace(/。$/, '')));
     if (title) addEvent({ actor: 'ai', type: 'brain', title, relatedIds: [run.id], moduleIds: ['ai-week'] });
     if (!res.partial) offerOpportunities(run, res);
     return;
@@ -5707,7 +5747,7 @@ function settleBrainPending() {
   for (const [item, p] of Object.entries(readJSON(BRAIN_PENDING, {}) || {})) {
     const res = readJSON(brainFile(DIR, item), null);
     // 隔了多日、已到期要重做，或公司概覽已換：不補放過時的建議，免得擋住新做的一份
-    const old = item === 'checkup' ? checkupStale() : !((clockNow() - new Date(res?.updatedAt)) / 86400000 < OPP_FRESH_DAYS);
+    const old = item === 'checkup' ? checkupStale() : !(oppDaysSince(res?.updatedAt) < OPP_FRESH_DAYS);
     if (res && p && res.updatedAt === p.resultAt && !old && overviewIsCurrent(loadPage(), readJSON(CONFIRMED, null))) {
       try { settleBrain({ id: p.runId }, item, res); log(`補放中斷時未放上待決事項的生意大腦結果：${item}（${p.runId}）`); }
       catch (e) { const tries = (p.tries || 0) + 1; log(`補放生意大腦結果出錯（第 ${tries} 次）：${item}：${e && e.message || e}`); if (tries < 3) { brainPending(item, { ...p, tries }); continue; } }
@@ -5886,14 +5926,16 @@ function handleDebateOfferAnswer(run, pack, store) {
 // 商機掃描之後（規劃書 4.6）：機會寫成臨時工作建議或路徑選項，一律經你決定。最多三個，每個一條「要跟進嗎？」；
 // 上一包未答就唔再放（你未決定上星期嘅機會）。答咗「做成臨時工作」「考慮因此改路線」，外殼代你交一份要求，行返臨時工作或改路線嘅流程（AI 先擬範圍或選項再問你）
 function offerOpportunities(run, res) {
-  const list = (res.list || []).slice(0, 3).map(o => ({ ...o, title: plainOf(o.title), why: plainOf(o.why), firstTest: plainOf(o.firstTest), source: plainOf(o.source) }));
+  // 需求 P03 第④點：只為現時這一站的新發現出題（屬後面某站的放頁底，到站才升上，之後的掃描再出題）；舊格式結果（沒有所屬站一欄）照舊
+  const cs = currentStation(loadState()), here = o => !('stationId' in o) || !cs || o.stationId === cs.id;
+  const list = (res.list || []).filter(here).slice(0, 3).map(o => ({ ...o, title: plainOf(o.title), value: plainOf(o.value || ''), why: plainOf(o.why), firstTest: plainOf(o.firstTest), source: plainOf(o.source) }));
   noteIfPlaced('opportunities', 'opportunity', 'resultAt', res.updatedAt); const open = openRhythm('opportunity');
   if (!list.length || !loadPage() || offered('opportunities', res.updatedAt) || open) return null;
   const placed = placeTyped([rhythmPack('op', { title: U.oppOfferTitle, context: U.oppOfferContext, afterConfirm: U.oppOfferAfter, todoType: 'decision', brainItem: 'opportunities', fromRun: run.id,
     rhythm: { kind: 'opportunity', resultAt: res.updatedAt, ids: list.map(o => o.id) },
     // 第 5 日走查二 F2：第一版不提供「做成臨時工作」（屬已收起的「請 Zero 做一件事」一路）；不改路線的機會不設 Zero 建議，由創辦人親手揀（即時生效的題本來就必答）
     questions: list.map((o, i) => { const rec = o.as === 'path' ? U.oppRoute : '';
-      return { id: 'o' + (i + 1), priority: i + 1, opp: o.id, oppData: { title: o.title, why: o.why, firstTest: o.firstTest, source: o.source, url: o.url, ...(o.previousId ? { previousId: o.previousId } : {}) }, ask: NAMES.t('oppAsk', { t: clip(o.title, 60) }), kind: 'choice', effect: 'now', options: [U.oppRoute, U.oppLater, U.oppDrop].map(t => ({ text: t, ...(t === rec ? { rec: true } : {}) })), ...(rec ? { value: rec } : {}), why: clip(NAMES.t('oppWhy', { w: o.why + (/[。！？.!?]$/.test(o.why) ? '' : '。'), f: o.firstTest }), 300) }; }) })])[0];
+      return { id: 'o' + (i + 1), priority: i + 1, opp: o.id, oppData: { title: o.title, why: o.why, firstTest: o.firstTest, source: o.source, url: o.url, kind: o.kind || '', value: o.value, counterpartId: o.counterpartId || '', stationId: o.stationId || '', ...(o.previousId ? { previousId: o.previousId } : {}) }, ask: NAMES.t('oppAsk', { t: clip(o.title, 60) }), kind: 'choice', effect: 'now', options: [U.oppRoute, U.oppLater, U.oppDrop].map(t => ({ text: t, ...(t === rec ? { rec: true } : {}) })), ...(rec ? { value: rec } : {}), why: clip(NAMES.t('oppWhy', { w: o.why + (/[。！？.!?]$/.test(o.why) ? '' : '。'), f: o.firstTest }), 300) }; }) })])[0];
   if (placed) { noteOffer('opportunities', res.updatedAt, placed.id); log(`${run.id} 商機放上待決事項：${placed.id}`); }
   return placed;
 }
@@ -6703,13 +6745,24 @@ function debateSandbox(run, m, pass, idx = null) {
 }
 // 紅藍對打根修改動二：四個回合共讀 yardstick.md（組裝只在 debate-yardstick.mjs）；model-traps.md 只供外殼核對紅方 trap 逐字引用
 // 同一場各回合用同一把尺：第一次建沙盒時把尺度及陷阱存入場次資料夾 yardstick.json，其後回合照用（中途改目標或模式不影響本場；Sol 審閱 G04）
+// 組裝尺度檔的材料（紅藍對打及商機掃描共用）
+function yardstickInputs() {
+  const canvas = readCanvas(DIR, { proto: ROOT }), lib = loadModelCards(ROOT), model = canvas.model || {};
+  const playbook = readJSON(path.join(ROOT, 'playbook.json'), { cards: [] }) || { cards: [] };
+  return { lib, model, playbook, state: loadState(), goalLabel: U['goal_' + canvas.goal] || '' };
+}
+// 需求 P11 第④點：商機掃描讀已選模式卡及目標尺度（不交方法卡），只作參考，不用來篩走機會；未揀模式即不寫
+function writeOppYardstick(sb) {
+  const args = yardstickInputs(), faces = (args.model && args.model.faces) || {};
+  if (!['charge', 'form', 'scale'].some(f => Array.isArray(faces[f]) && faces[f].length)) return;
+  fs.writeFileSync(path.join(sb, 'yardstick.md'), yardstickText({ ...args, methods: false, title: '# 已選商業模式及目標尺度（商機掃描參考；只作參考，不用來篩走機會）',
+    intro: ['可用來判斷一個機會對這間公司有沒有價值（例如對準已選模式的關鍵指標或目標尺度）；機會顯示要改模式亦照寫（需求 P11）。', '卡是方法提醒，不是這間公司或市場的事實：不可當作研究結果或數據出處。'] }) + '\n');
+}
 function writeDebateYardstick(sb, pass, m) {
   const snap = m && m.id ? path.join(matchDir(DIR, m.id), 'yardstick.json') : '';
   let y = snap ? readJSON(snap, null) : null;
   if (!y || typeof y.full !== 'string' || typeof y.blue !== 'string' || !Array.isArray(y.traps)) {
-    const canvas = readCanvas(DIR, { proto: ROOT }), lib = loadModelCards(ROOT), model = canvas.model || {};
-    const playbook = readJSON(path.join(ROOT, 'playbook.json'), { cards: [] }) || { cards: [] };
-    const args = { lib, model, playbook, state: loadState(), goalLabel: U['goal_' + canvas.goal] || '' }, traps = [];
+    const args = yardstickInputs(), { lib, model } = args, traps = [];
     for (const face of ['charge', 'form', 'scale']) for (const pick of Array.isArray(model.faces?.[face]) ? model.faces[face] : []) {
       const card = lib.byId && lib.byId[pick && pick.card];
       if (card) traps.push(...(card.traps || []), ...(card.unfit || []));
@@ -8791,6 +8844,32 @@ async function peopleRun(run, due) {
   run.kind = 'people'; const okRun = await peopleSyncStep(run, due, 'ai');
   if (run.state === 'running') finish(run, okRun ? 'done' : 'failed', okRun ? '' : (((loadState().peopleSync || {}).lastTry || {}).reason || U.peopleSyncFailed));
 }
+/* 需求 P03 第④點（甲）「現在掃描」：伺服器收單排隊（founder-ops oppScan，與「現在開工」同一套跳過條件），合併後 state.oppScan.requested；外殼在這裏只做商機掃描一件。
+   開始時先把這次工作記入工作紀錄，才清走「已要求」並記下工作編號：中途中斷由「重試」接手，不會自己再開 AI；失敗原因記在 oppScan.lastTry 供頁面寫明。
+   按掣之後已有一次掃描完成（例如同時到期的每日工作已做），或已有一次按掣的工作開始過（中斷後未清走要求）：只清走要求，不再開 AI。 */
+function oppScanPending() {
+  const s = loadState(), os = s.oppScan || {};
+  if (!os.requested) return false;
+  const prev = readJSON(brainFile(DIR, 'opportunities'), null);
+  if (os.requestedAt && prev?.updatedAt && Date.parse(prev.updatedAt) >= Date.parse(os.requestedAt)) { s.oppScan = {}; saveState(s); log('「現在掃描」要求之後已有一次商機掃描完成，不再重做'); return false; }
+  if (os.requestedAt && (readJSON(STATUS, { runs: [] }).runs || []).some(r => r && r.kind === 'opportunities' && Date.parse(r.startedAt) >= Date.parse(os.requestedAt))) { s.oppScan = {}; saveState(s); log('「現在掃描」要求已有一次工作接手（中斷後由重試續做），不再自己重開'); return false; }
+  return true;
+}
+async function oppScanRun(run, prev = null) {
+  run.kind = 'opportunities'; run.label = U.brainJob_opportunities;
+  // 重試：上次中斷時結果已存好（中斷後已補放待決事項），記完成，不再開 AI
+  const saved = prev && readJSON(brainFile(DIR, 'opportunities'), null);
+  if (saved && saved.updatedAt && Date.parse(saved.updatedAt) >= Date.parse(prev.startedAt)) { const s = loadState(); s.oppScan = {}; saveState(s); run.result = { summary: U.oppScanAlready, artifacts: [], founderNext: [] }; finish(run, 'done'); log(`${run.id} 現在掃描：上次已完成，結果已存好，不再開 AI`); return; }
+  saveRun(run);
+  { const s = loadState(); s.oppScan = {}; saveState(s); }
+  const okRun = await brainStep(run, 'opportunities', { key: 'ai', timeoutMinutes: Math.max(3, Math.floor((rhythmOf(loadState()).runCapMinutes || 30) / 3)) });
+  const res = okRun ? readJSON(brainFile(DIR, 'opportunities'), null) : null;
+  const why = okRun ? '' : clip(String(lastBrainReason || U.oppScanFailed).replace(/\s+/g, ' ').replace(/再按一次「重試」/g, '再按「' + NAMES.dash.oppScanBtn + '」'), 80);
+  if (okRun) { const s = loadState(); s.oppScan = {}; saveState(s); } else noteOppTry(why, lastBrainAiRan);
+  if (okRun) run.result = { summary: (res && res.summary) || NAMES.dash.brainDone_opportunities, artifacts: [], founderNext: [] };
+  if (run.state === 'running') finish(run, okRun ? 'done' : 'failed', why);
+  log(`${run.id} 現在掃描：${okRun ? '完成' : '未能完成：' + why}`);
+}
 // again＝重試或接續的一次每日開工（J9）：照那次的類型重做，等同「現在開工」，已做好的件數照計
 // asked＝那次重試在工作紀錄的一筆：新一筆寫好才拿走；跳過時照實寫原因，可再按；中途再斷由 recoverInterrupted 排回
 async function rhythmRun(again = null, asked = null) {
@@ -8845,7 +8924,7 @@ async function rhythmRun(again = null, asked = null) {
   { const due = peopleSyncDue(loadState(), { packOpen: !!openPeopleSync(), today }); if (due.due && !station && (due.due === 'batch' || preGo(U.brainJob_people))) await peopleSyncStep(run, due); }
   // 已確認但未做過生意體檢（升級前已確認嘅公司）：日常工作先補做
   if (readJSON(CONFIRMED, null) && (!fs.existsSync(brainFile(DIR, 'checkup')) || ((readJSON(brainFile(DIR, 'checkup'), null) || {}).partial === true && checkupStale())) && preGo(U.brainJob_checkup)) { await brainStep(run, 'checkup'); if (lastBrainToolFail === 'checkup') preFails.push({ failKind: 'tool' }); }
-  if (opportunitiesDue(s0, today) && preGo(U.brainJob_opportunities)) await brainStep(run, 'opportunities', { timeoutMinutes: Math.max(3, Math.floor((r.runCapMinutes || 30) / 3)) });
+  if (opportunitiesDue(s0, today) && preGo(U.brainJob_opportunities)) { const okOpp = await brainStep(run, 'opportunities', { timeoutMinutes: Math.max(3, Math.floor((r.runCapMinutes || 30) / 3)) }); if (!okOpp && lastBrainAiRan) noteOppTry(lastBrainReason, true); }
   recordRun({ ...lr, aiStarted: true });
   const agg = await dailyLoop(run, lr, type, preFails);
   if (agg.waiting) finish(run, 'waiting');
@@ -9069,6 +9148,8 @@ async function main() {
       // 創辦人按「請 Zero 整理名單」（或上一包答齊仍有擱置項目）：伺服器按鍵後即叫外殼，這裏先做，不等下一次日常工作
       const due = peopleSyncDue(loadState(), { packOpen: !!openPeopleSync(), today: todayIso() });
       if (due.due === 'manual' || due.due === 'batch') { run = { id: newRunId(), kind: 'people', startedAt: localIso(), state: 'running', replyFiles: [], steps: [] }; await peopleRun(run, due); }
+      // 創辦人按「現在掃描」：同樣即做；整理名單同時在等就先做名單，伺服器見仍有要求會再叫外殼（server.mjs workWaiting）
+      else if (oppScanPending()) { run = { id: newRunId(), kind: 'opportunities', startedAt: localIso(), state: 'running', replyFiles: [], steps: [] }; await oppScanRun(run); }
       return;
     }
     // 由文件預填：只讀文件交返預填，唔遷移、唔同步公司紀錄、唔出任何題（規劃書 3.1）
@@ -9121,6 +9202,7 @@ async function main() {
       // J9：每日開工失敗、中斷或等候後接續，就是再開工一次；之前會誤做成公司概覽確認後的準備
       if (prev.kind === 'rhythm') { const asked = run; run = null; RUN_TRIGGER = 'manual'; try { await rhythmRun(prev, asked); } catch (e) { dropRun(asked.id); throw e; } return; }
       // 整理名單再做一次；預填要重新提交文件；其他不屬創辦人交入的工作（例如帳本讀不到時補寫的一筆）沒有可重做的部分
+      if (prev.kind === 'opportunities') { await oppScanRun(run, prev); return; }
       if (prev.kind === 'people' && !openPeopleSync()) { const due = peopleSyncDue(loadState(), { today: todayIso() }); await peopleRun(run, due.due === 'batch' ? due : { ...due, due: 'manual' }); return; }
       if (prev.kind === 'prefill') { run.kind = 'prefill'; run.ref = prev.ref; finish(run, 'failed', '找不到上次提交的資料，請重新提交資料'); return; }
       if (['people', 'system', 'plain'].includes(prev.kind)) { run.kind = prev.kind; run.result = { summary: '沒有需要重做的部分；已交入的事會照常處理。', artifacts: [], founderNext: [] }; finish(run, 'done'); return; }

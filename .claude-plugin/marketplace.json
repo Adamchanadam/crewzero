@@ -1,10 +1,10 @@
 {
   "name": "crewzero",
-  "version": "0.60.0",
+  "version": "0.61.0",
   "description": "CrewZero（零號隊員）：陪 startup founder 一起闖關的 AI，在你的電腦上運行，配合 Claude Code 使用",
   "owner": { "name": "Adam Chan" },
   "renames": { "startup-os": "crewzero" },
   "plugins": [
-    { "name": "crewzero", "version": "0.60.0", "source": "./app/adapters/claude-code/crewzero" }
+    { "name": "crewzero", "version": "0.61.0", "source": "./app/adapters/claude-code/crewzero" }
   ]
 }

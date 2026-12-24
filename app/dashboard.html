@@ -3240,7 +3240,7 @@ body[data-tab="overview"] #orbit-head.ph{display:flex;flex-wrap:wrap;gap:6px 16p
     var b = V.data.brain;
     if (!b || !b.source) return [h('section', { class: 'panel block-card' }, h('span', { class: 'eyebrow' }, D.brain), h('img', { class: 'bband', src: '/assets/crew-brain-members.webp', alt: '', 'aria-hidden': 'true', onerror: function () { this.remove(); } }), h('div', { class: 't' }, D.brainEmpty),
       h('p', { class: 'small muted' }, b && b.source === null ? D.brainEmptyHint : D.brainTrialMissing), h('a', { id: 'brain-empty-go', class: 'btn primary', href: '/#/intake' }, '★ ' + D.goIntake))];
-    if (sub) return ({ checkup: pageCheckup, wargame: pageWargame, scenario: pageScenario, opportunities: pageOpp, routes: pageRoutes, pipeline: pagePipe })[sub](brainItem(sub));
+    if (sub) { if (!V.introAsked) { V.introAsked = true; setTimeout(function () { brainIntro(false); }, 0); } return ({ checkup: pageCheckup, wargame: pageWargame, scenario: pageScenario, opportunities: pageOpp, routes: pageRoutes, pipeline: pagePipe })[sub](brainItem(sub)); }
     // 等你處理：先列待決事項入面屬生意大腦嘅問題包（同 Founder Desk 同一份清單），再列冇問題包嘅（例如等你練習）
     var tw = (V.data.brainTodo || []).filter(function (t) { return t.brain; }).map(function (t) { var it = brainItem(t.brain); return { id: t.brain, name: it.name, waitText: t.text, summary: it.summary, waitHref: t.href }; });
     var hrefs = tw.map(function (w) { return w.waitHref; });
@@ -3266,12 +3266,77 @@ body[data-tab="overview"] #orbit-head.ph{display:flex;flex-wrap:wrap;gap:6px 16p
       })));
     return [head, fbLog(), f02Assumptions()];
   }
+  // 需求 P09：生意大腦內頁第一次進入先見介紹，頁內「這是甚麼？」重看。卡上例子以用戶自己的資料為先：自己的結果 → 自己一條假設的原文 → 才用虛構例子（創辦人 2026-12-23）
+  // 第二層（自己的資料）的標籤：示範公司寫示範公司；公司概覽未確認寫公司概覽草稿，不寫成你已確認的
+  function introLab2(k) { var x = V.data || {}; return x.sample ? N.ui['intro_sample' + k] : (x.company && x.company.confirmed) ? N.ui['intro_own' + k] : N.ui['intro_draft' + k]; }
+  function introAssume() { var as = ((V.data.assumptions || {}).list || []).filter(function (a) { return a.status !== 'dropped' && a.text; }); return as.filter(function (a) { return a.grade === 'guess'; })[0] || as[0]; }
+  function introRes(label) { return ((V.data || {}).sample ? N.ui.intro_samplePrefix : '') + label; }
+  function introEx(id) { var ex = N.ui['intro_' + id + '_example'] || {}; return DESK.introCard(N.ui.intro_example, { title: ex.title, rows: ex.rows }); }
+  // 頁頭「這是甚麼？」（itemPage 及聯絡人頁共用）
+  function introWhat(id) { return N.ui['intro_' + id + '_value'] ? h('button', { type: 'button', class: 'intro-what', 'aria-label': N.ui.intro_whatAria, onclick: function () { brainIntro(true); } }, N.ui.intro_what) : null; }
+  function introCardFor(id) {
+    var U = N.ui;
+    // 紅藍對打：最近一場的題目及現況；有裁判整合才加整合一句並標 Zero 解讀；未打過用自己一條假設
+    if (id === 'wargame') {
+      var wi = brainItem('wargame'), wd = wi.detail || {}, wt = (wd.topic || {}).title, ov = (wd.synthesis || {}).overall;
+      if (wt) return DESK.introCard(introRes(U.intro_wargame_ownResult), { title: wt, tag: ov ? tag('Zero 解讀', 'src-read') : null, rows: [[U.intro_wargame_now, wi.summary], [U.intro_wargame_judge, ov]] });
+      var wa = introAssume(); if (wa) return DESK.introCard(introLab2('Assumption'), { quote: wa.text, then: U.intro_wargame_then });
+      return introEx(id);
+    }
+    // 商機掃描：照頁面擺位次序取第一張（這一站 → 仍等你決定 → 其他站 → 未能確定），標明屬哪一組及出處；沒有卡用現時這一站
+    if (id === 'opportunities') {
+      var oi = brainItem('opportunities'), L = oi.layout || {}, oat = (oi.detail || {}).updatedAt;
+      // 標籤照頁面的分組寫法：沒有現時這一站或舊格式時全部在頂部，只寫「掃描結果中的」；另一條進行中的線、已問未答、已不再進行的站照實寫
+      var bandLab = L.station && !L.legacy ? U.intro_opportunities_band : U.intro_opportunities_all;
+      var groups = [[bandLab, L.band], [U.intro_opportunities_waiting, L.waiting]].concat((L.later || []).map(function (g) { return [String(g.active ? U.intro_opportunities_laterActive : U.intro_opportunities_later).replace('{s}', g.station || ''), g.items]; }), [[null, L.unplaced]]);
+      for (var gi = 0; gi < groups.length; gi++) {
+        var oc = (groups[gi][1] || []).filter(function (o) { return o && o.title; })[0]; if (!oc) continue;
+        var olab = groups[gi][0] || (oc.doneStation ? U.intro_opportunities_doneStation.replace('{s}', oc.doneStation) : U.intro_opportunities_unplaced);
+        if (oc.wait) olab += U.intro_opportunities_laterAsked;
+        if ((oi.detail || {}).partial) olab += U.intro_opportunities_partial;
+        var odue = parseDay(oc.windowDate);
+        return DESK.introCard(introRes(olab), { title: oc.title, tag: oppSrc(oc, oc.scannedAt || oc.resultAt || oat) || (oc.source ? h('span', { class: 'small muted' }, oc.source) : null), rows: [[D.oppValue, oc.value], [D.oppFirstStep, oc.firstTest], [U.intro_opportunities_due, odue ? md(oc.windowDate) : '']] });
+      }
+      if (L.station && L.station.name) return DESK.introCard(introLab2('Station'), { quote: L.station.name, then: U.intro_opportunities_then });
+      return introEx(id);
+    }
+    // 路線推演：你已選 → 裁判推薦 → 其中一條；未有路線用最近一場題目，再沒有用目前目標
+    if (id === 'routes') {
+      var rd = brainItem('routes').detail || {}, rs = (rd.routes || []).filter(function (r) { return r && r.name; });
+      if (rs.length) {
+        var rch = rd.chosenRouteId && rs.filter(function (r) { return r.id === rd.chosenRouteId; })[0], rrc = rs.filter(function (r) { return r.recommended; })[0], rr = rch || rrc || rs[0];
+        return DESK.introCard(introRes(rch ? (V.data.sample ? U.intro_routes_sampleChosen : U.intro_routes_chosen) : rrc ? U.intro_routes_recommended : U.intro_routes_one), { title: rr.name, tag: tag('Zero 解讀', 'src-read'), rows: [[U.intro_routes_summary, rr.summary], [D.firstTest, rr.firstTest], [D.stopCondition, rr.stop]] });
+      }
+      var rt = ((brainItem('wargame').detail || {}).topic || {}).title; if (rt) return DESK.introCard(introRes(U.intro_routes_ownTopic), { quote: rt, then: U.intro_routes_then });
+      var rg = ((V.data.goals || {}).quarter || {}).text; if (rg) return DESK.introCard(introLab2('Goal'), { quote: rg, then: U.intro_routes_then });
+      return introEx(id);
+    }
+    // 聯絡人：名單即結果，先揀有最近接觸的一位
+    if (id === 'pipeline') {
+      var ps = ((brainItem('pipeline').detail || {}).prospects || []).filter(function (p) { return p && p.name; }), pp = ps.filter(function (p) { return p.lastContact && p.lastContact.text; })[0] || ps[0];
+      if (pp) return DESK.introCard(introLab2('Pipe'), { title: pp.name, rows: [[U.intro_pipeline_who, pplSub(pp)], [U.intro_pipeline_stage, STAGE5[pp.stage] || ''], [U.intro_pipeline_last, contactText(pp)], [U.intro_pipeline_next, pp.next ? pp.next + (pp.nextBy === 'ai' && pp.nextReview ? '（' + D.nextPendingReview + '）' : '') + (pp.nextDue ? '（' + md(pp.nextDue) + '）' : '') : '']] });
+      return introEx(id);
+    }
+    if (id === 'checkup') {
+      var w0 = ((brainItem('checkup').detail || {}).weak || [])[0];
+      if (w0 && w0.title) return DESK.introCard(introRes(U.intro_ownResult), { title: w0.title, tag: srcTag(w0.source), rows: [[D.weakWhy, w0.why], [D.cheapestTest, w0.cheapestTest], [D.stopCondition, w0.stop]] });
+      var as = ((V.data.assumptions || {}).list || []).filter(function (a) { return a.status !== 'dropped' && a.text; }), a0 = as.filter(function (a) { return a.grade === 'guess'; })[0] || as[0];
+      if (a0) return DESK.introCard(introLab2('Assumption'), { quote: a0.text, then: U.intro_checkup_then });
+      var ex = U.intro_checkup_example || {};
+      return DESK.introCard(U.intro_example, { title: ex.title, rows: [[D.weakWhy, ex.why], [D.cheapestTest, ex.test], [D.stopCondition, ex.stop]] });
+    }
+    return null;
+  }
+  function brainIntro(force) {
+    if (tab !== 'brain' || !sub || !V.data || !N.ui['intro_' + sub + '_value']) return;
+    DESK.intro(sub, { eyebrow: D['brain_' + sub], hero: '/assets/crew-nx-in-' + sub + '.webp', card: introCardFor(sub) }, force);
+  }
   function itemPage(x, body) {
     return [h('section', { class: 'panel item-page bsec', style: acStyle(x.id), id: 'b-' + x.id },
       bnav(),
       h('div', { class: 'bhead' }, h('img', { class: 'bmember', src: '/assets/crew-orbit-member-' + x.id + '.webp', alt: '', 'aria-hidden': 'true', onerror: function () { this.replaceWith(h('span', { class: 'bicon' }, bicon(x.id))); } }),
         h('div', null, h('h2', null, h('span', { class: 'no' }, String(x.no)), x.name, bStatus(x.replay ? 'replay' : x.status)), h('div', { class: 'sub' }, (x.updatedAt ? '更新：' + when(x.updatedAt) + ' · ' : '') + (x.id === 'wargame' && wgOther(x, wgCurrent(x)) ? '最新的' + D.matchN.replace('{n}', x.detail.n) + '：' : '') + (x.summary || ''))),
-        h('div', { class: 'r' }, folderBadge(), h('a', { class: 'btn small', href: brainHref() }, D.backBrain))),
+        h('div', { class: 'r' }, introWhat(x.id), folderBadge(), h('a', { class: 'btn small', href: brainHref() }, D.backBrain))),
       body)];
   }
   // 未開始、AI 進行中、等你（未有結果）、試驗資料夾 Markdown 卡：六項共用
@@ -3852,17 +3917,56 @@ body[data-tab="overview"] #orbit-head.ph{display:flex;flex-wrap:wrap;gap:6px 16p
     return [h('a', { href: o.url, target: '_blank', rel: 'noopener noreferrer', class: 'srclink small' }, host), rest ? h('span', { class: 'small muted' }, ' ' + rest) : null];
   }
   /* 4 商機掃描：時間窗（上方由近至遠嘅時間軸，下方卡按 AI 排嘅緊迫次序） */
+  // 需求 P03 第④點（甲）「現在掃描」一格：上次掃描日期、自動開工實況一句、全頁唯一主要按鈕（三態）；按了而不能開始，原因寫在按鈕旁；有未答的上一包商機題加一行連去作答
+  function oppScanBox(x) {
+    var sc = x.scan || {}, ri = (V.data || {}).rhythmInfo || {}, auto = ri.scheduler === 'server' || ri.scheduler === 'sim', busy = sc.state === 'running' || sc.state === 'requested';
+    if (busy) V.oppScanMsg = '';
+    var last = parseDay(sc.lastAt), ago = last ? diffDays(last, today()) : null;
+    var lastText = !last ? D.oppNever : d('oppLastAt', { d: (last.getFullYear() !== today().getFullYear() ? last.getFullYear() + ' 年 ' : '') + md(sc.lastAt), n: ago <= 0 ? D.oppToday : ago === 1 ? D.oppYesterday : d('oppDaysAgo', { n: ago }) });
+    var note = sc.state === 'running' ? D.oppRunningNote : sc.state === 'requested' ? (sc.queued ? D.oppQueuedNote : D.oppRunningNote) : auto ? D.oppAutoOn : D.oppAutoOff;
+    var msg = V.oppScanMsg ? h('p', { class: 'nx-osmsg', id: 'opp-scan-msg', role: 'alert' }, V.oppScanMsg) : sc.failed ? h('p', { class: 'nx-osmsg', id: 'opp-scan-msg' }, d('oppScanFailedNote', { r: sc.failed })) : null;
+    var btn = h('button', { type: 'button', class: 'btn primary nx-osbtn', id: 'opp-scan-btn', disabled: busy ? 'disabled' : null, onclick: function () {
+      btn.disabled = true; btn.textContent = D.oppScanning; V.oppScanMsg = '';
+      // load() 只在資料有變時重畫；伺服器拒收時資料不變，所以之後一律強制重畫一次，原因句才畫得出、按鈕才回到可按
+      postJSON('/api/founder-op', { op: 'oppScan', target: 'opportunities', value: {} }).then(function () { return load(); }).catch(function (e) { V.oppScanMsg = fixError(e); return load(); }).then(function () { render(true); }, function () { render(true); });
+    } }, busy ? D.oppScanning : D.oppScanBtn);
+    return h('section', { class: 'nx-oscan', id: 'opp-scan', 'data-state': sc.state || 'idle' },
+      h('div', null, h('p', { class: 'nx-oslast', id: 'opp-scan-last' }, lastText), h('p', { class: 'nx-osnext' }, note), msg),
+      h('div', { class: 'nx-osact' }, btn, h('span', { class: 'nx-osnote' }, busy ? D.oppScanAfter : D.oppScanNote)));
+  }
+  // 需求 P03 第④點（乙）（丙）（丁）：頁頂「現在掃描」一格之下，色帶「這一站用得着的機會」、「仍等你決定」、頁底「到了其他站才用得着」；擺位由 dash-lib oppLayoutView 算（現時這一站與外殼同一判法），頁面只照畫
   function pageOpp(x) {
-    var list = ((x.detail || {}).list || []).slice().sort(function (a, b) { return (a.windowDate || '9999').localeCompare(b.windowDate || '9999'); });
-    var prospects = ((brainItem('pipeline').detail || {}).prospects || []);
-    function windowLabel(o) { var dateValue = o.windowDate || o.window; var date = parseDay(dateValue); if (!date) return o.window || '—'; var days = diffDays(today(), date); return (date.getFullYear() !== today().getFullYear() ? date.getFullYear() + ' 年 ' : '') + md(dateValue) + (days >= 0 && days <= 14 ? '（' + D.oppSoon + '）' : ''); }
-    if (!list.length) return itemPage(x, plainBody(x));
-    return itemPage(x, [(x.detail || {}).partial ? h('p', { class: 'small muted' }, D.brainPartial) : null, h('div', { class: 'h3s', style: 'margin-top:0' }, D.windowAxis),
-      h('div', { class: 'axis', id: 'opp-axis', style: 'grid-template-columns:repeat(' + Math.min(5, list.length) + ',minmax(0,1fr))' }, list.slice(0, 5).map(function (o, i) { return h('span', null, h('b', null, String(i + 1)), windowLabel(o)); })),
-      h('div', { class: 'opps' }, list.map(function (o, i) {
-        return h('div', { class: 'opp' }, h('span', { class: 'pos' }, (i + 1) + ' · ' + windowLabel(o)), h('h4', null, o.title, tag(o.kind)), h('p', { class: 'small', style: 'margin:0 0 4px' }, o.why),
-          h('dl', null, h('dt', null, D.oppFirst), h('dd', null, o.firstTest)), o.counterpartId && prospects.some(function (p) { return p.id === o.counterpartId; }) ? h('p', { class: 'small' }, D.oppInvolves + '：' + prospects.filter(function (p) { return p.id === o.counterpartId; })[0].name) : null, h('div', { style: 'margin-top:6px' }, oppSrc(o, (x.detail || {}).updatedAt)), fbBar(x.id, o.id));
-      }))]);
+    var lay = x.layout || {}, at = (x.detail || {}).updatedAt, prospects = ((brainItem('pipeline').detail || {}).prospects || []);
+    var who = function (o) { var p = o.counterpartId && prospects.filter(function (z) { return z.id === o.counterpartId; })[0]; return p ? h('p', { class: 'nx-owmeta' }, D.oppInvolves + '：' + p.name) : null; };
+    var due = function (o) { var t = parseDay(o.windowDate); return t ? h('span', { class: 'nx-omdue' }, d('oppDue', { d: (t.getFullYear() !== today().getFullYear() ? t.getFullYear() + ' 年 ' : '') + md(o.windowDate) })) : null; };
+    var src = function (o, when) { return oppSrc(o, when) || (o.source ? h('span', { class: 'small muted' }, o.source) : null); };
+    var said = function (id) { var f = id && fbAll()[id]; return f ? h('span', { class: 'nx-omsaid' }, D.yourFeedback + '：' + (FBV[f.verdict] || '') + ' · ' + when(f.at)) : null; };
+    var card = function (o) {
+      return h('div', { class: 'opp nx-omc', 'data-opp': o.id }, h('div', { class: 'nx-omtop' }, o.kind ? tag(o.kind) : null, due(o)), h('h4', null, o.title),
+        h('dl', null, o.value ? [h('dt', null, D.oppValue), h('dd', null, o.value)] : null, h('dt', null, D.oppWhyHere), h('dd', null, o.why), h('dt', null, D.oppFirstStep), h('dd', null, o.firstTest)),
+        who(o), h('div', { style: 'margin-top:6px' }, src(o, o.scannedAt || at)),
+        o.askPackId ? h('p', { class: 'nx-omask' }, D.oppAsked + ' ', h('a', { class: 'btn small', href: '/#/ask/' + encodeURIComponent(o.askPackId) }, D.oppAnswer)) : null, fbBar(x.id, o.id));
+    };
+    var waitRow = function (w) {
+      return h('div', { class: 'nx-owrow', 'data-q': w.qid }, h('div', null, w.kind ? h('div', { class: 'nx-omtop' }, tag(w.kind)) : null, h('b', { class: 'nx-owt' }, w.title || ''), w.value ? h('p', null, w.value) : null,
+        who(w), h('p', { class: 'nx-owmeta' }, src(w, w.resultAt)), h('p', { class: 'nx-owmeta' }, w.askedAt ? d('oppWaitMeta', { d: md(w.askedAt) }) : '', said(w.oppId))),
+        h('a', { class: 'btn', href: '/#/ask/' + encodeURIComponent(w.packId) }, D.oppAnswer));
+    };
+    var laterRow = function (g, o) {
+      var head = !g ? h('span', { class: 'nx-olst' }, o.doneStation ? d('oppUnplacedDone', { s: o.doneStation }) : D.oppUnplaced)
+        : h('span', { class: 'nx-olst' }, g.active ? D.oppLaterLinePre : D.oppLaterPre, h('a', { href: '/dashboard/path' }, g.station), g.active ? D.oppLaterLinePost : D.oppLaterPost);
+      return h('div', { class: 'nx-olrow' }, head, o.kind ? tag(o.kind) : null, h('span', { class: 'nx-olt' }, o.title),
+        o.wait ? [h('span', { class: 'nx-olmock' }, D.oppLaterAsked), h('a', { class: 'btn small', href: '/#/ask/' + encodeURIComponent(o.packId) }, D.oppAnswer)] : null);
+    };
+    var band = lay.band || [], waiting = lay.waiting || [], later = lay.later || [], unplaced = lay.unplaced || [];
+    if (!band.length && !waiting.length && !later.length && !unplaced.length) return itemPage(x, [oppScanBox(x), (x.scan || {}).empty ? h('p', { class: 'empty', id: 'opp-none' }, D.oppNone) : plainBody(x)]);
+    return itemPage(x, [oppScanBox(x),
+      h('section', { class: 'nx-iband nx-oband nx-omband', id: 'opp-band' }, h('h2', null, D.oppBandTitle), h('p', null, lay.station && lay.station.name ? d('oppBandSub', { s: lay.station.name }) : D.oppBandSubNone),
+        (x.detail || {}).partial ? h('p', null, D.brainPartial) : null,
+        band.length ? h('div', { class: 'opps' }, band.map(card)) : h('p', { class: 'nx-osub', id: 'opp-band-none' }, (x.scan || {}).empty ? D.oppNone : D.oppBandNone)),
+      waiting.length ? h('section', { class: 'nx-owait', id: 'opp-wait' }, h('h3', null, D.oppWaitTitle), h('p', { class: 'nx-osub' }, D.oppWaitSub), waiting.map(waitRow)) : null,
+      later.length || unplaced.length ? h('section', { class: 'nx-olater', id: 'opp-later' }, h('h3', null, D.oppLaterTitle), h('p', { class: 'nx-osub' }, D.oppLaterSub),
+        later.map(function (g) { return g.items.map(function (o) { return laterRow(g, o); }); }), unplaced.map(function (o) { return laterRow(null, o); })) : null]);
   }
   /* 5 路線推演：並排比較表（每條路線一欄；★ 推薦欄琥珀底線；表尾意見列） */
   function pageRoutes(x) {
@@ -4081,7 +4185,7 @@ body[data-tab="overview"] #orbit-head.ph{display:flex;flex-wrap:wrap;gap:6px 16p
       bnav(),
       h('div', { class: 'bhead' }, h('img', { class: 'bmember', src: '/assets/crew-orbit-member-' + x.id + '.webp', alt: '', 'aria-hidden': 'true', onerror: function () { this.replaceWith(h('span', { class: 'bicon' }, bicon(x.id))); } }),
         h('div', null, h('h2', null, h('span', { class: 'no' }, String(x.no)), ' ', D.ppl_title, ' ', bStatus(x.status)), h('div', { class: 'sub' }, D.ppl_scopeIntro), h('div', { class: 'sub' }, D.ppl_intro)),
-        h('div', { class: 'r' }, folderBadge(), h('a', { class: 'btn small', href: brainHref() }, D.backBrain))),
+        h('div', { class: 'r' }, introWhat(x.id), folderBadge(), h('a', { class: 'btn small', href: brainHref() }, D.backBrain))),
       chips,
       h('div', { class: 'pipehead' }, h('span', null, N.ui.t3ProgressNote), STAGE5.map(function (s2, i) { return h('span', null, s2 + ' ', h('b', null, String(list.filter(function (p) { return p.stage === i; }).length))); })),
       h('div', { id: 'pipeline' }, groups), teamSec, termsBox(), closedBox)];

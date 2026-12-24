@@ -9,11 +9,13 @@ const BASE_MAX = 3;   // 方法底座：三類風險先後、寫好一條假設�
 const list = (title, xs) => (xs || []).filter(Boolean).length ? [`${title}：`, ...xs.filter(Boolean).map(x => '- ' + x)] : [];
 
 // methods：方法卡及方法底座只交紅方及裁判（計劃改動二：縮短藍方上下文）；藍方、反駁、轉強傳 false
-export function yardstickText({ lib, model, playbook, state, goalLabel = '', methods = true } = {}) {
+// title、intro：可換的標題及開頭幾句（需求 P11 第④點，商機掃描用）；不給即紅藍對打原有的兩句，輸出一字不變
+const DEBATE_TITLE = '# 紅藍對打的參考（三方共用；只作參考，不是限制）';
+const DEBATE_INTRO = ['藍方可對準已選模式的關鍵指標及目標尺度論證；紅方可用模式陷阱、不適合信號及方法卡的常見錯出擊，亦可質疑揀這個模式本身是否合適；裁判分致命、可以接受、錦上添花時可參考，以這間公司的實況為準（需求 P11）。',
+  '卡是方法提醒，不是這間公司或市場的事實：引用時寫「（方法卡）」或「（模式卡）」，不可當作研究結果或數據出處。'];
+export function yardstickText({ lib, model, playbook, state, goalLabel = '', methods = true, title = DEBATE_TITLE, intro = DEBATE_INTRO } = {}) {
   const byId = (lib && lib.byId) || {}, faces = (model && model.faces) || {}, rules = (lib && lib.rules) || [];
-  const out = ['# 紅藍對打的參考（三方共用；只作參考，不是限制）', '',
-    '藍方可對準已選模式的關鍵指標及目標尺度論證；紅方可用模式陷阱、不適合信號及方法卡的常見錯出擊，亦可質疑揀這個模式本身是否合適；裁判分致命、可以接受、錦上添花時可參考，以這間公司的實況為準（需求 P11）。',
-    '卡是方法提醒，不是這間公司或市場的事實：引用時寫「（方法卡）」或「（模式卡）」，不可當作研究結果或數據出處。', ''];
+  const out = [title, '', ...intro, ''];
   const picked = [];
   for (const face of ['charge', 'form', 'scale']) for (const p of Array.isArray(faces[face]) ? faces[face] : []) {
     const c = byId[p && p.card]; if (c && !picked.includes(c)) picked.push(c);

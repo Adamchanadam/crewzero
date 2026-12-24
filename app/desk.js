@@ -131,9 +131,44 @@ button.mark:hover .pen,button.mark:focus-visible .pen{opacity:1}
 .live.live-pulse i:after{content:"";position:absolute;inset:-9px;border-radius:50%;border:1px solid var(--mint);animation:ov-live-read .5s ease-out}
 .live.offline{color:var(--red)}.live.offline i{background:var(--redbg);box-shadow:0 0 8px var(--red)}.live.offline i:before{display:none}
 .live .mono{font-family:var(--mono);color:var(--muted)}
-#zero-float{position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:35;max-width:calc(100vw - 32px);padding:4px 12px 4px 4px;border:1px solid var(--line);border-radius:999px;background:var(--panel);box-shadow:0 3px 14px rgba(64,42,24,0.112)}
-#zero-float[hidden]{display:none}#zero-float a,#zero-float span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#zero-float .zf-zero{position:relative;flex:none;width:24px;height:24px;overflow:visible}#zero-float .zf-zero img{display:block;width:24px;height:24px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 1.5px var(--mint)}#zero-float .zf-zero:before{content:"";position:absolute;inset:-4px;border-radius:50%;border:1px solid var(--mint);opacity:0;animation:ov-heartbeat 2.4s ease-out infinite}
+/* Zero 工作中：頁頭轉橙色膠囊；右下角浮動卡（展開 data-mode=card、收起 data-mode=pill）；需求介面表 H25 */
+#conn.live.busy.capped [data-live-text]{display:inline-block!important;max-width:var(--conn-max)!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}#conn.live.busy{color:#7a3510!important}#conn.live.busy [data-live-text]{font-variant-numeric:tabular-nums}.live.busy{gap:5px;padding:3px 6px 3px 5px;border-radius:999px;background:#fff1e2;color:#7a3510;font-weight:800;box-shadow:inset 0 0 0 1.5px #f2a463}.live.busy i{background:#e87f3a;box-shadow:none}.live.busy i:before{border-color:#e87f3a;opacity:1;animation:zf-ring 1.3s ease-out infinite}
+#zero-float{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:35;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 32px);box-sizing:border-box;color:#2a190e;background:#fffaf0;border:2px solid #f2a463;box-shadow:0 10px 28px rgba(64,42,24,0.2)}
+#zero-float[hidden]{display:none}
+#zero-float[data-mode=pill]{padding:5px 16px 5px 5px;border-radius:999px}
+#zero-float[data-mode=card]{width:330px;flex-wrap:wrap;align-items:flex-start;padding:14px 16px;border-radius:20px}
+#zero-float .zf-zero{position:relative;flex:none;width:30px;height:30px}#zero-float[data-mode=card] .zf-zero{width:42px;height:42px}
+#zero-float .zf-zero img{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover;background:#fff7ec;animation:zf-bob 1.4s ease-in-out infinite}
+#zero-float .zf-zero:before{content:"";position:absolute;inset:-3px;border-radius:50%;background:conic-gradient(#e87f3a 0 30%,transparent 30% 100%);-webkit-mask:radial-gradient(circle,transparent 62%,#000 64%);mask:radial-gradient(circle,transparent 62%,#000 64%);animation:zf-spin 1.1s linear infinite}
+#zero-float .zf-body{flex:1;min-width:0}#zero-float .zf-title{font-weight:800;color:#8a3f10}#zero-float .zf-detail{font-weight:700;color:#6b4a2c}
+#zero-float[data-mode=pill] .zf-body{display:flex;gap:6px;font-size:var(--w1);white-space:nowrap;overflow:hidden}#zero-float[data-mode=pill] .zf-detail{overflow:hidden;text-overflow:ellipsis}#zero-float[data-mode=pill] .zf-detail:before{content:"· "}
+#zero-float[data-mode=pill] .zf-steps,#zero-float[data-mode=pill] .zf-foot{display:none}
+#zero-float[data-mode=card] .zf-body{padding-right:40px}#zero-float[data-mode=card] .zf-title{display:block;font-size:var(--fs-title);line-height:1.3}#zero-float[data-mode=card] .zf-detail{display:block;font-size:var(--w1)}
+#zero-float .zf-steps{margin-top:6px;font-size:var(--fs-sub);line-height:1.5;color:#4a3020}#zero-float .zf-steps:empty{display:none}
+#zero-float .zf-foot{flex-basis:100%;display:flex;justify-content:space-between;gap:12px;margin-top:10px;padding-top:8px;border-top:1px solid var(--line);font-size:var(--fs-sub);color:var(--muted)}#zero-float .zf-more{font-weight:800;color:#8a3f10}
+#zero-float .zf-toggle{position:absolute;border:0;background:none;font:inherit;cursor:pointer}
+#zero-float[data-mode=card] .zf-toggle{top:8px;right:8px;padding:4px 8px;font-size:var(--fs-sub);color:var(--muted)}
+#zero-float[data-mode=pill] .zf-toggle{inset:0;width:100%;border-radius:999px;color:transparent;font-size:0}
+#zero-float .zf-toggle:focus-visible{outline:2px solid #8a3f10;outline-offset:2px}
+@keyframes zf-spin{to{transform:rotate(360deg)}}@keyframes zf-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}@keyframes zf-ring{0%{transform:scale(1);opacity:.9}100%{transform:scale(2.4);opacity:0}}
+/* 生意大腦首次介紹（需求 P09）：一句價值、一張卡（自己的結果／自己的假設／例子）、「怎樣開始」一行、「知道了」「睇多啲」 */
+.intro-back{position:fixed;inset:0;z-index:45;background:rgba(42,25,14,.46);display:flex;align-items:center;justify-content:center;padding:20px}
+#intro{position:relative;width:min(640px,100%);max-height:calc(100vh - 40px);overflow:auto;background:#fffaf0;border-radius:24px;box-shadow:0 24px 60px rgba(42,25,14,.35);color:#2a190e}
+#intro .intro-hero{display:block;width:100%;max-width:none;margin:0;padding:0;border:0;height:120px;object-fit:cover;object-position:60% 92%;border-radius:24px 24px 0 0}
+#intro .intro-body{padding:20px 26px 22px}#intro .intro-eyebrow{margin:0 0 6px;font-size:var(--fs-sub);font-weight:800;color:#00626f}
+#intro .intro-value{margin:0 0 16px;font-size:var(--w5);line-height:1.35;font-weight:900}
+#intro .intro-card{border:2px solid rgba(0,98,111,.35);border-radius:18px;background:#fff;padding:14px 16px;margin:0 0 14px}
+#intro .intro-card .lab{display:inline-block;margin-bottom:8px;padding:2px 10px;border-radius:999px;background:#e3f1f1;color:#00626f;font-size:var(--fs-sub);font-weight:800}
+#intro .intro-card .src{margin:-4px 0 10px}#intro .intro-card h3{margin:0 0 10px;font-size:var(--w4);line-height:1.35}#intro .intro-card .q{margin:2px 0 10px;font-size:var(--w4);font-weight:800;line-height:1.45}#intro .intro-card .then{margin:0;font-size:var(--w2);line-height:1.55;color:#4a3020}
+#intro .intro-card dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;margin:0;font-size:var(--w2);line-height:1.5}#intro .intro-card dt{color:#00626f;font-weight:800;white-space:nowrap}#intro .intro-card dd{margin:0}
+#intro .intro-auto{margin:0 0 16px;font-size:var(--w2);font-weight:700;color:#4a3020}
+#intro .intro-moreBox{margin:0 0 16px;padding:14px 0 0;border-top:1px solid rgba(64,42,24,.15);display:grid;gap:10px}#intro .intro-moreBox b{display:block;color:#00626f;font-size:var(--w1)}#intro .intro-moreBox p{margin:0;font-size:var(--w2);line-height:1.55}
+#intro .intro-foot{display:flex;align-items:center;gap:18px;position:sticky;bottom:0;margin:0 -26px -22px;padding:12px 26px 18px;background:#fffaf0;box-shadow:0 -8px 16px rgba(42,25,14,.08)}#intro .intro-ok{min-height:46px;padding:0 30px;border:0;border-radius:999px;background:#00626f;color:#fff;font:inherit;font-size:var(--w3);font-weight:800;cursor:pointer}
+#intro .intro-more{border:0;background:none;padding:6px 2px;font:inherit;font-size:var(--w2);font-weight:800;color:#00626f;text-decoration:underline;cursor:pointer}
+#intro .intro-ok:focus-visible,#intro .intro-more:focus-visible,.intro-what:focus-visible{outline:2px solid #8a3f10;outline-offset:2px}
+.intro-what{min-height:36px;padding:0 14px;border:1.5px solid rgba(0,98,111,.45);border-radius:999px;background:#fffaf0;color:#00626f;font:inherit;font-size:var(--w1);font-weight:800;cursor:pointer}
+@media (max-width:600px){#intro .intro-hero{height:96px}#intro .intro-body{padding:16px 16px 0}#intro .intro-value{font-size:var(--w4)}#intro .intro-card dl{grid-template-columns:minmax(0,1fr)}#intro .intro-card dt{margin-top:4px}#intro .intro-foot{position:sticky;bottom:0;margin:0 -16px;padding:12px 16px 16px;background:#fffaf0;box-shadow:0 -8px 16px rgba(42,25,14,.08);justify-content:space-between}#intro .intro-ok{flex:1}}
+body.paused #zero-float .zf-zero img,body.fx-off #zero-float .zf-zero img,body.paused #zero-float .zf-zero:before,body.fx-off #zero-float .zf-zero:before,body.paused .live.busy i:before,body.fx-off .live.busy i:before{animation:none}
 .tele{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:10px;padding-top:8px;border-top:1px solid var(--line);font-size:var(--fs-min);color:var(--muted);font-family:var(--mono)}
 .tele .hb{display:inline-flex;align-items:center;gap:6px}.tele .hb svg{width:14px;height:14px}
 .tele .hb circle.base{fill:none;stroke:rgba(69,145,116,0.5);stroke-width:2}
@@ -662,7 +697,7 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
   // R-1 ⑤（2026-12-03）：延伸功能第一版收起（需求 K、F11），導覽十頁改九頁；HREF.ext 留着，舊網址由伺服器轉回公司現況。撤回：把 'ext' 加回 navRun
   var GROUPS = [['navDo', ['pending', 'company']], ['navRun', ['overview', 'brain', 'path', 'money']], ['navRef', ['team', 'log', 'system'], 'ref']];
   // inputs＝紀錄頁輸入清單（頁頭「交給 Zero 的事」數字、各頁「全部記錄」連去這裏）；導覽「紀錄」亦先打開它
-  var HREF = { pending: '/', inputs: '/dashboard/log?f=inputs', company: '/proofread.html', overview: '/dashboard', brain: '/dashboard/brain', path: '/dashboard/path', money: '/dashboard/money', ext: '/dashboard/ext', team: '/dashboard/team', log: '/dashboard/log?f=inputs', system: '/dashboard/system' };
+  var HREF = N.pageHref;   // 各頁網址只在 names.js 定義（30 秒看懂園區地圖亦讀同一份）
   // 頁頭眉題：CrewZero · 分組名 · 頁名
   function groupName(t) { for (var i = 0; i < GROUPS.length; i++) if (GROUPS[i][1].indexOf(t) >= 0) return D[GROUPS[i][0]]; return ''; }
   function tabName(t) { return t === 'pending' || t === 'company' ? U[t] : t === 'money' ? N.ui.mnyTab : t === 'ext' ? N.ui.extTab : D[t]; }
@@ -735,8 +770,9 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
     return box;
   }
   function liveBadge() {
-    var bad = ST.conn !== 'live';
-    return el('span', { cls: 'live' + (bad ? ' offline' : ''), id: 'conn', role: 'status', 'aria-live': 'off' }, el('i'), el('span', { 'data-live-text': '1' }, ST.conn === 'live' ? workText() : ST.conn === 'rejected' ? D.rejected : D.offline));
+    var bad = ST.conn !== 'live', w = ST.work || {}, busy = !bad && !!(w.running || w.queued > 0);
+    if (busy && g.requestAnimationFrame) g.requestAnimationFrame(refreshZeroFloat);
+    return el('span', { cls: 'live' + (bad ? ' offline' : '') + (busy ? ' busy' : ''), id: 'conn', role: 'status', 'aria-live': 'off' }, el('i'), el('span', { 'data-live-text': '1' }, ST.conn === 'live' ? workText() : ST.conn === 'rejected' ? D.rejected : D.offline));
   }
   function firstDay(company, sample, sim) { return !company.confirmed && !sample && !sim; }
   function firstSteps(company) {
@@ -840,11 +876,13 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
     card.append(el('div', { cls: 'pair-actions' }, el('button', { type: 'button', cls: 'btn small', onclick: function () { done(true); } }, f.open), el('button', { type: 'button', cls: 'btn small', onclick: function () { done(false); } }, f.dismiss)));
     return card;
   }
+  // 「需要幫助」第一段：生意大腦內頁讀首次介紹同一組字句（需求 P09），其餘頁照舊 help_<頁>
+  function helpAbout(page) { var m = /^\/dashboard\/brain\/([a-z]+)$/.exec(location.pathname), id = m && m[1]; return id && U['intro_' + id + '_value'] ? U['intro_' + id + '_value'] + ' ' + (U['intro_' + id + '_auto'] || '') : (U['help_' + page] || U.help_pending); }
   function helpDialog(page) {
     var opener = document.getElementById('open-help');
     var modal = el('div', { cls: 'pair-modal help-modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'help-title', id: 'help-modal' });
     var close = function () { modal.remove(); if (opener) opener.focus(); };
-    var about = el('div', { cls: 'help-part' }, el('h3', { class: 'layer-title' }, U.helpAbout), el('p', null, U['help_' + page] || U.help_pending), el('a', { cls: 'btn link', href: '/welcome' }, U.welcomeLink));
+    var about = el('div', { cls: 'help-part' }, el('h3', { class: 'layer-title' }, U.helpAbout), el('p', { id: 'help-about' }, helpAbout(page)), el('a', { cls: 'btn link', href: '/welcome' }, U.welcomeLink));
     var next = el('div', { cls: 'help-part', id: 'help-next' }, el('h3', { class: 'layer-title' }, U.helpNext));
     var note = el('p', { cls: 'small help-note', id: 'help-note', 'aria-live': 'polite' });
     var input = el('textarea', { id: 'help-text', rows: '4', maxlength: '2000', placeholder: U.helpText, 'aria-label': U.helpAskAI });
@@ -1039,27 +1077,119 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
     if (work.queued) text += ' ' + D.workQueued.replace('{n}', String(work.queued));
     return text;
   }
+  // 頁頭一句分成「標題」及「細節」兩段（在第一個「 · 」分開；頁頭照舊合併用），浮動卡分兩行用，卡內同一句不出兩次
+  function workParts() { var t = workText(), i = t.indexOf(' · '); return i < 0 ? [t, ''] : [t.slice(0, i), t.slice(i + 3)]; }
+  // 每日工作「在做甚麼」及「已發生的步驟」兩行：開工卡（ask.html）及浮動卡共用一份（需求介面表第 127 列第②點：只列已發生的，不預告）
+  function liveStepLabel(type) { return U['liveStep_' + (type === 'people-sync' || type === 'people-sync-repair' ? 'people' : type)] || ''; }
+  function liveLines(p) {
+    if (!p || !p.phase) return [];
+    var lines = [p.phase === 'item' ? (p.free ? (p.action ? N.t('liveFreeAction', { n: p.item, a: p.action }) : N.t('liveFree', { n: p.item })) : N.t('liveTask', { n: p.item, title: p.taskTitle || '' })) : N.t('livePrep', { name: liveStepLabel(p.phase) })];
+    // 步驟照時間先後：先做的準備 → 之前各件 → 這一件；最後發生的一步標 ●
+    var starts = (p.starts || []).filter(function (x) { return (x.item === 0 || x.item === p.item) && liveStepLabel(x.type); });
+    var prepParts = [], doneParts = [], curParts = [];
+    for (var i = 1; i < p.item; i++) doneParts.push('✓ ' + N.t('liveItemDone', { n: i }));
+    starts.forEach(function (x, i) { (x.item === 0 ? prepParts : curParts).push((i === starts.length - 1 ? '● ' : '✓ ') + liveStepLabel(x.type)); });
+    var parts = prepParts.concat(doneParts, curParts);
+    if (parts.length) lines.push(parts.join('　'));
+    return lines;
+  }
+  // Zero 工作中浮動卡（需求介面表 H25；創辦人 2026-12-23 揀 C 款）：工作中或排隊時每一頁右下角都出，頁頭看得見亦出；離線、練習條時不出。
+  // 收起與否在整次瀏覽記住（手機預設收起）；展開的卡會蓋住隨頁面流動的操作條（電腦版「交給 Zero」一行）時先縮成膠囊，捲開了才展開；
+  // 固定在畫面底部的操作條（手機「交給 Zero」一行、.cbar）之上才放卡。
+  var ZF_KEY = 'crewzero-zero-card', zfForce = false, zfCardH = 0, zfMem = null, zfNeedNav = null, zfNeedW = 0, zfNeed = 0;
+  function zfPref() { try { return sessionStorage.getItem(ZF_KEY); } catch (e) { return zfMem; } }
   function refreshZeroFloat() {
     if (!document.body) return;
     var pill = document.getElementById('zero-float');
-    if (!pill) { pill = el('div', { id: 'zero-float', cls: 'live', role: 'status', 'aria-live': 'off', hidden: true }, el('span', { cls: 'zf-zero', 'aria-hidden': 'true' }, el('img', { alt: '', onerror: function () { this.remove(); } })), el('span')); document.body.appendChild(pill); }
-    var badge = document.getElementById('conn'), work = ST.work || {}, run = work.running;
-    // 頁頭狀態，或抄寫它的地方（data-live-mirror，例如手機脈搏條）看得見時，不再出浮動提示（同一句不出兩次）
-    var inView = function (e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < g.innerHeight && r.right > 0 && r.left < g.innerWidth; };
-    var visible = (badge && inView(badge)) || [].some.call(document.querySelectorAll('[data-live-mirror]'), inView);
+    if (!pill) {
+      pill = el('div', { id: 'zero-float', 'data-mode': 'pill', hidden: true },
+        el('span', { cls: 'zf-zero', 'aria-hidden': 'true' }, el('img', { alt: '', onerror: function () { this.remove(); } })),
+        el('div', { cls: 'zf-body', role: 'status', 'aria-live': 'off' }, el('b', { cls: 'zf-title' }), el('span', { cls: 'zf-detail' }), el('div', { cls: 'zf-steps' })),
+        el('div', { cls: 'zf-foot' }, el('span', null, U.zfNote), el('a', { cls: 'zf-more', hidden: true }, U.zfMore)),
+        el('button', { type: 'button', cls: 'zf-toggle', onclick: function () { var open = pill.getAttribute('data-mode') !== 'card'; zfMem = open ? 'open' : 'closed'; try { sessionStorage.setItem(ZF_KEY, zfMem); } catch (e) { } zfForce = open; refreshZeroFloat(); } }));
+      document.body.appendChild(pill);
+    }
+    var badge = document.getElementById('conn'), work = ST.work || {}, run = work.running, busy = ST.conn === 'live' && !!(run || work.queued > 0);
     var text = ST.conn === 'live' ? workText() : '', badgeText = badge && badge.querySelector('[data-live-text]');
     if (badgeText && ST.conn === 'live' && badgeText.textContent !== text) badgeText.textContent = text;
-    pill.hidden = ST.conn !== 'live' || !(run || work.queued > 0) || !badge || !!visible || !!document.getElementById('pl-top');
-    if (pill.hidden) return;
+    if (badge) badge.classList.toggle('busy', busy);
+    // 闊螢幕上導航與這一句同一行（工具列不換行）：導航各格平均分佈，右側變闊會把導航擠到疊在一起。
+    // 工作中的長句只用「工具列總闊減去導航各格闊度之和」剩下的位置，放不下的以「…」收尾（完整一句在浮動卡上）；各格闊度固定，不隨擠壓改變
+    if (badge) {
+      var cap = '', tb = badge.closest('.toolbar'), nav = tb && tb.querySelector('.desk-nav'), tr = badge.closest('.tool-right');
+      var nr = nav && nav.getBoundingClientRect(), br = badge.getBoundingClientRect();
+      if (busy && badgeText && nav && tr && getComputedStyle(tb).flexWrap === 'nowrap' && nr.width > 0 && nr.bottom > br.top && nr.top < br.bottom) {
+        // 導航最少要用的闊度：臨時設成最小內容闊度量一次即還原（同一刻完成，畫面不會閃）；按視窗闊度及導航節點記住，捲動時不重量
+        if (zfNeedNav !== nav || zfNeedW !== g.innerWidth) { var keep = nav.style.cssText; nav.style.flex = 'none'; nav.style.width = 'min-content'; zfNeed = nav.getBoundingClientRect().width + (parseFloat(getComputedStyle(tb).columnGap) || 0); nav.style.cssText = keep; zfNeedNav = nav; zfNeedW = g.innerWidth; }
+        var need = zfNeed;
+        cap = Math.max(60, Math.floor(tb.getBoundingClientRect().width - need - (tr.getBoundingClientRect().width - badgeText.getBoundingClientRect().width))) + 'px';
+      }
+      if (badge.style.getPropertyValue('--conn-max') !== cap) { if (cap) badge.style.setProperty('--conn-max', cap); else badge.style.removeProperty('--conn-max'); }
+      badge.classList.toggle('capped', !!cap);
+    }
+    pill.hidden = !busy || !badge || !!document.getElementById('pl-top');
+    if (pill.hidden) { zfForce = false; return; }
     // 小頭像第一次顯示時才載入（平時不多一個請求）
     var face = pill.querySelector('.zf-zero img'); if (face && !face.getAttribute('src')) face.setAttribute('src', '/assets/crew-orbit-lead-working.webp');
-    var href = run && run.ref != null && (run.kind === 'note' ? '/#/feedback/in-' + encodeURIComponent(run.ref) : run.kind === 'ask' ? '/#/ask/' + encodeURIComponent(run.ref) : '');
-    var content = pill.lastElementChild, tag = href ? 'A' : 'SPAN';
-    if (content.tagName !== tag) { var next = el(href ? 'a' : 'span'); content.replaceWith(next); content = next; }
-    if (href) content.setAttribute('href', href);
-    if (content.textContent !== text) content.textContent = text;
+    var parts = workParts(), title = pill.querySelector('.zf-title'), detail = pill.querySelector('.zf-detail');
+    if (title.textContent !== parts[0]) title.textContent = parts[0];
+    if (detail.textContent !== parts[1]) detail.textContent = parts[1];
+    var lines = run && run.progress ? liveLines(run.progress) : [], steps = pill.querySelector('.zf-steps');
+    if (steps._lines !== lines.join('\n')) { steps.replaceChildren.apply(steps, lines.map(function (line) { return el('div', null, line); })); steps._lines = lines.join('\n'); }
+    // 看詳情：交入去該交入、待決去該題、每日工作（每日、每週訪問、即時）去待決事項頁開工卡；其他沒有目的地不出
+    var href = run && run.ref != null && (run.kind === 'note' ? '/#/feedback/in-' + encodeURIComponent(run.ref) : run.kind === 'ask' ? '/#/ask/' + encodeURIComponent(run.ref) : run.kind === 'rhythm' ? '/#/ask' : '');
+    var more = pill.querySelector('.zf-more'); more.hidden = !href; if (href) { if (more.getAttribute('href') !== href) more.setAttribute('href', href); } else more.removeAttribute('href');
+    // 位置：固定在畫面底部的操作條之上；隨頁面流動的操作條記下，展開的卡會蓋住它就先縮成膠囊
+    var H = g.innerHeight, W = document.documentElement.clientWidth || g.innerWidth, lift = 16, blocks = [];
+    [].forEach.call(document.querySelectorAll('#quick-input, .cbar'), function (e) {
+      var r = e.getBoundingClientRect(); if (!(r.width > 0 && r.height > 0) || r.bottom <= 0 || r.top >= H) return;
+      if (getComputedStyle(e).position === 'fixed' && r.bottom >= H - 2) lift = Math.max(lift, Math.round(H - r.top) + 12); else blocks.push(r);
+    });
+    var mode = (zfPref() || (g.innerWidth <= 600 ? 'closed' : 'open')) === 'open' ? 'card' : 'pill';
+    if (mode === 'card' && !zfForce) {
+      var cw = Math.min(330, W - 32), ch = zfCardH || 220, box = { left: W - 16 - cw, right: W - 16, top: H - lift - ch, bottom: H - lift };
+      if (blocks.some(function (r) { return !(box.right <= r.left || r.right <= box.left || box.bottom <= r.top || r.bottom <= box.top); })) mode = 'pill';
+    }
+    if (pill.getAttribute('data-mode') !== mode) pill.setAttribute('data-mode', mode);
+    var bottom = lift > 16 ? lift + 'px' : ''; if (pill.style.bottom !== bottom) pill.style.bottom = bottom;
+    var toggle = pill.querySelector('.zf-toggle'), open = mode === 'card';
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false'); toggle.setAttribute('aria-label', open ? U.zfCloseLabel : U.zfOpen);
+    var tt = open ? U.zfClose : U.zfOpen; if (toggle.textContent !== tt) toggle.textContent = tt;
+    if (open) zfCardH = pill.offsetHeight;
   }
-  g.addEventListener('scroll', refreshZeroFloat, { passive: true });
+  // 生意大腦首次介紹（需求 P09）：第一次進入該功能先出；按「知道了」記在瀏覽器（localStorage，寫不入即只記在本頁），之後不再出；「這是甚麼？」隨時重看。
+  // 卡上例子由頁面按用戶自己的資料給（introCard）；字句在 names.js intro_<功能>_*。CZ_NO_WELCOME=1（測試）時伺服器在 <html> 加 no-intro，介紹不出。
+  var INTRO_KEY = 'crewzero-intro-seen', introMem = {};
+  function introSeen(id) { try { return !!JSON.parse(localStorage.getItem(INTRO_KEY) || '{}')[id]; } catch (e) { return !!introMem[id]; } }
+  function introMark(id) { introMem[id] = true; try { var o = JSON.parse(localStorage.getItem(INTRO_KEY) || '{}'); o[id] = new Date().toISOString(); localStorage.setItem(INTRO_KEY, JSON.stringify(o)); } catch (e) { } }
+  // 卡：label 一行；有 title 及 rows 即結果樣式（出處或「Zero 解讀」標記 tag 在標題下另起一行），有 quote 即照原文引一句（用戶自己的資料），then 是之後一句
+  function introCard(label, o) {
+    o = o || {};
+    return el('div', { cls: 'intro-card' }, el('span', { cls: 'lab' }, label), o.title ? el('h3', null, o.title) : null, o.tag ? el('p', { cls: 'src' }, o.tag) : null, o.quote ? el('p', { cls: 'q' }, '「' + o.quote + '」') : null,
+      o.rows && o.rows.length ? el('dl', null, o.rows.filter(function (r) { return r[1]; }).reduce(function (a, r) { return a.concat(el('dt', null, r[0]), el('dd', null, r[1])); }, [])) : null, o.then ? el('p', { cls: 'then' }, o.then) : null);
+  }
+  function intro(id, o, force) {
+    o = o || {};
+    var open = document.getElementById('intro');
+    if (open && !force) return open;
+    if (!force && (document.documentElement.classList.contains('no-intro') || introSeen(id) || !U['intro_' + id + '_value'])) return null;
+    if (open) open.parentElement.remove();
+    var more = U['intro_' + id + '_more'] || [], back;
+    var box = el('div', { cls: 'intro-moreBox', hidden: true }, more.map(function (m) { return el('div', null, el('b', null, m[0]), el('p', null, m[1])); }));
+    var close = function () { introMark(id); document.removeEventListener('keydown', onKey); if (back) back.remove(); };
+    var onKey = function (e) { if (e.key === 'Escape') close(); };
+    var moreBtn = el('button', { type: 'button', cls: 'intro-more', onclick: function () { box.hidden = false; moreBtn.hidden = true; } }, U.intro_more);
+    var okBtn = el('button', { type: 'button', cls: 'intro-ok', onclick: close }, U.intro_ok);
+    back = el('div', { cls: 'intro-back', onclick: function (e) { if (e.target === back) close(); } },
+      el('div', { id: 'intro', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'intro-t' },
+        o.hero ? el('img', { cls: 'intro-hero', src: o.hero, alt: '', onerror: function () { this.remove(); } }) : null,
+        el('div', { cls: 'intro-body' }, o.eyebrow ? el('p', { cls: 'intro-eyebrow' }, o.eyebrow) : null, el('h2', { cls: 'intro-value', id: 'intro-t' }, U['intro_' + id + '_value']),
+          o.card || null, el('p', { cls: 'intro-auto' }, U['intro_' + id + '_auto'] || ''), box, el('div', { cls: 'intro-foot' }, okBtn, more.length ? moreBtn : null))));
+    document.body.appendChild(back); document.addEventListener('keydown', onKey);
+    try { okBtn.focus({ preventScroll: true }); } catch (e) { }
+    return back;
+  }
+  g.addEventListener('scroll', function () { zfForce = false; refreshZeroFloat(); }, { passive: true });
   g.addEventListener('resize', refreshZeroFloat);
   g.addEventListener('hashchange', refreshZeroFloat);
   function refreshLiveText() {
@@ -2059,7 +2189,7 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
     nextStep: nextStep, nextBlock: nextBlock, oneMain: oneMain, inputTag: inputTag, inputTitle: inputTitle, inputLine: inputLine, inputTimes: inputTimes, retryControl: retryControl, attachList: attachList, zhDay: zhDay,
     giveState: GIVE_STATE, giveComposing: function () { return GIVE_COMPOSING; }, mountGiveSlot: mountGiveSlot, restoreGiveFocus: restoreGiveFocus, openGive: function (kind, preset) { return !!(GIVE_NODE && GIVE_NODE.isConnected && GIVE_NODE.giveOpen && GIVE_NODE.giveOpen(kind, preset)); },
     shell: shell, header: header, note: note, devices: devices, certFailNote: certFailNote, onPhone: ON_PHONE, title: title, feedbackDialog: feedbackDialog, feedbackPrompt: feedbackPrompt, nav: function (page, pending) { return toolbar((PAGE[page] || [page])[0], { pending: pending || 0 }); },
-    markInner: markInner, logFilters: logFilters, aiTele: aiTele, update: update, setConn: setConn, bars: bars, placeBars: placeBars, livePulse: livePulse, provide: provide, odo: odo, setOdo: setOdo, toast: toast, watchHelp: watchHelp,
+    markInner: markInner, liveLines: liveLines, intro: intro, introCard: introCard, logFilters: logFilters, aiTele: aiTele, update: update, setConn: setConn, bars: bars, placeBars: placeBars, livePulse: livePulse, provide: provide, odo: odo, setOdo: setOdo, toast: toast, watchHelp: watchHelp,
     renderAffected: renderAffected, send: send, why: why, netError: netError, apiError: apiError,
     work: function () { return ST.work; },
     paused: function () { return !!ST.paused; }, fx: function () { return !!ST.fx; }, reduced: !!REDUCED,

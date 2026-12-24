@@ -899,22 +899,13 @@ details.calm summary .lead{margin:0}
     return recent;
   }
   function liveElapsed(iso) { var n = Math.max(0, Math.floor((Date.now() - Date.parse(iso || '')) / 1000) || 0); return Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0'); }
-  function liveLabel(type) { return N.ui['liveStep_' + (type === 'people-sync' || type === 'people-sync-repair' ? 'people' : type)] || ''; }
   function patchRunLive(row, run, queued) {
     var title = row.querySelector('b'), detail = row.querySelector('.run-live-details'), p = run && run.progress;
     row._running = run || null;
     title.textContent = run ? T('liveNow', { time: liveElapsed(run.startedAt) }) : queued ? N.ui.runNowQueuedNote : N.ui.runNowSent;
-    var lines = [];
+    // 「在做甚麼」及已發生的步驟由 desk.js 共用函數組成，與浮動卡同一份
+    var lines = DESK.liveLines(p);
     if (p && p.phase) {
-      if (p.phase === 'item') lines.push(p.free ? (p.action ? T('liveFreeAction', { n: p.item, a: p.action }) : T('liveFree', { n: p.item })) : T('liveTask', { n: p.item, title: p.taskTitle || '' }));
-      else lines.push(T('livePrep', { name: liveLabel(p.phase) }));
-      // 步驟照時間先後：先做的準備 → 之前各件 → 這一件；最後發生的一步標 ●
-      var starts = (p.starts || []).filter(function (x) { return (x.item === 0 || x.item === p.item) && liveLabel(x.type); });
-      var prepParts = [], doneParts = [], curParts = [];
-      for (var i = 1; i < p.item; i++) doneParts.push('✓ ' + T('liveItemDone', { n: i }));
-      starts.forEach(function (x, i) { (x.item === 0 ? prepParts : curParts).push((i === starts.length - 1 ? '● ' : '✓ ') + liveLabel(x.type)); });
-      var parts = prepParts.concat(doneParts, curParts);
-      if (parts.length) lines.push(parts.join('　'));
       lines.push(T('liveCount', { max: p.max, pace: N.ui['livePace_' + p.pace], cap: p.cap, done: p.done }));
       lines.push(p.lastDurationSeconds == null ? N.ui.liveNoDuration : (p.lastDurationSeconds < 60 ? T('liveDurationSec', { s: p.lastDurationSeconds }) : T('liveDuration', { m: Math.floor(p.lastDurationSeconds / 60), s: p.lastDurationSeconds % 60 })));
       if (p.item) lines.push(N.ui.liveAfter);

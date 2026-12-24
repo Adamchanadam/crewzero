@@ -1,10 +1,10 @@
 {
   "name": "crewzero-local",
-  "version": "0.60.0",
+  "version": "0.61.0",
   "description": "CrewZero：陪 startup founder 一起闖關的 AI（本機原型）",
   "owner": { "name": "Adam Chan" },
   "renames": { "startup-os": "crewzero" },
   "plugins": [
-    { "name": "crewzero", "version": "0.60.0", "source": "./crewzero" }
+    { "name": "crewzero", "version": "0.61.0", "source": "./crewzero" }
   ]
 }

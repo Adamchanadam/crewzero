@@ -195,12 +195,14 @@ export function ledgerAssumptions(DIR) {
 }
 function ledgerItems(DIR, it, { now, runs, packs, state = null }) {
   const U = NAMES.dash;
-  const brainRun = k => runs.find(r => (r.steps || []).some(s => s.key === 'brain-' + k));
+  // 按「現在掃描」的獨立一次（工作類別 opportunities，步驟鍵 ai）同樣算商機掃描這一項（需求 P03 第④點（甲））
+  const stepOf = (r, k) => (r.steps || []).find(s => s.key === 'brain-' + k || (k === 'opportunities' && r.kind === 'opportunities' && s.key === 'ai'));
+  const brainRun = k => runs.find(r => stepOf(r, k));
   for (const k of ['checkup', 'opportunities']) {
-    const res = readJSON(brainFile(DIR, k), null), r = brainRun(k), st = r && (r.steps || []).find(s => s.key === 'brain-' + k);
+    const res = readJSON(brainFile(DIR, k), null), r = brainRun(k), st = r && stepOf(r, k);
     if (res) Object.assign(it(k), { status: res.partial ? 'partial' : 'done', summary: res.partial && !String(res.summary || '').includes('部分完成') ? '部分完成，只覆蓋已交出的項目。' + (res.summary || '') : res.summary || '', detail: res, updatedAt: res.updatedAt || '' });
     else if (st && st.state === 'running') Object.assign(it(k), { status: 'running', summary: U['brainRun_' + k], progress: { done: 1, total: 2 } });
-    else Object.assign(it(k), { status: 'not_started', summary: st && ['failed', 'skipped'].includes(st.state) ? U.brainFailedNext : U['brainNext_' + k] });
+    else Object.assign(it(k), { status: 'not_started', summary: st && ['failed', 'skipped'].includes(st.state) ? U['brainFailedNext_' + k] || U.brainFailedNext : U['brainNext_' + k] });
   }
   const wi = wargameItem(DIR, null, now, null, packs);
   if (wi) Object.assign(it('wargame'), wi); else it('wargame').summary = U.brainNext_wargame;
@@ -452,7 +454,7 @@ export function cardText(DIR, cardId, now = new Date()) {
     const d = x.detail || {};
     for (const c of d.cards || []) if (c.id === cardId) return `# ${x.name}：${c.title}\n\n${c.md || ''}\n`;
     for (const c of d.weak || []) if (c.id === cardId) return `# ${x.name}：${c.title}\n\n- 證據級：${NAMES.dash['ev_' + c.evidence] || ''}\n- 弱點所在：${c.why}\n- 最低成本測試：${c.cheapestTest}\n- 停止條件：${c.stop}\n`;
-    for (const c of d.list || []) if (c.id === cardId) return `# ${x.name}：${c.title}\n\n${['why', 'firstTest', 'source', 'window'].map(k => (k === 'source' && x.id === 'opportunities' ? NAMES.oppSource(c, d.updatedAt) : c[k])).map(v => v ? '- ' + v : '').filter(Boolean).join('\n')}\n`;
+    for (const c of d.list || []) if (c.id === cardId) return `# ${x.name}：${c.title}\n\n${['value', 'why', 'firstTest', 'source', 'window'].map(k => (k === 'source' && x.id === 'opportunities' ? NAMES.oppSource(c, d.updatedAt) : c[k])).map(v => v ? '- ' + v : '').filter(Boolean).join('\n')}\n`;
     for (const c of d.routes || []) if ('route-' + c.id === cardId) return `# ${x.name}：${c.name}\n\n- ${c.summary || ''}\n- 紅隊評分：${c.redScore}\n- 第一個測試：${c.firstTest}\n- 停止條件：${c.stop}\n`;
     for (const c of d.prospects || []) if ('pipe-' + c.id === cardId) return `# ${x.name}：${c.name}\n\n- 目前：${c.stageText || ''}\n- 本週建議：${c.next}\n`;
     for (const c of d.docs || []) if (c.id === cardId) return `# ${x.name}：${c.title}\n\n${c.md}\n`;
