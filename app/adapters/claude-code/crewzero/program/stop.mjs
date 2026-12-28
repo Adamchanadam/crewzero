@@ -2,7 +2,7 @@
 // 用法：node stop.mjs <項目根> [--where]
 // 只關這份安裝開着的 CrewZero 及示範頁面伺服器：與更新命令同一個判斷（ask-lib ourServers：4400 起十個端口，/api/health 的身份對得上本安裝），
 // 並由作業系統核對該埠擁有者及命令列；核對不到的不終止，照實叫你重新開機。Zero 工作進行中（伺服器忙或外殼鎖有活着的程序）就不關，一個程序都不終止。
-// --where：另外印出移除時要刪的位置（安裝資料夾、這部電腦的瀏覽器配對資料夾、Claude Code 為 Zero 工作留下的資料夾，只列名稱及數目）。本命令不刪、不改任何檔案。
+// --where：另外印出移除時要刪的位置（安裝資料夾、這部電腦的瀏覽器配對資料夾、Claude Code 為 Zero 工作留下的資料夾、Codex 及 Antigravity 的隔離工作夾區及 Antigravity 圖片區，只列名稱及數目）。本命令不刪、不改任何檔案。
 // 結束碼：0 已關閉或本來沒有開；1 用法或資料夾錯；2 未安裝；4 Zero 工作進行中；5 0.50.0 之前的舊版，或有程序未能核對身份（未終止），或發出關閉後仍有回應。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,5 +46,10 @@ if (WHERE) {
   const ccDir = path.join(os.homedir(), '.claude', 'projects'), prefix = (path.join(DATA, 'sandbox') + path.sep).replace(/[^a-zA-Z0-9]/g, '-').toLowerCase();
   let cc = []; try { cc = fs.readdirSync(ccDir).filter(n => n.toLowerCase().startsWith(prefix)); } catch { }
   say(`  3. Claude Code 為 Zero 每次工作留下的資料夾（上網研究時下載的網頁等）：${ccDir} 內名稱以「${prefix}」開頭的 ${cc.length} 個` + (cc.length ? '' : '（找不到相符名稱；如 Zero 曾上網研究，可在該資料夾找名稱包含「crewzero-data-sandbox」的）'));
+  // P18-b：Codex、Antigravity 每件工作的隔離資料夾區（與 host-lib.mjs jobArea 同一算法），及 Antigravity 讀相片時的圖片區（agyImageArea）；對所有用戶都列出
+  const localBase = process.platform === 'win32' ? (process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')) : path.join(os.homedir(), '.local', 'state');
+  const jobsAt = path.join(localBase, 'crewzero', rootId(DATA)), imgAt = process.platform === 'win32' && process.env.ProgramData ? path.join(process.env.ProgramData, 'CrewZero', rootId(DATA)) : '';
+  const where4 = [jobsAt, imgAt].filter(Boolean).map(d => d + (fs.existsSync(d) ? '' : '（未有，不用刪）')).join('；');
+  say('  4. 用 Codex 或 Antigravity 做背景工作時留下的工作夾及圖片區（平日每件工作完即刪，未能刪走的留在這裏）：' + where4);
 }
 process.exit(unverified.length || stillUp.length ? 5 : 0);

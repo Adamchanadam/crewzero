@@ -254,7 +254,7 @@ h1 { font-size: min(clamp(42px, 4.4vw, 64px), 9.4vh); line-height: 1.12; margin:
       <div class="board-wrap">
         <div class="board-head"><span data-n="welcome_noticeTag"></span><h2 id="t3">只要記住四件事</h2></div>
         <div class="four">
-          <div class="note" style="--t:-1.2deg"><i class="nx-prop" style="--c:2;--r:2" aria-hidden="true"></i><h3>只有一個入口</h3><p>每天在 Claude Code 對話輸入 <code>/crewzero:dashboard</code>，打開 CrewZero。想先和 Zero 傾一傾，輸入 <code>/crewzero:discuss</code> 或說「和 Zero 討論」。</p><small>第一版只支援 Claude Code。</small></div>
+          <div class="note" style="--t:-1.2deg"><i class="nx-prop" style="--c:2;--r:2" aria-hidden="true"></i><h3>只有一個入口</h3><p>每天在 <span data-tool>Claude Code</span> 對話輸入 <code data-cmd="dashboard">/crewzero:dashboard</code>，打開 CrewZero。想先和 Zero 傾一傾，輸入 <code data-cmd="discuss">/crewzero:discuss</code> 或說「和 Zero 討論」。</p></div>
           <div class="note" style="--t:1deg"><i class="nx-prop" style="--c:0;--r:0" aria-hidden="true"></i><h3>校對公司概覽，只先答最重要的 3 條</h3><p>每條都附 Zero 的建議和理由；未答的先照建議，之後想改，在公司概覽改。</p></div>
           <div class="note" style="--t:-.6deg"><i class="nx-prop" style="--c:3;--r:1" aria-hidden="true"></i><h3>對外的事由你做</h3><p>Zero 不會發送任何內容，也不會代你答應、簽署或付款。</p></div>
           <div class="note" style="--t:1.4deg"><i class="nx-prop" style="--c:2;--r:1" aria-hidden="true"></i><h3>卡住就按「需要幫助」</h3><p>在頁頂看這一頁做甚麼、下一步做甚麼，或請 Zero 幫你；生意上的問題，可以「和 Zero 討論」。</p></div>
@@ -356,6 +356,9 @@ h1 { font-size: min(clamp(42px, 4.4vw, 64px), 9.4vh); line-height: 1.12; margin:
   function centerHere() { if (sc.scrollWidth > sc.clientWidth + 4) sc.scrollLeft = sc.scrollWidth * HERE[0] / 100 - sc.clientWidth / 2; }
   centerHere(); addEventListener('load', centerHere);
 
+  // 指令叫法照安裝所用工具（需求 P18；叫法只在 names.js）：名稱表載入時已讀伺服器在 <html data-cz-tool> 標明的工具，所以一打開即改寫，不用等 /api/setup（已配對手機讀它會收到 403）
+  function applyTool() { var N1 = window.SOS_NAMES || {}; if (!N1.toolLabel || !N1.cmd) return; document.querySelectorAll('[data-tool]').forEach(function (e) { e.textContent = N1.toolLabel(); }); document.querySelectorAll('[data-cmd]').forEach(function (e) { e.textContent = N1.cmd(e.getAttribute('data-cmd')); }); }
+  applyTool();
   var setupLinks = [].slice.call(document.querySelectorAll('[data-welcome-setup]'));
   var demoLinks = [].slice.call(document.querySelectorAll('[data-welcome-demo]'));
   var note = document.getElementById('demo-note');
@@ -374,7 +377,12 @@ h1 { font-size: min(clamp(42px, 4.4vw, 64px), 9.4vh); line-height: 1.12; margin:
     if (r.status === 403) return r.json().then(function (j) { if (!j || j.error !== 'local') showPair(); return null; });   // 已配對的手機讀不到系統設定，不是未配對
     if (!r.ok) return null;
     return r.json();
-  }).then(function (setup) { if (setup) setSetup(!!setup.cert); }, function () { });
+  }).then(function (setup) {
+    if (!setup) return;
+    var N1 = window.SOS_NAMES || {};
+    if (setup.tool && N1.setTool) { N1.setTool(setup.tool); applyTool(); }
+    setSetup(!!setup.cert);
+  }, function () { });
   function openDemo(e) {
     e.preventDefault();
     if (demoLinks[0] && demoLinks[0].getAttribute('aria-disabled') === 'true') return;

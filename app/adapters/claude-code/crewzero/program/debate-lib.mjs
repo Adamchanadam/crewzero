@@ -830,7 +830,7 @@ export function checkRebuttal(j, red, { items = null, book = [], access = 'searc
   if (all.length > rebuttals.length) w.push('反駁只可針對高嚴重攻擊，其餘已剔除');
   return result(highs.size && !rebuttals.length ? ['藍方沒有有效反駁'] : [], w, { rebuttals, sources: own });
 }
-export function checkJudge(j, blue, red, { access = 'search+read', page, canvas, book = [], pages = null } = {}) {
+export function checkJudge(j, blue, red, { access = 'search+read', page, canvas, book = [], pages = null, programPages = false } = {}) {
   const e = [], w = [];
   if (!j || typeof j !== 'object') return result(['裁判未有交出判定'], w, null);
   const claims = arr(blue.claims), aids = new Set(arr(red.attacks).map(a => a.id));
@@ -876,7 +876,8 @@ export function checkJudge(j, blue, red, { access = 'search+read', page, canvas,
   if (access !== 'search+read') for (const f of data.factChecks) { f.ok = false; f.note = access === 'search' ? '只經搜尋摘要' : '這場未有上網'; }
   // 事實核對做完才推判決：未核實的外部事實不可令論點被推翻
   // 「核實」要三樣齊：來源在全場來源表而讀過全文、外殼讀到原頁（與 checksOf 同一判法）、裁判核對為真；裁判自填的 ok 不夠（第四稿 F 批，Sol F01）
-  const pageRead = n => { const src = roundSources.find(s => Number(s.n) === n), p = src && pages && pages.get(n); return !!(src && src.fullText === true && p && p.state === 'ok' && (!p.url || p.url === src.url)); };
+  // programPages（P18c）：Antigravity 一場只經搜尋摘要，原頁由程式讀並交給裁判，以程式讀到的原頁作核實依據，不要求出處自報讀過全文
+  const pageRead = n => { const src = roundSources.find(s => Number(s.n) === n), p = src && pages && pages.get(n); return !!(src && (src.fullText === true || programPages) && p && p.state === 'ok' && (!p.url || p.url === src.url)); };
   // 第六稿 A2（F01）：「已核實」以外殼讀到原頁為準；讀不到的不留裁判自填的 ok（只在外殼有提供原頁資料時套用）
   if (pages instanceof Map) for (const f of data.factChecks) if (f.ok === true && !pageRead(Number(f.n))) { f.ok = false; f.note = (f.note ? f.note + '；' : '') + '系統讀不到原頁，當作未核實'; }
   data.verdicts = verdictsFromTiers(factWrongBacked(reasons, n => (data.factChecks.find(f => f.n === n) || {}).ok === true && pageRead(n), w, ''), arr(red.attacks), attackVerdicts);

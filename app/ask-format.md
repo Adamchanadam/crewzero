@@ -85,5 +85,5 @@
 
 - **AI 做緊嘢時**：將問題包寫入 `out/ask.json`，外殼核對後會放上待決事項「等你決定」。
 - **任何時候（命令）**：`node ask.mjs <問題包.json>`，會開頁面畀創辦人答。
-- **AI 工具**：插件提供 CrewZero 入口（第一版只支援 Claude Code）；在 Claude Code 輸入 `/crewzero:dashboard`，或者直接說「打開 CrewZero」。AI 要創辦人決定時亦會用同一個程式出題。
+- **AI 工具**：插件提供 CrewZero 入口（Claude Code、Codex 或 Antigravity）；在 Claude Code 輸入 `/crewzero:dashboard`、Codex 輸入 `$crewzero:dashboard`，或者直接說「打開 CrewZero」。AI 要創辦人決定時亦會用同一個程式出題。
 - **打開 CrewZero（唔出題）**：`node ask.mjs --dashboard`（`--desk` 同樣可用）；冇開就喺背景開，唔使任何視窗。

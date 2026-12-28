@@ -4,7 +4,7 @@ description: "打開 CrewZero（創辦人每日唯一入口：先停在「公司
 ---
 
 <!--
-CrewZero 插件入面嘅每日入口指令（只係轉接層，核心係項目入面安裝資料夾嘅 ask.mjs）。第一版只支援 Claude Code（2026-12-02 收起 Codex 及 Antigravity）。
+CrewZero 插件入面嘅每日入口指令（只係轉接層，核心係項目入面安裝資料夾嘅 ask.mjs）。Claude Code、Codex、Antigravity 共用呢份說明（需求 P18）。
 創辦人每日只用呢一個入口：打開 CrewZero，先停喺公司現況，頁內有待決事項同作答位置。呢個檔唔寫任何本機絕對路徑。
 -->
 
@@ -20,7 +20,7 @@ CrewZero 係創辦人睇公司日常運作同做決定嘅頁面：生意行到�
 
 ## 創辦人想打開 CrewZero
 
-執行：`node "<安裝>/ask.mjs" --dashboard`
+執行：`node "<安裝>/ask.mjs" --dashboard --host <工具>`
 
 佢會自己喺背景開好伺服器，再喺瀏覽器打開。之後用一句話話畀創辦人知已經打開（附命令印出嘅網址）。唔好叫創辦人執行任何檔案。
 
@@ -29,7 +29,7 @@ CrewZero 係創辦人睇公司日常運作同做決定嘅頁面：生意行到�
 創辦人講「我唔知點做」「卡住」「點用」「出錯」「打唔開」「下一步做乜」：
 
 1. 先跟「先搵安裝位置」搵 `<安裝>`；搵唔到就請佢安裝，然後停。
-2. 搵到：先執行 `node "<安裝>/ask.mjs" --status`。用兩三句白話轉述目前情況、下一步同重新打開方法，然後執行 `node "<安裝>/ask.mjs" --dashboard` 打開頁面。
+2. 搵到：先執行 `node "<安裝>/ask.mjs" --status`。用兩三句白話轉述目前情況、下一步同重新打開方法，然後執行 `node "<安裝>/ask.mjs" --dashboard --host <工具>` 打開頁面。
 3. 如果係生意問題，例如應該先做乜或者點樣揀：建議創辦人用「和 Zero 討論」慢慢傾，打法係 `/crewzero:discuss`，亦可以直接講「和 Zero 討論」，唔好叫佢去頁面按「需要幫助」，亦唔好喺對話逐條問。
 
 ## 打開失敗
@@ -64,3 +64,17 @@ CrewZero 係創辦人睇公司日常運作同做決定嘅頁面：生意行到�
 執行：`node "<安裝>/ask.mjs" --dashboard --brain "<試驗資料夾>"`
 
 CrewZero「生意大腦」分頁會只讀嗰個資料夾嘅固定檔（生意體檢、會面預演、紅藍對打三個檔），檔案陸續寫入就逐步顯示。取消：`--brain off`。資料夾入面嘅真實生意資料只喺本機顯示，唔好上載或者抄去其他地方。
+
+## 指令叫法
+
+先認出你係邊款 AI 工具（下面寫做 `<工具>`）：Claude Code 寫 `claude`；Codex 寫 `codex`；Antigravity 寫 `agy`。凡係叫創辦人「輸入」指令，照佢用緊嘅工具講：
+
+| 指令 | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| 安裝 | `/crewzero:install` | `$crewzero:install` | `/install` |
+| 打開 CrewZero（每日入口） | `/crewzero:dashboard` | `$crewzero:dashboard` | `/dashboard` |
+| 和 Zero 討論 | `/crewzero:discuss` | `$crewzero:discuss` | `/discuss` |
+| 轉會議紀錄 | `/crewzero:minutes` | `$crewzero:minutes` | `/minutes` |
+| 更新 | `/crewzero:update` | `$crewzero:update` | `/update` |
+
+呢份說明嘅例子用 Claude Code 嘅叫法；你係其他工具就換成上表同一行。亦可以叫創辦人直接講「打開 CrewZero」「和 Zero 討論」。

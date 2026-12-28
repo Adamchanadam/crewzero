@@ -6,8 +6,14 @@
   // 主線真機核對補：連住、盤生意、成盤、講盤、個位、最平。作連接詞用嘅「同」機械判斷唔到，固定字串靠人手覆核）
   var COLLOQUIAL = /[嘅咗乜唔喺啲咁冇佢嚟哋嗰呢噉嘢啱撳睇揀仲畀晒咩搵諗俾啦喇囉咪]|(?<![關聯維])係|而家|點樣|點解|點先|同埋|邊個|邊度|邊類|邊部分|幾時|幾耐|幾多|頂住|連住|盤生意|成盤|講盤|個位(?!數)|最平|(?:做|擬|寫|備|改|讀|等|判|攻|排|理|開|跑|查|試|整|講|行|跟|傾|放)緊/g;
 
-  // 重新打開 CrewZero 的唯一說法（按工具顯示打法；指令名不改）
-  var OPEN = '請在 Claude Code 對話輸入 /crewzero:dashboard，或說「打開 CrewZero」';
+  // 三款 AI 工具的名稱及指令叫法（唯一定義，P18-b）：Antigravity 照 0.45.0 舊寫法及第 1 批技能列表（不帶插件名），未經真對話核實，第 10 批照實際所見只改這裏
+  var TOOLS = { claude: { label: 'Claude Code', cmd: '/crewzero:' }, codex: { label: 'Codex', cmd: '$crewzero:' }, agy: { label: 'Antigravity', cmd: '/' } };
+  // 叫法所用的工具（安裝所用，ask-lib.mjs currentTool）：頁面先讀伺服器在 <html data-cz-tool> 標明的值（未配對亦有），其後 /api/status 的 tool 以 N.setTool 設定；都沒有照 Claude Code
+  var tool = (function () { try { var t = g.document && g.document.documentElement && g.document.documentElement.getAttribute('data-cz-tool'); return Object.prototype.hasOwnProperty.call(TOOLS, t) ? t : 'claude'; } catch (e) { return 'claude'; } })();
+  var toolOf = function (id) { return TOOLS[id || tool] || TOOLS.claude; };
+  var cmdOf = function (skill, id) { return toolOf(id).cmd + skill; };
+  // 重新打開 CrewZero 的唯一說法（按現用工具顯示打法）
+  var open = function () { return '請在 ' + toolOf().label + ' 對話輸入 ' + cmdOf('dashboard') + '，或說「打開 CrewZero」'; };
   var ui = {
     confirmedEyebrow: '公司概覽・已確認', confirmedAtLabel: '確認於 {date}', confirmedInstant: '公司一句、目前目標及期限、下一個對外動作改了即時存好，不用再確認；其他內容（例如現況）改後要按確認，才會交給 Zero',
     confirmedEditSentence: '修改這一句', confirmedSave: '儲存', confirmedCancel: '取消', confirmedSaving: '儲存中…', confirmedSaved: '已儲存',
@@ -125,7 +131,7 @@
     mnyRefund: '記下退款',
     mnyEdited: '修改收支紀錄',
     mnyUnvoid: '取消作廢',
-    giveCompact: '＋ 交給 Zero', giveMore: '更多選項',
+    giveCompact: '＋ 交給 Zero', giveMore: '更多選項（類型、Google 連結）',
     giveTitle: '交給 Zero',
     // R-1（2026-12-03）：會議紀錄頁面第一版收起，逐字稿改在 AI 工具說「轉會議紀錄」（框內 tellDiscuss 一句），提示及說明不再寫逐字稿
     givePlaceholder: '寫一兩句（按 @ 選聯絡人）、貼上全文，或放入檔案……',
@@ -134,16 +140,16 @@
     giveSend: '送出',
     // 頁頂收起列的按鈕只會打開表單，所以不叫「送出」（需求 B01；J1 單元 20，N-001）
     giveOpenForm: '填寫',
-    giveLead: '見面結果、會議紀錄、收據、想 Zero 做的事、想改的計劃，都放在這裏。寫一兩句、貼上全文，或只放檔案都可以。Zero 會先讀，對照現有紀錄，整理成一張確認單；需要你決定的改動，會在你確認後才套用。',
+    giveLead: '見面結果、會議紀錄、收據、想改的計劃，都可以交給 Zero。寫一兩句、貼上全文，或只放檔案都可以；想改計劃就要寫明怎樣改。',
     giveFiles: '檔案（可選）',
     giveFileHint: 'PDF、Word、相片等，每份最多 25MB',
     // J3 相片縮圖（創辦人 2026-12-12「可以，只存縮小版」）：「交給 Zero」及交資料頁揀檔處
     photoShrinkNote: '較大的相片會先縮小至長邊 2,576 像素才送出，CrewZero 只存縮小版。',
-    giveReceiptHint: '交收據：附上收據檔，或貼上收據文字（要寫明金額、日期、對方、付款方式四樣；金額連貨幣，例如 HK$300），Zero 才會準備入帳，你按確認才記入。',
+    giveReceiptLead: '交收據', giveReceiptHint: '可附檔。只貼文字時，請在原文寫齊金額（連貨幣，例如 HK$300）、日期、對方和付款方式。你確認後才入帳。',
     giveDate: '這件事發生在哪天？（可選）',
     dateToday: '今日', dateUnsure: '記不起確實日子',
     // 留空與按「記不起確實日子」送出的資料相同（伺服器都暫按今日、標假定），所以同一句說明（J1 單元 20，SYN-G3-4）
-    giveDateEmpty: '不填，或記不起確實日子，都可以：Zero 會從原文找日期；找不到就暫按今日記下（屬假定），會改現況的內容會在確認單問你，較舊的說法不會蓋過現有紀錄。',
+    giveDateEmpty: '不填也可以：Zero 會從原文找日期，找不到就暫按今日記下（屬假定）；要改現有紀錄的，會在確認單先問你。',
     giveDatePicked: '已選擇 {m} 月 {d} 日。',
     dateAssumedLabel: '日期屬假定。',
     giveDateAssumed: 'Zero 會暫按今日記下；會改現況的內容會在確認單逐項問你，較舊的說法不會蓋過現有紀錄。',
@@ -440,7 +446,7 @@
     ivPlacedEvent: '已放出每週訪問（{d}）',
     interviewNone: '沒有', interviewWhyNone: '預設「沒有」，不是 Zero 推斷；有新消息就按「自訂答案」寫一兩句。', interviewWhyNow: '預填公司紀錄的現值；有變化才改。', interviewResultPlaceholder: '請直接填寫；沒有成果可填「沒有」。', interviewRecordAnswer: '記錄答案',
     noteWarn: '重要', noteTip: '提示', noteError: '錯誤', noteDone: '完成',
-    intakeGuide: '每條一兩句即可；未有答案可留空，Zero 會先建議。', intakeDrop: '拖入會議紀錄、計劃書、報價單等現有文件，或按「選擇文件」。', intakeDropWarn: 'Zero 只讀這裏的文件，請在提交前一併加入。', intakeOnline: 'Google Doc、Google Slides 等網上文件，請先下載成 PDF、Word 或 PowerPoint 再加入；只貼連結，Zero 未必讀到。', intakeDetails: '網上文件、範本及其他 AI 工具', intakeModalNote: '確認後即交 Zero 擬公司概覽，不會對外發送。', intakeReadyWarn: '重新提交會由 Zero 重擬公司概覽，未確認的修改會失去。新概覽確認前，Zero 會暫停每日工作；舊概覽及之後的進度、工作和紀錄全部保留，不會因重新擬定而消失。', aiBlockNote: '設定完成前，答案會先記錄，Zero 不會跟進；設定後自動繼續。', aiCheckingNote: 'AI 工具正在認證，請稍候。', setupUnsetNote: '選擇並認證一個 AI 工具，Zero 才會開始工作。', setupGuide: '第一版只支援 Claude Code：選擇電腦上已登入的 Claude Code 並認證。認證約需兩分鐘，確保它只處理 CrewZero 的工作。', setupChange: '更換 AI 工具', setupChangeGuide: '重新認證 Claude Code（第一版只支援 Claude Code）；認證約需兩分鐘，確保它只處理 CrewZero 的工作。', setupChangeGo: '認證並改用', setupMissing: '這部電腦未有已登入的 Claude Code。第一版只支援 Claude Code：請安裝並登入 Claude Code，再回來認證。', setupPassed: '已設定 {name}；等候中的工作會自動繼續。', setupCertified: '認證', sysLocal: '只限本機', sysUnset: 'AI 工具未設定，Zero 未能開工。', sysAiOnlyClaude: '第一版只支援 Claude Code：Zero 的背景工作要擋住讀取工作資料夾以外的檔，暫時只有 Claude Code 經實測做得到。', sysData: '公司資料只存放在這部電腦，請在這部電腦的瀏覽器開啟。', sysBrainEmpty: '未有資料：確認公司概覽後由公司紀錄供料。', sysBrainMissing: '找不到先前指定的參考資料夾。' + OPEN + '重新開啟。', sysIdle: '閒置', sysWorking: '工作中', sysPaused: '已暫停', sysOtherSessions: '另有 {n} 個本機 AI 對話進行中。', deviceSummary: '{n} 部：{name}', devicePendingSummary: '{n} 部手機等待確認',
+    intakeGuide: '每條一兩句即可；未有答案可留空，Zero 會先建議。', intakeDrop: '拖入會議紀錄、計劃書、報價單等現有文件，或按「選擇文件」。', intakeDropWarn: 'Zero 只讀這裏的文件，請在提交前一併加入。', intakeOnline: 'Google Doc、Google Slides 等網上文件，請先下載成 PDF、Word 或 PowerPoint 再加入；只貼連結，Zero 未必讀到。', intakeDetails: '網上文件、範本及其他 AI 工具', intakeModalNote: '確認後即交 Zero 擬公司概覽，不會對外發送。', intakeReadyWarn: '重新提交會由 Zero 重擬公司概覽，未確認的修改會失去。新概覽確認前，Zero 會暫停每日工作；舊概覽及之後的進度、工作和紀錄全部保留，不會因重新擬定而消失。', aiBlockNote: '設定完成前，答案會先記錄，Zero 不會跟進；設定後自動繼續。', aiCheckingNote: 'AI 工具正在認證，請稍候。', setupUnsetNote: '選擇並認證一個 AI 工具，Zero 才會開始工作。', setupGuide: '選擇電腦上已登入的 AI 工具（Claude Code、Codex 或 Antigravity）並認證。認證約需兩分鐘，確保它只處理 CrewZero 的工作。', setupChange: '更換 AI 工具', setupChangeGuide: '重新認證現用的 AI 工具，或改選另一款；認證約需兩分鐘，確保它只處理 CrewZero 的工作。', setupChangeGo: '認證並改用', setupMissing: '這部電腦未有已登入的 AI 工具。請安裝並登入 Claude Code、Codex 或 Antigravity 其中一款，再回來認證。', setupPassed: '已設定 {name}；等候中的工作會自動繼續。', setupCertified: '認證', sysLocal: '只限本機', sysUnset: 'AI 工具未設定，Zero 未能開工。', sysAiTools: '背景工作可用 Claude Code、Codex 或 Antigravity，用你自己的訂閱額度；選一款認證後才開始。', sysData: '公司資料只存放在這部電腦，請在這部電腦的瀏覽器開啟。', sysBrainEmpty: '未有資料：確認公司概覽後由公司紀錄供料。', sysIdle: '閒置', sysWorking: '工作中', sysPaused: '已暫停', sysOtherSessions: '另有 {n} 個本機 AI 對話進行中。', deviceSummary: '{n} 部：{name}', devicePendingSummary: '{n} 部手機等待確認',
     intakeOptionalHead: '其餘可留空，Zero 會先建議', intakeTemplateNote: '想先用其他 AI 工具準備？下載或複製範本交給它，填好後存成 .md 檔，連同它列出的文件一併拖入上面。', intakeTemplateGet: '下載範本', intakeTemplateCopy: '複製範本', intakeTemplateCopied: '已複製範本', intakeTemplateCopyFailed: '未能複製，請改按「下載範本」。', zeroThink: '和 Zero 一起想', zeroThinkNote: '未想清楚？Zero 會逐步問你。',
     checkLinkGoogle: '答案內的 Google 文件連結 Zero 未必讀到。請把重點寫在答案內，文件下載成 PDF、Word 或 PowerPoint 後加入。',
     checkLinkOnline: '答案內的網上連結 Zero 未必讀到。請把重點寫在答案內，文件下載後加入。',
@@ -454,7 +460,7 @@
     ideateAsking: 'Zero 有問題想問你（第 {n} 步，共 3 步）', ideateAnswer: '回答 Zero 的問題',
     ideateReady: '已按討論填好答案，請逐條確認或改寫。',
     ideateRetry: '再試一次', ideateFailed: 'Zero 這次未能完成，已回答的內容會保留。',
-    ideateHasOverview: '公司概覽已就緒。想和 Zero 一起想，請在 Claude Code 對話輸入 /crewzero:discuss，或說「和 Zero 討論」；要補充資料，可在頁頂「交給 Zero」補充。',
+    
     ideateTooLong: '初步想法最多 1000 字，請先縮短第 1 題的內容再試。',
     ideateSource: '與 Zero 的討論', ideateSuggest: 'Zero 按討論建議：', ideateFrom: '根據與 Zero 的討論',
     ideateTag: 'Zero 按討論預填 · 待確認 · 不是原句', ideateAdopted: 'Zero 建議 · 你已認同 · 根據討論',
@@ -599,7 +605,7 @@
     // 需求 P14：「交給 Zero」的會議逐字稿教學（按了才彈出；網頁不收逐字稿匯入）。主指令只在 minutesClaude 定義一處（與 discussClaude 同列）（獨立指令，創辦人 2026-12-24 定）；次要指令用 discussClaude 填入 {discuss}
     minutesHelpBtn: '會議逐字稿？看教學', minutesCopy: '複製', minutesCopied: '已複製', minutesCopyFail: '已選取，請按 Ctrl+C', minutesCopyTouch: '已選取，請長按複製', minutesCopyManual: '未能複製，請手動選取指令',
     intro_minutes_eyebrow: '交給 Zero · 會議逐字稿', intro_minutes_value: '會議逐字稿，回 Claude\u00a0Code 交給\u00a0Zero',
-    intro_minutes_run: '在已安裝 CrewZero 的項目開 Claude\u00a0Code，輸入：', intro_minutes_term: 'Claude Code', intro_minutes_file: '再告訴 Zero 檔案位置，例如「會議.txt」。',
+    intro_minutes_file: '再告訴 Zero 檔案位置，例如「會議.txt」。',
     intro_minutes_steps: [['you', '你確認講者', 'Zero 列出原句，你逐位確認講者及會議日期。'],
       ['zero', 'Zero 寫紀錄', '把會議紀錄草稿存到項目資料夾，核對後給你看。'],
       ['you', '你同意才交出', 'Zero 才把原逐字稿和紀錄交給 CrewZero，稍後到「待決事項」看確認單。']],
@@ -679,7 +685,7 @@
     cad_daily: '每日', cad_weekdays: '平日（星期一至五）', cad_weekly: '每星期一次',
       schedNever: '未有',
     rhythmPendingDefault: '預設每日 21:00；確認公司概覽後就可以更改時間。', rhythmAiUnset: 'AI 工具未設定：到時間也不會開工。',
-    rhythmWorking: '處理中…', rhythmPickTime: '請選擇開工時間。', rhythmAfterOn: '開啟後', rhythmSavedOn: '已儲存：{t}開工。', rhythmCad_daily: '每日', rhythmCad_weekdays: '平日（星期一至五）', rhythmCad_weekly: '每星期一次', rhythmTitle: '自動開工', rhythmOn: '已開啟', rhythmOff: '未開啟', rhythmNew: '未開始', rhythmDemo: '示範（虛構）', rhythmNext: '下次開工：{t}', rhythmPausedNext: 'Zero 已暫停：恢復前不會自動開工。你自己暫停的，在本頁按「恢復 Zero」；Zero 自動停止的，在待決事項按「繼續」。', rhythmCatchUp: '{t} 的工作即將補做', rhythmInterview: '每週訪問', rhythmInterviewHelp: 'Zero 會問你近況', rhythmLast: '上次實際開工',  rhythmDay: '星期{d}', rhythmInterviewNext: '（下次 {d}）', rhythmWeeklyWhen: '逢星期{d} {t}', rhythmDate: '{m} 月 {d} 日', rhythmTodayWhen: '今日 {t}', rhythmTomorrowWhen: '明日（{d}） {t}', rhythmDateWhen: '{d}（星期{w}） {t}', rhythmChange: '更改時間', rhythmStop: '停止自動開工', rhythmStart: '開啟自動開工', rhythmConfirmStart: '確認開啟', rhythmSave: '儲存', rhythmCancel: '取消', rhythmMigrate: '更新自動開工設定', rhythmToOverview: '前往公司概覽', autoStartDemo: '示範資料不會自動開工', autoStartOffAt: '未開啟（設定的時間 {t}；未開啟時 Zero 不會按時開工）', autoStartPausedAt: '{t}（Zero 已暫停，恢復後才按時開工）', rhythmReadonlyDemo: '示範資料不會自動開工，也不能在這裏更改。', rhythmReadonlySim: '模擬實例按模擬時鐘開工，這裏不能更改。', rhythmReadonlyPhone: '開關和更改時間，只可在執行 CrewZero 的電腦上進行。', rhythmNoOverview: '確認公司概覽後即可開啟，預設每日 21:00。', overviewPending: '新的公司概覽待你確認，確認後才會開工', rhythmAfterOverview: '確認後如要更改，請到 CrewZero 的系統頁。', rhythmOffNote: 'Zero 只會在你提交答案或要求時開始工作。',  rhythmConfirmNote: '開啟後，Zero 會於{t}自己開工，並使用你 AI 工具的用量。今日已過的時段不會補做。', rhythmEditCadence: '開工頻率', rhythmEditTime: '開工時間', rhythmEditInterview: '每週訪問日', rhythmWeeklyHint: '每星期一次＝只在訪問日開工。', rhythmInterviewHint: '訪問日當日，Zero 會先問你近況。', rhythmPreviewOn: '儲存後：{t}開工。', rhythmPreviewOff: '之後開啟時：{t}開工。自動開工未開啟，更改時間不會令 Zero 開工。', rhythmPreviewPast: '今日 {t} 已過，不會立刻開工；下次是{n}。', rhythmPreviewRan: '今日已有開工紀錄，不會再開；下次是{n}。', rhythmPreviewNext: '下次是{n}。', rhythmSaved: '已儲存。',   rhythmInvalid: '資料格式不正確，請重新輸入。', rhythmNeedOverview: '請先確認公司概覽。', rhythmBusy: '正在處理，請稍候。', rhythmDemoDenied: '示範資料不能更改自動開工。', rhythmSchedulerMissing: '找不到自動開工所需程式。請在 Claude Code 輸入 /crewzero:update 更新 CrewZero，再試一次。', rhythmScheduleFailed: '未能完成設定，請稍後再試。', founderTargetNewer: '「{s}」目標日已按你較新的更改保留為 {d}',
+    rhythmWorking: '處理中…', rhythmPickTime: '請選擇開工時間。', rhythmAfterOn: '開啟後', rhythmSavedOn: '已儲存：{t}開工。', rhythmCad_daily: '每日', rhythmCad_weekdays: '平日（星期一至五）', rhythmCad_weekly: '每星期一次', rhythmTitle: '自動開工', rhythmOn: '已開啟', rhythmOff: '未開啟', rhythmNew: '未開始', rhythmDemo: '示範（虛構）', rhythmNext: '下次開工：{t}', rhythmPausedNext: 'Zero 已暫停：恢復前不會自動開工。你自己暫停的，在本頁按「恢復 Zero」；Zero 自動停止的，在待決事項按「繼續」。', rhythmCatchUp: '{t} 的工作即將補做', rhythmInterview: '每週訪問', rhythmInterviewHelp: 'Zero 會問你近況', rhythmLast: '上次實際開工',  rhythmDay: '星期{d}', rhythmInterviewNext: '（下次 {d}）', rhythmWeeklyWhen: '逢星期{d} {t}', rhythmDate: '{m} 月 {d} 日', rhythmTodayWhen: '今日 {t}', rhythmTomorrowWhen: '明日（{d}） {t}', rhythmDateWhen: '{d}（星期{w}） {t}', rhythmChange: '更改時間', rhythmStop: '停止自動開工', rhythmStart: '開啟自動開工', rhythmConfirmStart: '確認開啟', rhythmSave: '儲存', rhythmCancel: '取消', rhythmMigrate: '更新自動開工設定', rhythmToOverview: '前往公司概覽', autoStartDemo: '示範資料不會自動開工', autoStartOffAt: '未開啟（設定的時間 {t}；未開啟時 Zero 不會按時開工）', autoStartPausedAt: '{t}（Zero 已暫停，恢復後才按時開工）', rhythmReadonlyDemo: '示範資料不會自動開工，也不能在這裏更改。', rhythmReadonlySim: '模擬實例按模擬時鐘開工，這裏不能更改。', rhythmReadonlyPhone: '開關和更改時間，只可在執行 CrewZero 的電腦上進行。', rhythmNoOverview: '確認公司概覽後即可開啟，預設每日 21:00。', overviewPending: '新的公司概覽待你確認，確認後才會開工', rhythmAfterOverview: '確認後如要更改，請到 CrewZero 的系統頁。', rhythmOffNote: 'Zero 只會在你提交答案或要求時開始工作。',  rhythmConfirmNote: '開啟後，Zero 會於{t}自己開工，並使用你 AI 工具的用量。今日已過的時段不會補做。', rhythmEditCadence: '開工頻率', rhythmEditTime: '開工時間', rhythmEditInterview: '每週訪問日', rhythmWeeklyHint: '每星期一次＝只在訪問日開工。', rhythmInterviewHint: '訪問日當日，Zero 會先問你近況。', rhythmPreviewOn: '儲存後：{t}開工。', rhythmPreviewOff: '之後開啟時：{t}開工。自動開工未開啟，更改時間不會令 Zero 開工。', rhythmPreviewPast: '今日 {t} 已過，不會立刻開工；下次是{n}。', rhythmPreviewRan: '今日已有開工紀錄，不會再開；下次是{n}。', rhythmPreviewNext: '下次是{n}。', rhythmSaved: '已儲存。',   rhythmInvalid: '資料格式不正確，請重新輸入。', rhythmNeedOverview: '請先確認公司概覽。', rhythmBusy: '正在處理，請稍候。', rhythmDemoDenied: '示範資料不能更改自動開工。', rhythmScheduleFailed: '未能完成設定，請稍後再試。', founderTargetNewer: '「{s}」目標日已按你較新的更改保留為 {d}',
     simClock: '模擬時鐘', simAdvance: '推前一日', simAI: '模擬用 AI 工具', simFake: '模擬工具（零費用）', simReal: '真實 AI 工具（按次收費）',
     simPersona: 'Zero 扮創辦人', simPersonaNote: '扮演者由試走腳本經頁面操作，只讀以下文件；要創辦人判斷的事一律留待創辦人。',
     // 只有你知道的事：AI 未能建議時的選項（規劃書 3.1「未有細節」、4.10 每題必有建議）
@@ -780,17 +786,17 @@
     aiModelTeams: '藍方及紅方 {model}', aiModelSplit: '藍方 {blue}；紅方 {red}',
     aiDeepThinking: '（深度思考）',
     aiModelUpdated: 'AI 模型已更新為 {model}。',
-    aiModelFallback: '原定的 AI 模型暫時無法使用，已改用 {model}。工作照常進行；如持續出現，請在 Claude Code 輸入 /crewzero:update 更新 CrewZero。',
+    
     currentAI: '目前使用',
     hostNotLoggedIn: '已安裝但尚未登入：請先在此工具登入，再進行認證。',
     hostLoginHint: '{tool} 未登入或登入已過期。請{hint}，完成後再進行認證。',
     // 重新打開頁面嘅指示（工具中性：三種 AI 工具都認呢句；各工具嘅指令只喺未配對頁 noPass 列出）
-    reopenDesk: OPEN,
-    reopenDashboard: OPEN,
+    
+    
     // 出錯提示（2026-11-02 產品負責人定）：每句一個簡單原因加一個做法；畫面永遠唔顯示英文代號、錯誤原文、路徑。
     // 頁面一律經 SOS_DESK.why(錯誤) 取句：伺服器有中文原因就用伺服器嘅；否則按代號對照（err_<代號>）；連唔到用 errNet；其他用 errGeneric。
-    errNet: '未能連上電腦上的 CrewZero：CrewZero 可能已停止運作，你的資料完好。' + OPEN + '，再按一次。',
-    errGeneric: '電腦上的 CrewZero 未能處理這次要求。請重新整理這一頁再試一次；仍然失敗，' + OPEN + '。',
+    
+    
     errAnswerIdentity: '答案與這份問題不相符，未有記錄。請重新開啟問題再作答。',
     legacyEventPack: '這是舊版的確認題，新版已改用確認單，答案未有記錄。請把這件事再交給 Zero 一次，Zero 會出一張確認單。',
     err_invalid: '送出的內容與目前紀錄不一致，可能此頁已過時。請重新整理這一頁，檢查後再送出。',
@@ -803,17 +809,17 @@
     err_tooLarge: '送出的內容太多。請刪減部分文字，或把較長的內容改為文件附上，再送出。',
     err_badBody: '送出的內容未能讀取。請重新整理這一頁，再送出一次。',
     err_cut: '送出途中連線中斷。請再送出一次。',
-    err_server: '電腦上的 CrewZero 處理時出錯，原因已記錄。請先到首頁查看這次要求是否已完成，不要重複送出；如未完成，' + OPEN + '重新開啟後再處理。',
+    
     // 附件上限（0.44.0：每份 25MB）及交出逾時、重複交出
     fileTooLarge: '{who}太大，每份須在 {mb}MB 以內。請改選較小的檔案，或把文件分拆後再加入。',
     tellFileTooLarge: '{name} 太大，每份須在 {mb}MB 以內',
     tellTimeout: '交給 Zero 的時間較長，未收到 CrewZero 的回覆。可以不改內容再按一次「送出給 Zero」：同一件事十分鐘內再交只記一次；亦可先到首頁「最近交給 Zero 的事」查看是否已收到。',
     tellDupSame: '這件事剛才已經交給 Zero，沒有重複記錄。',
-    err_origin: '這次要求來自未配對的頁面，未有處理。' + OPEN + '，在新開的頁面再按。',
+    
     err_open: '未能開啟資料夾。請稍後再按一次。',
     // 整頁讀取失敗（CrewZero 各頁）：分清連唔到、搵唔到、頁面本身出錯；每種都有掣
     failNetTitle: '未能連上 CrewZero',
-    failNet: '未能連上 CrewZero。' + OPEN + '即可重新開啟；已重新開啟，請按「重新載入」。',
+    
     failMissingTitle: '找不到這項內容',
     failInternalTitle: '此頁未能顯示',
     failInternal: '此頁讀取時出錯，你的資料沒有改動。請按「重新載入」；仍然未能顯示，請按「返回待決事項」。',
@@ -825,15 +831,15 @@
     fileUnread: '未能讀取「{f}」：檔案可能已移動或損壞，請重新選擇。',
     practiceTagsStuck: '建議說法未能準備好。請重新整理這一頁；你之前的發言已記錄。',
     // 已開住嘅頁面，CrewZero 停咗：頁頂提示（重新連上就自動消失）
-    stoppedDesk: '目前未能連接 CrewZero。請確認電腦已開機；用手機時請連接與電腦相同的 Wi-Fi。如仍未恢復，' + OPEN + '。',
-    stoppedDashboard: '目前未能連接 CrewZero。請確認電腦已開機；用手機時請連接與電腦相同的 Wi-Fi。如仍未恢復，' + OPEN + '。',
+    
+    
     // AI 工作失敗卡：原因空白、按「重試」失敗
     failNoReason: 'Zero 未能完成這項工作，原因未有記錄。如持續失敗，請到「系統設定」重新認證 AI 工具。',
     retryFailed: '未能重試',
     // 裝置通行證（設計 2026-10-31 第 3 節）：未配對嘅瀏覽器讀回收到 403 就全頁顯示；系統設定頁列出已配對裝置
     noPassTitle: '此瀏覽器未與 CrewZero 配對',
-    noPassDesk: '請在 Claude Code 對話輸入 /crewzero:dashboard，系統會重新打開已配對的頁面。',
-    noPassDashboard: '請在 Claude Code 對話輸入 /crewzero:dashboard，系統會重新打開已配對的頁面。',
+    
+    
     noPassWhy: '只有你自己配對過的瀏覽器才可以查看公司資料及作出決定；AI 工具不會取得通行證。配對不需輸入任何密碼，30 日後會自動再配對一次。',
     devices: '已配對的瀏覽器與手機',
     devicesNone: '尚未有已配對的裝置。',
@@ -1228,8 +1234,8 @@
     tellNeedOverview: '確認公司概覽後，就可以告訴 Zero 發生的事。',
     tellDiscuss: '想先和 Zero 討論？在 AI 對話輸入 {cmd}，或直接說「和 Zero 討論」。',   // 需求 P14：逐字稿改由「交給 Zero」標題旁的教學入口講（教學卡已寫可直接說「轉會議紀錄」），這裏不再重複
     tellHelpLine: '卡住或不明白？按右上角「需要幫助」，Zero 會按你目前的情況解釋。',
-    minutesClaude: '/crewzero:minutes',   // 需求 P14：/crewzero:minutes 只在這裏定義一處，教學卡及複製鍵都讀它
-    discussClaude: '/crewzero:discuss', discussCodex: '$crewzero:discuss', discussAgy: '/discuss',
+      // 需求 P14：/crewzero:minutes 只在這裏定義一處，教學卡及複製鍵都讀它
+    discussClaude: cmdOf('discuss', 'claude'), discussCodex: cmdOf('discuss', 'codex'), discussAgy: cmdOf('discuss', 'agy'),
     discussAll: '/crewzero:discuss',
     // 最近交給 Zero 的事
     recentTitle: '最近交給 Zero 的事', recentNone: '還沒有交給 Zero 的事。送出第一件後，這裏會列出 Zero 處理到哪一步。', recentAll: '全部記錄 →',
@@ -1268,8 +1274,8 @@
     // 附件
     attOpen: '按此開啟', attOpenSnap: '開啟存檔', attOpenText: '文字版', attOrigin: '原連結', attReread: '重新讀取', attRereadAsked: '已記下要重新讀取這個連結。',
     attGoogle: '{n}（{k} · {d}讀取）', gk_doc: 'Google 文件', gk_sheet: 'Google 試算表', gk_slides: 'Google 簡報',
-    attJudgeFull: 'Zero 會閱讀文字；掃描圖片不會讀到', attJudgeNew: 'Zero 會閱讀文字及表格；圖片不會讀到',
-    attJudgeOld: 'Zero 未能讀取舊版 Office 格式：請另存為新版格式（例如 .docx）或 PDF 再交', attJudgeImg: 'Zero 會看這張圖', attJudgeOther: 'Zero 未必讀到這種檔案',
+    attJudgeFull: 'Zero 會閱讀文字；掃描圖片不會讀到', attJudgePdfImg: 'Zero 會閱讀文字；讀不出文字的頁會轉成圖片看', attJudgeNew: 'Zero 會閱讀文字及表格；圖片不會讀到',
+    attJudgeOld: 'Zero 未能讀取舊版 Office 格式：請另存為新版格式（例如 .docx）或 PDF 再交', attJudgeImg: 'Zero 會看這張圖', attJudgeImgNo: '這款 AI 工具未能讀圖，請把重點打成文字', attJudgeOther: 'Zero 未必讀到這種檔案',
     linkErr_notShared: '未能讀取這個連結：文件沒有設為「知道連結的任何人可檢視」。請改設分享，或下載後放入。',
     linkErr_notFound: '未能讀取這個連結：找不到這份文件，請檢查連結。',
     linkErr_tooBig: '未能讀取這個連結：文件太大，請下載後分拆再放入。',
@@ -1511,7 +1517,7 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
     t3Log: '記下新進展', t3LogPreset: '關於{n}：',
     // 0.45.0 U01 第四輪
     giveAfterAdhoc: '已選擇「請 Zero 做一件事」：Zero 會先研究再交初稿；只有你才知道的事才會問你。',
-    giveAfterOrder: '已選擇「想改計劃」：Zero 會直接擬好改動放入確認單。',
+    giveAfterOrder: '已選擇「想改計劃」：請寫明業務路徑要怎樣改，不可只放檔案或連結；Zero 會擬好改動放入確認單，其他要做的事請另交。',
     // 0.45.0 A2
     a2NextOne: '答完以上 {n} 題，第 {a} 題會在這裏出現。', a2TotalShort: '共 {n} 題', a2ResumeDone: '歡迎回來。已答 {n} 題，可以按「完成」。', a2GroupOne: '✓ 第 {a} 題（已答）',
     a2LeftHere: '其餘 {n} 題接着在這頁回答。', a2Processing: '已交出，處理中', a2ApplyFailed: '已交出，未能完成處理', a2Money: '款項',
@@ -1631,6 +1637,10 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
     linkNotShared: '這份 Google 文件未開放「知道連結的任何人可檢視」，或暫時讀不到。請在 Google 改分享設定，或下載後加入。',
     textSidecarNote: '文字版：{f}（圖片及版面不包括）',
     pdfUnreadNote: '第 {p} 頁未能讀出文字（可能只有圖片），文字版沒有這幾頁的內容；不要推測這幾頁寫了甚麼，其餘各頁照常使用。',
+    pdfPagesAsImages: '第 {p} 頁讀不出文字，已轉成圖片附上（{files}）：這幾頁的內容照圖片讀，其餘各頁照文字版。',
+    pdfPageLabel: '{f}（第 {p} 頁）',
+    fbAttPagesImages: '{f}：第 {p} 頁讀不出文字，已轉成圖片交給 Zero 看',
+    fbAttPagesImagesLeft: '{f}：第 {p} 頁已轉成圖片交給 Zero 看；第 {q} 頁超出一次可交的圖片數，未交給 Zero，請分開再交',
     googleNote: '來自 Google 連結：{u}（{d} 讀取）',
     tellNoOverview: '公司概覽尚未確認，未能交給 Zero。請先確認公司概覽。',
     tellDone: '已交給 Zero：{t}。可在 CrewZero 首頁「最近交給 Zero 的事」查看。',
@@ -1756,7 +1766,7 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
     pace_timeLabel: '今日用時',
     pace_minutes: '{n} 分鐘',
     pace_costLabel: '費用',
-    pace_cost: '約 US${n}（只顯示 Claude Code 回報的金額）',
+    pace_cost: '約 US${n}（只顯示 Claude Code 回報的金額）', pace_costNone: '未能取得', undeliveredReason: '這份檔未能交給現用的 AI 工具', undeliveredSum: '另有檔案未能交給現用的 AI 工具，Zero 這次沒有看過：{files}。',
     pace_fuseLabel: '每日上限',
     pace_fuseAll: '標準 {a} 次、加速 {b} 次、衝刺 {c} 次，作為防止失控的保險絲；用盡後餘下工作明日繼續',
     zero_pause: '暫停 Zero',
@@ -2144,7 +2154,7 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
     mQuarter: '目前目標', mPending: '待決事項', mInputs: '交給 Zero 的事', mNextInterview: '下次訪問',
     since: '上次離開之後', sinceCatchUp: '{a} 錯過開工，已於 {b} 補做', sinceCatchUpRunning: '{a} 錯過開工，{b} 開始補做，仍在進行', sinceCatchUpFailed: '{a} 錯過開工，{b} 補做未能完成', sinceUnfinished: 'Zero 另有 {k} 次工作未完成', sinceRuns: 'Zero 完成了 {n} 次工作（{m} 次有新產出）', sinceWaiting: '有 {k} 條等你回答', sinceLatest: '最近發生：{t}', sinceNone: '沒有新事項',
     sample: '示範資料 · 虛構公司 · 日期按今日推算',
-    live: '即時更新中', workRunning: 'Zero 工作中 · 已用 {time}', workQueued: '· 另有 {n} 項排隊', workQueuedOnly: 'Zero 準備開始 · {n} 項排隊', offline: '連線中斷：' + OPEN + '。', rejected: '連線中斷：' + OPEN + '。',
+    live: '即時更新中', workRunning: 'Zero 工作中 · 已用 {time}', workQueued: '· 另有 {n} 項排隊', workQueuedOnly: 'Zero 準備開始 · {n} 項排隊',
     pause: '暫停動效', resume: '恢復動效',
     // 路徑圖
     pathMap: '業務路徑圖', legendConfirmed: '已確認', legendTrial: '試行', legendProposed: 'Zero 建議', legendRetired: '已撤', legendFlag: '下一個對外動作',
@@ -2419,7 +2429,7 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
   // 0.45.0 C01b
   Object.assign(ui, {
     practiceListGo: '前往情景演練',
-    sysUpdateHow: '請在 Claude Code 輸入 /crewzero:update 更新 CrewZero。',
+    
    
   });
 
@@ -2732,7 +2742,7 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
     open: '給意見', supportText: '支持 CrewZero', question: 'CrewZero 對你有幫助嗎？', ratings: ['有幫助', '一般', '沒有幫助'],
     text: '想告訴我們的一句話（最有用的地方，或卡住的地方）', quote: '可以引用這句話（不具名）', quoteYes: '可以，不具名', quoteNo: '不可以', email: '電郵（如想我們回覆）',
     preview: '會送出這些內容', usage: '使用情況', send: '送出', required: '選一個評分或寫一句話便可以送出。', sent: '已在新分頁送出。看到「已收到」便完成。', close: '關閉', dismiss: '不用了',
-    stages: ['尚未開始', '已告訴 Zero', '公司概覽已確認', '示範資料'], tools: { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' }, unset: '未設定', stageLabel: '階段', versionLabel: '版本', toolLabel: '工具',
+    stages: ['尚未開始', '已告訴 Zero', '公司概覽已確認', '示範資料'], tools: { claude: TOOLS.claude.label, codex: TOOLS.codex.label, agy: TOOLS.agy.label }, unset: '未設定', stageLabel: '階段', versionLabel: '版本', toolLabel: '工具',
     prompts: [{ key: 'overview', text: '第一份公司概覽已確認。給 Zero 一句意見？', days: 0 }, { key: 'fortnight', text: '用了兩星期。給 Zero 一句意見？', days: 14 }, { key: 'firstFlag', text: '你插下了第一面旗。給 Zero 一句意見？' }]
   };
   feedback.view = feedback.response.replace(/formResponse$/, 'viewform');
@@ -2745,12 +2755,21 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
     // 只有 Word、Excel、PowerPoint 的檔案算 Office（字句只寫這三種）；.pages、.numbers、.key、.odt、.rtf 等歸入「其他」
     // 附件判定與未能讀取的固定字句（只在這裏定義）：新格式（docx、xlsx、pptx 及其變體）由本機程式轉成文字；舊格式（doc、xls、ppt 及其變體）讀不到
     fileExt: function (file) { var m = /[^\\/]\.([A-Za-z0-9]+)$/.exec(String(file == null ? '' : file)); return m ? m[1].toLowerCase() : ''; },   // 與伺服器 path.extname 同一判法：無副檔名、以點開頭的檔名都當沒有副檔名（嚴重缺陷 N1-05）
-    fileJudge: function (file) {
+    // imgs：現用 AI 工具讀圖的能力（伺服器 certInfo 交回，P18-b）：all＝Claude Code 照舊；nogif＝Codex、Antigravity（讀得到圖時）不交 .gif；none＝讀不到圖
+    // 頁碼清單合併連續的頁：[1,2,3,5] → 「1 至 3、5」（回饋卡用）
+    pageRanges: function (list) {
+      var out = [], a = null, b = null;
+      (list || []).slice().sort(function (x, y) { return x - y; }).forEach(function (p) { if (a === null) { a = b = p; } else if (p === b + 1) { b = p; } else { out.push(a === b ? String(a) : a + ' 至 ' + b); a = b = p; } });
+      if (a !== null) out.push(a === b ? String(a) : a + ' 至 ' + b);
+      return out.join('、');
+    },
+    fileJudge: function (file, imgs) {
       var e = N.fileExt(file);
       if (/^(docx|docm|dotx|dotm|xlsx|xlsm|xltx|xltm|pptx|pptm|potx|potm|ppsx|ppsm)$/.test(e)) return ui.attJudgeNew;
       if (/^(doc|dot|xls|xlt|xlsb|ppt|pot|pps)$/.test(e)) return ui.attJudgeOld;
+      if (e === 'pdf' && imgs === 'nogif') return ui.attJudgePdfImg;   // P18c：讀圖的整包工具（Codex、Antigravity）收轉圖頁
       if (/^(pdf|md|txt|csv)$/.test(e)) return ui.attJudgeFull;
-      if (/^(png|jpe?g|webp|gif)$/.test(e)) return ui.attJudgeImg;
+      if (/^(png|jpe?g|webp|gif)$/.test(e)) return imgs === 'none' || (imgs === 'nogif' && e === 'gif') ? ui.attJudgeImgNo : ui.attJudgeImg;
       return ui.attJudgeOther;
     },
     // code：轉換失敗的原因代碼（too-big、corrupt、encrypted、其他）；舊格式固定提示另存為新格式
@@ -2823,6 +2842,33 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
     colloquial: function (s) { return String(s || '').match(COLLOQUIAL) || []; },
     isColloquial: function (s) { return N.colloquial(s).length > 0; }
   };
+  N.setTool = function (id) { if (TOOLS[id]) tool = id; return tool; };
+  N.tool = function () { return tool; };
+  N.toolLabel = function (id) { return toolOf(id).label; };
+  N.cmd = function (skill, id) { return cmdOf(skill, id); };
+  var live = {
+    reopenDesk: open, reopenDashboard: open,
+    errNet: function () { return '未能連上電腦上的 CrewZero：CrewZero 可能已停止運作，你的資料完好。' + open() + '，再按一次。'; },
+    errGeneric: function () { return '電腦上的 CrewZero 未能處理這次要求。請重新整理這一頁再試一次；仍然失敗，' + open() + '。'; },
+    err_origin: function () { return '這次要求來自未配對的頁面，未有處理。' + open() + '，在新開的頁面再按。'; },
+    sysBrainMissing: function () { return '找不到先前指定的參考資料夾。' + open() + '重新開啟。'; },
+    err_server: function () { return '電腦上的 CrewZero 處理時出錯，原因已記錄。請先到首頁查看這次要求是否已完成，不要重複送出；如未完成，' + open() + '重新開啟後再處理。'; },
+    failNet: function () { return '未能連上 CrewZero。' + open() + '即可重新開啟；已重新開啟，請按「重新載入」。'; },
+    stoppedDesk: function () { return '目前未能連接 CrewZero。請確認電腦已開機；用手機時請連接與電腦相同的 Wi-Fi。如仍未恢復，' + open() + '。'; },
+    stoppedDashboard: function () { return '目前未能連接 CrewZero。請確認電腦已開機；用手機時請連接與電腦相同的 Wi-Fi。如仍未恢復，' + open() + '。'; },
+    noPassDesk: function () { return '請在 ' + toolOf().label + ' 對話輸入 ' + cmdOf('dashboard') + '，系統會重新打開已配對的頁面。'; },
+    noPassDashboard: function () { return '請在 ' + toolOf().label + ' 對話輸入 ' + cmdOf('dashboard') + '，系統會重新打開已配對的頁面。'; },
+    ideateHasOverview: function () { return '公司概覽已就緒。想和 Zero 一起想，請在 ' + toolOf().label + ' 對話輸入 ' + cmdOf('discuss') + '，或說「和 Zero 討論」；要補充資料，可在頁頂「交給 Zero」補充。'; },
+    aiModelFallback: function () { return '原定的 AI 模型暫時無法使用，已改用 {model}。工作照常進行；如持續出現，請在 ' + toolOf().label + ' 輸入 ' + cmdOf('update') + ' 更新 CrewZero。'; },
+    sysUpdateHow: function () { return '請在 ' + toolOf().label + ' 輸入 ' + cmdOf('update') + ' 更新 CrewZero。'; },
+    rhythmSchedulerMissing: function () { return '找不到自動開工所需程式。請在 ' + toolOf().label + ' 輸入 ' + cmdOf('update') + ' 更新 CrewZero，再試一次。'; },
+    intro_minutes_run: function () { return '在已安裝 CrewZero 的項目開 ' + toolOf().label.replace(/ /g, '\u00a0') + '，輸入：'; },
+    intro_minutes_term: function () { return toolOf().label; },
+    minutesClaude: function () { return cmdOf('minutes'); }   // 需求 P14：會議指令只在叫法表定義；鍵名沿用，教學卡及複製鍵都讀它
+  };
+  Object.keys(live).forEach(function (k) { Object.defineProperty(ui, k, { get: live[k], enumerable: true, configurable: true }); });
+  var offline = function () { return '連線中斷：' + open() + '。'; };
+  Object.defineProperty(dash, 'offline', { get: offline, enumerable: true, configurable: true }); Object.defineProperty(dash, 'rejected', { get: offline, enumerable: true, configurable: true });
   g.SOS_NAMES = N;
   if (typeof module === 'object' && module.exports) module.exports = N;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

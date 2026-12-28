@@ -251,7 +251,8 @@ const openAI = t => t && ownerKind(t.owner) === 'ai' && !['done', 'cancelled', '
 // J2 每日件數（創辦人 2026-11-28 決定）：工具未能啟動（failKind start，例如登入過期，AI 沒有做出東西）的件不算當日一件；逾時、收據不合格照算（AI 已做了工作）。舊紀錄沒有 failKind 的失敗件當未能啟動
 export const countedItems = items => (items || []).filter(i => i && !(i.ending === 'failed' && (!i.failKind || i.failKind === 'start')));
 // retryFailed：創辦人按「現在開工」時，當日較早因工具失敗的工作可再做（無人看管的開工照舊不重派）；doneToday 仍排除這次開工內已做過的件
-export function orderCanDo(state, { today = '', doneToday = [], retryFailed = false } = {}) {
+// host：現用 AI 工具；標了「這款工具收不下」（bundleNoFit，P18-b）的工作不自動派，創辦人按「現在開工」（retryFailed）照可再試
+export function orderCanDo(state, { today = '', doneToday = [], retryFailed = false, host = '' } = {}) {
   const s = state || {}, ms = (s.milestones || []).filter(Boolean), by = Object.fromEntries((s.tasks || []).filter(Boolean).map(t => [t.id, t]));
   const ord = id => { const m = ms.find(x => x.id === id); return m ? (Number(m.order) || Number(m.orderConfirmed) || 99) : 99; };
   const na = (s.company || {}).nextExternalAction || {}, naMs = na.milestoneId || '';
@@ -265,7 +266,7 @@ export function orderCanDo(state, { today = '', doneToday = [], retryFailed = fa
     if (m && ['active', 'waiting', 'blocked'].includes(m.state)) return [2, '', ord(t.milestoneId)];
     return [3, '', ord(t.milestoneId)];
   };
-  return (s.tasks || []).filter(t => openAI(t) && !skip.has(t.id) && (retryFailed || t.failedOn !== today) && t.blockedOn !== today && t.cadence !== 'standing')
+  return (s.tasks || []).filter(t => openAI(t) && !skip.has(t.id) && (retryFailed || t.failedOn !== today) && (retryFailed || !host || !t.bundleNoFit || t.bundleNoFit.host !== host) && t.blockedOn !== today && t.cadence !== 'standing')
     .map((t, i) => ({ t, r: rank(t), i })).sort((a, b) => a.r[0] - b.r[0] || String(a.r[1]).localeCompare(String(b.r[1])) || a.r[2] - b.r[2] || a.i - b.i).map(x => x.t);
 }
 // J2 根修 R1（做法 evidence/J2/W1/根修-做法及驗收.md）：沒有指定工作時 Zero 自行準備下一個對外動作（自選工作）的照實歷史及停閘。純函數，只讀紀錄。
@@ -331,13 +332,13 @@ export function freeFailDays(state, { key = '', before = '' } = {}) {
 }
 // 一件收尾後的工作狀態（Z53）：artifact → done（要驗收的標 needsAcceptance，驗收前不算已接受）；
 // blocked → 只記 blockedOn（卡住的工作日）及 waitingFor，**狀態不變**（0.40 沒有任何程式會解除 status: blocked，一改就永遠不做）——只在同一工作日內排除，翌日自動可再做；
-// failed（工具失敗）→ 只記 failedOn，當日不再派
-export function applyItemEnding(state, { taskId, ending, waitingFor = '', today = '', now = '', needsAcceptance: acc = false, artifactTitle = '' } = {}) {
+// failed（工具失敗）→ 只記 failedOn，當日不再派；noFit（整包資料太多，這款工具收不下，P18-b）→ 記 failedOn 及 bundleNoFit（之後不自動派，交付成功即拿走）
+export function applyItemEnding(state, { taskId, ending, waitingFor = '', today = '', now = '', needsAcceptance: acc = false, artifactTitle = '', host = '' } = {}) {
   const s = clone(state || {}); const t = (s.tasks || []).find(x => x && x.id === taskId);
-  if (!t || !['artifact', 'blocked', 'failed'].includes(ending)) return state;
-  if (ending === 'artifact') { t.status = 'done'; t.doneOn = today; delete t.blockedOn; if (acc) { t.needsAcceptance = true; delete t.acceptedBy; } if (artifactTitle) t.artifactTitle = artifactTitle; }
+  if (!t || !['artifact', 'blocked', 'failed', 'noFit'].includes(ending)) return state;
+  if (ending === 'artifact') { t.status = 'done'; t.doneOn = today; delete t.blockedOn; delete t.bundleNoFit; if (acc) { t.needsAcceptance = true; delete t.acceptedBy; } if (artifactTitle) t.artifactTitle = artifactTitle; }
   else if (ending === 'blocked') { t.waitingFor = String(waitingFor || '').slice(0, 80); t.blockedOn = today; }
-  else t.failedOn = today;
+  else { t.failedOn = today; if (ending === 'noFit' && host) t.bundleNoFit = { host: String(host), on: today }; }
   if (now) t.updatedAt = now;
   return s;
 }

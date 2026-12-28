@@ -5,7 +5,7 @@ description: "安裝 CrewZero（零號隊員：Zero 團隊與創辦人一起經�
 
 <!--
 CrewZero 插件入面嘅安裝指令（只係轉接層，核心係程式資料夾入面嘅 install.mjs 同 adapters/scheduler/install-schedule.mjs）。
-第一版只支援 Claude Code（2026-12-02 收起 Codex 及 Antigravity：Codex 背景工作擋不住讀取工作資料夾以外的檔）；程式隨插件附帶，喺插件資料夾入面嘅 program/（由開發會話用 build-plugin.mjs 生成）。呢個檔唔寫任何本機絕對路徑。
+Claude Code、Codex、Antigravity 共用呢份說明（需求 P18）；程式隨插件附帶，喺插件資料夾入面嘅 program/（由開發會話用 build-plugin.mjs 生成）。呢個檔唔寫任何本機絕對路徑。
 -->
 
 CrewZero 係 Zero 團隊同創辦人一齊經營初創嘅工具。安裝會喺項目入面新增一個 `crewzero/` 資料夾（程式檔同一個空嘅 `data/`），唔改項目其他檔；創辦人確認公司概覽並批准之後，已開啟的 CrewZero 伺服器每日按時開工。
@@ -14,11 +14,21 @@ CrewZero 係 Zero 團隊同創辦人一齊經營初創嘅工具。安裝會喺�
 
 ## 指令叫法
 
-第一版只支援 Claude Code。下面凡係叫創辦人「輸入」指令嘅地方：安裝 `/crewzero:install`；打開 CrewZero（每日入口）`/crewzero:dashboard`；和 Zero 討論 `/crewzero:discuss`；轉會議紀錄 `/crewzero:minutes`；更新 `/crewzero:update`。創辦人喺其他 AI 工具用緊：照實講第一版只支援 Claude Code，Zero 嘅背景工作要用 Claude Code。
+先認出你係邊款 AI 工具（下面寫做 `<工具>`）：Claude Code 寫 `claude`；Codex 寫 `codex`；Antigravity 寫 `agy`。凡係叫創辦人「輸入」指令，照佢用緊嘅工具講：
+
+| 指令 | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| 安裝 | `/crewzero:install` | `$crewzero:install` | `/install` |
+| 打開 CrewZero（每日入口） | `/crewzero:dashboard` | `$crewzero:dashboard` | `/dashboard` |
+| 和 Zero 討論 | `/crewzero:discuss` | `$crewzero:discuss` | `/discuss` |
+| 轉會議紀錄 | `/crewzero:minutes` | `$crewzero:minutes` | `/minutes` |
+| 更新 | `/crewzero:update` | `$crewzero:update` | `/update` |
+
+呢份說明嘅例子用 Claude Code 嘅叫法；你係其他工具就換成上表同一行。亦可以叫創辦人直接講「打開 CrewZero」「和 Zero 討論」。
 
 ## 先搵三個位置
 
-- **程式來源（下面寫做 `<程式>`）**：呢份 SKILL.md 喺插件資料夾嘅 `skills/install/` 入面；由呢份 SKILL.md 所在嘅資料夾向上兩層就係插件資料夾，入面嘅 `program` 資料夾就係 `<程式>`。Claude Code 載入技能時講「Base directory for this skill」（即 `skills/install/`）。冇講路徑先用後備：檢查 `~/.claude/plugins/cache/crewzero/crewzero/<版本>/program`（`~` 係而家登入用戶嘅個人資料夾；有幾個 `<版本>` 資料夾就用版本號最大嗰個），用第一個有 `install.mjs` 嘅。除此之外唔好用任何寫死嘅路徑；搵唔到 `<程式>/install.mjs` 就話畀創辦人知插件唔完整，請佢重新安裝插件，然後停。
+- **程式來源（下面寫做 `<程式>`）**：呢份 SKILL.md 喺插件資料夾嘅 `skills/install/` 入面；由呢份 SKILL.md 所在嘅資料夾向上兩層就係插件資料夾，入面嘅 `program` 資料夾就係 `<程式>`。Claude Code 載入技能時講「Base directory for this skill」，Codex 列技能時附 SKILL.md 位置（即 `skills/install/`）。冇講路徑先用後備，依次檢查：`~/.claude/plugins/cache/crewzero/crewzero/<版本>/program`（Claude Code）、`~/.codex/plugins/cache/crewzero/crewzero/<版本>/program`（Codex）、`~/.gemini/config/plugins/crewzero/program`（Antigravity）（`~` 係而家登入用戶嘅個人資料夾；有幾個 `<版本>` 資料夾就用版本號最大嗰個），用第一個有 `install.mjs` 嘅。除此之外唔好用任何寫死嘅路徑；搵唔到 `<程式>/install.mjs` 就話畀創辦人知插件唔完整，請佢重新安裝插件，然後停。
 - **安裝資料夾（下面寫做 `<安裝>`）**：由你而家對話嘅工作資料夾開始，逐層向上搵：先搵 `crewzero/ask.mjs`，搵唔到再搵 `startup-os/ask.mjs`（改名前裝嘅舊版安裝）。用搵到嗰個；佢所在嘅資料夾（`crewzero` 或 `startup-os`）就係 `<安裝>`。兩個都搵唔到即係未安裝。
 - **項目根（下面寫做 `<項目根>`）**：搵到 `<安裝>` 就係佢嘅上一層；未安裝就係而家對話嘅工作資料夾。唔肯定係唔係創辦人嘅項目，就問佢一次。
 
@@ -30,13 +40,13 @@ CrewZero 係 Zero 團隊同創辦人一齊經營初創嘅工具。安裝會喺�
    - `<安裝>` 係舊版（`startup-os/`，或者 `<安裝>/VERSION` 低於 0.50.0 或讀唔到）：講「這份是舊版 CrewZero，照舊運作；新版不讀舊資料，要用新版請在新的資料夾安裝（不可放在這個項目資料夾之內）」，然後停；唔好提議更新，亦唔好登記排程（需求第五節第 3、6 點）。
    - `<安裝>` 係 `crewzero/` 而版本係 0.50.0 或以上：講「呢個項目已經安裝咗 CrewZero」；想換新版本嘅話叫佢輸入更新指令 `/crewzero:update`（安裝命令唔會覆寫）。再問佢要唔要登記或者重新登記每日排程，要就跳去「登記每日排程」。
 2. **寫入之前一定要停**：講「將在「<資料夾名稱>」資料夾內加入 CrewZero，不會改動其他資料。好嗎？」（以實際項目資料夾名稱代入 `<資料夾名稱>`）然後停，等創辦人答。冇答「好」（或者同樣明確嘅同意）就唔好做任何寫入。
-3. 創辦人答「好」之後執行：`node "<程式>/install.mjs" "<項目根>"`
+3. 創辦人答「好」之後執行：`node "<程式>/install.mjs" "<項目根>" --host <工具>`
    - 結束碼 0：安裝完成，照命令印出嘅結果用一兩句話講。之後 `<安裝>` 就係 `<項目根>/crewzero`。
    - 結束碼 2：已經安裝，冇改任何檔；照命令印出嘅一句講（舊版就照講「在新的資料夾安裝」，唔好提議更新，然後停；新版有新版本先講「要更新請輸入 `/crewzero:update`」，然後跳去「登記每日排程」）。
    - 結束碼 3：上層資料夾已有 CrewZero 安裝，冇改任何檔；照命令印出嘅一句講，請創辦人揀一個唔喺嗰個資料夾之內嘅新資料夾，然後停。
    - 其他：照印出嘅原因話畀創辦人知（用白話講原因同點做，見「命令出錯時點講」），唔算完成；唔好自己改檔或者再試第二種方法。
 4. 全新安裝**唔好**問每日自動開工：開工時間要等創辦人喺 CrewZero 確認公司概覽先定到，而家問咗亦批准唔到。
-5. 打開 CrewZero：`node "<安裝>/ask.mjs" --dashboard`。話畀創辦人知已經打開，下一步是頁頂「AI 工具未設定」的「前往設定」；確認公司概覽之後，可以在系統頁開啟每日自動開工，或者在對話說「安裝排程」。最後一定要說：「以後在 AI 對話說「打開 CrewZero」，便可再次打開；想先和 Zero 傾一傾，說「和 Zero 討論」；有會議逐字稿要整理成會議紀錄，輸入 `/crewzero:minutes`。」
+5. 打開 CrewZero：`node "<安裝>/ask.mjs" --dashboard --host <工具>`。話畀創辦人知已經打開，下一步是頁頂「AI 工具未設定」的「前往設定」；確認公司概覽之後，可以在系統頁開啟每日自動開工，或者在對話說「安裝排程」。最後一定要說：「以後在 AI 對話說「打開 CrewZero」，便可再次打開；想先和 Zero 傾一傾，說「和 Zero 討論」；有會議逐字稿要整理成會議紀錄，輸入<轉會議紀錄指令>。」（`<轉會議紀錄指令>` 照「指令叫法」表換成創辦人所用工具的寫法）
 
 ## 登記每日自動開工（亦處理「安裝排程」「重新登記排程」）
 

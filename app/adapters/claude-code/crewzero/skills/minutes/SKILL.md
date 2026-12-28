@@ -31,7 +31,7 @@ CrewZero 插件入面嘅「轉會議紀錄」指令（需求 P14，2026-12-24 �
 
 - 對創辦人一律稱「Zero」（例如「Zero 估計…」「Zero 建議…」）；外部嘅工具同模型叫「AI 工具」。
 - 唔手改 `<安裝>/data/` 入面任何檔。
-- 唔自行開其他 CrewZero 命令：只用 `--brief`、`--read`、`--check-minutes`、`--tell`，同埋打開頁面（`node "<安裝>/ask.mjs" --dashboard`，創辦人要睇時先開）。
+- 唔自行開其他 CrewZero 命令：只用 `--brief`、`--read`、`--check-minutes`、`--tell`，同埋打開頁面（`node "<安裝>/ask.mjs" --dashboard --host <工具>`，創辦人要睇時先開）。
 - 可以上網研究、核對資料；查詢嘅字句唔好夾帶公司嘅私人資料（客戶名、價錢、未公開計劃、聯絡方法）。
 - 可以用創辦人已經裝咗嘅其他技能同工具（例如做試算表、簡報、文件）幫手；產出放喺創辦人嘅項目資料夾，唔好放入 `<安裝>/data/`。
 - 用創辦人用嘅語言回覆；語氣直接、簡單，唔堆術語。
@@ -77,4 +77,14 @@ CrewZero 插件入面嘅「轉會議紀錄」指令（需求 P14，2026-12-24 �
 
 ## 指令叫法
 
-叫創辦人「輸入」指令嘅時候用 Claude Code 嘅叫法：轉會議紀錄 `/crewzero:minutes`；和 Zero 討論 `/crewzero:discuss`；打開 CrewZero `/crewzero:dashboard`；更新 `/crewzero:update`；安裝 `/crewzero:install`。
+先認出你係邊款 AI 工具（下面寫做 `<工具>`）：Claude Code 寫 `claude`；Codex 寫 `codex`；Antigravity 寫 `agy`。凡係叫創辦人「輸入」指令，照佢用緊嘅工具講：
+
+| 指令 | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| 安裝 | `/crewzero:install` | `$crewzero:install` | `/install` |
+| 打開 CrewZero（每日入口） | `/crewzero:dashboard` | `$crewzero:dashboard` | `/dashboard` |
+| 和 Zero 討論 | `/crewzero:discuss` | `$crewzero:discuss` | `/discuss` |
+| 轉會議紀錄 | `/crewzero:minutes` | `$crewzero:minutes` | `/minutes` |
+| 更新 | `/crewzero:update` | `$crewzero:update` | `/update` |
+
+呢份說明嘅例子用 Claude Code 嘅叫法；你係其他工具就換成上表同一行。亦可以叫創辦人直接講「打開 CrewZero」「和 Zero 討論」。

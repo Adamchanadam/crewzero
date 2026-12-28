@@ -784,3 +784,25 @@ html[data-page="brain"] .nx-omask{margin:10px 0 0;font-size:15px;font-weight:700
  #intro.nx-mdlg .nx-msteps li{row-gap:0}
  #intro.nx-mdlg .nx-mnote{padding:10px 14px;font-size:13px;line-height:1.6}
 }
+
+/* 需求 P16：「交給 Zero」展開表單（創辦人 2026-12-24 揀定甲款「一張便條」、日期一欄不用橙框、輸入框白底）。只作用於展開表單 #tell-form 的子項；收起列、收條及公司現況手機的定位不在這裏改 */
+#quick-input #tell-form{padding:16px 20px 12px}
+#quick-input #tell-form .give-title{display:flex;align-items:center;gap:10px;min-width:0}
+#quick-input #tell-form .give-zhead{width:40px;height:40px;object-fit:contain;flex:none;margin:-6px 0}
+#quick-input #tell-form .give-heading h2{font-size:18px;font-weight:800}
+#quick-input #tell-form #tell-intro{font-size:15px;color:var(--text);margin:6px 0 10px;line-height:1.6}
+#quick-input #tell-form #quick-text{background:#fff;border-color:rgba(64,42,24,.5)}
+#quick-input #tell-form #quick-text:focus{outline:2px solid #e88d4f;outline-offset:1px}
+#quick-input #tell-form .give-files{margin:8px 0 2px;row-gap:6px}
+#quick-input #tell-form .give-files #tell-file-list{flex:1 1 100%;flex-direction:column;align-items:stretch;gap:4px}
+#quick-input #tell-form .give-files>.small.muted{font-size:12px;flex:1 1 300px;min-width:0}
+#quick-input #tell-form .give-receipt-hint{font-size:13px;color:var(--text);margin:2px 0 6px;line-height:1.6}
+#quick-input #tell-form .give-receipt-hint b{font-weight:800;margin-right:2px}
+#quick-input #tell-form .give-date{margin-top:8px;padding:8px 12px;border-color:rgba(64,42,24,.2)}
+#quick-input #tell-form .give-date label{font-size:15px;margin-bottom:6px}
+#quick-input #tell-form .give-date-note{font-size:12px;margin-top:6px}
+#quick-input #tell-form #give-more{margin-top:4px}
+#quick-input #tell-form .give-foot{margin-top:8px}
+#quick-input #tell-form .give-foot .after-line,#quick-input #tell-form #tell-discuss{font-size:12px}
+@media(max-width:600px){#quick-input #tell-form .give-zhead{display:none}#quick-input #tell-form .give-heading>.btn.small,#quick-input #tell-form .give-files>.btn,#quick-input #tell-form #give-more{min-height:44px}}
+@media(max-width:420px){#quick-input #tell-form{padding:12px 12px 10px}#quick-input #tell-form #quick-text{min-height:96px}}

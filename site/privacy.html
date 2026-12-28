@@ -75,13 +75,14 @@ footer p { margin: 0; text-align: center; }
 
 <h2>會離開你電腦的資料</h2>
 <ul>
-<li><strong>AI 工具</strong>：Zero 的工作由你已安裝並登入的 Claude Code 完成。
+<li><strong>AI 工具</strong>：Zero 的工作由你已安裝、登入並在 CrewZero 認證了的 AI 工具完成：Claude Code、Codex 或 Antigravity。
 <ul>
-<li>工作所需的內容，例如你交給 Zero 的文字及附件，會經該工具送到其服務供應商 Anthropic，按該工具的條款及私隱政策處理。</li>
+<li>工作所需的內容，例如你交給 Zero 的文字及附件，會經該工具送到其服務供應商（Claude Code 是 Anthropic，Codex 是 OpenAI，Antigravity 是 Google），按該工具的條款及私隱政策處理。</li>
+<li>用 Antigravity 處理帶相片或只有圖片的 PDF 的工作時，相片及 PDF 轉成的圖片會抄到這部電腦一個只有你的帳戶及 Windows 系統帳戶讀得到的資料夾，工作完即刪；一時刪不走的，下次開工再清。這類工作仍擋住這部電腦各用戶的資料夾（例如桌面、文件、下載）及 CrewZero 所在的項目資料夾，但放在其他位置的檔（例如其他磁碟），Antigravity 讀得到。其他工作照舊不准讀檔。</li>
 <li>CrewZero 啟動該工具前，會移除名稱含 TOKEN、KEY、SECRET、PASSWORD、CREDENTIAL、BEARER、OAUTH 或以 CLAUDE 開頭的環境變數。</li>
 </ul>
 </li>
-<li><strong>上網研究</strong>：AI 工具可按工作需要搜尋及開啟網頁。</li>
+<li><strong>上網研究</strong>：AI 工具可按工作需要搜尋及開啟網頁。Antigravity 交回的出處若是 Google 轉址，CrewZero 會向 Google 查一次原頁網址，存原頁網址；不可上網的工作不查。用 Antigravity 做要上網研究的工作時，CrewZero 會以 HTTPS 代它讀取搜尋到的公開網頁，把網頁文字交給它，並存在你自己的電腦。</li>
 <li><strong>Google 文件連結</strong>：你貼上 Google 文件、試算表或簡報連結時，CrewZero 從 docs.google.com 下載匯出副本，存在你的電腦；Google 可能把下載轉到 *.googleusercontent.com。</li>
 <li><strong>連結檢查</strong>：Zero 引用的外部網址，CrewZero 會以 HTTPS 試開，確認能否開啟；紅藍對打時，會讀取 Zero 引用的公開網頁，把網頁文字存在你自己的電腦，用來核對引用是否屬實。</li>
 <li><strong>網絡測試</strong>：認證 AI 工具時，CrewZero 連線 https://example.com/，確認電腦能上網。</li>
@@ -114,13 +115,14 @@ footer p { margin: 0; text-align: center; }
 
 <h2>Data that leaves your computer</h2>
 <ul>
-<li><strong>AI tools</strong>: Zero's work is done by Claude Code, which you have installed and signed in to.
+<li><strong>AI tools</strong>: Zero's work is done by the AI tool you have installed, signed in to and certified in CrewZero: Claude Code, Codex or Antigravity.
 <ul>
-<li>The content needed for that work, such as the text and attachments you give Zero, is sent through that tool to its provider, Anthropic, and handled under that tool's terms and privacy policy.</li>
+<li>The content needed for that work, such as the text and attachments you give Zero, is sent through that tool to its provider (Anthropic for Claude Code, OpenAI for Codex, Google for Antigravity) and handled under that tool's terms and privacy policy.</li>
+<li>When Antigravity handles work with photos or image-only PDFs, the photos and the pictures made from the PDF are copied to a folder on this computer that only your account and the Windows system account can read, and deleted when the work ends; anything that cannot be deleted at once is cleared at the next run. Such work still blocks every user folder on this computer (for example Desktop, Documents and Downloads) and the project folder that holds CrewZero, but Antigravity can read files kept elsewhere (for example on another drive). Other work still may not read files.</li>
 <li>Before starting the tool, CrewZero removes environment variables whose names contain TOKEN, KEY, SECRET, PASSWORD, CREDENTIAL, BEARER or OAUTH, or start with CLAUDE.</li>
 </ul>
 </li>
-<li><strong>Web research</strong>: the AI tool may search and read web pages as the work requires.</li>
+<li><strong>Web research</strong>: the AI tool may search and read web pages as the work requires. When Antigravity returns a Google redirect as a source, CrewZero asks Google once for the original page address and stores that address; work that may not use the web is not looked up. When Antigravity does work that needs web research, CrewZero reads the public pages it found over HTTPS, gives their text to Antigravity and stores it on your own computer.</li>
 <li><strong>Google Docs links</strong>: when you paste a Google Docs, Sheets or Slides link, CrewZero downloads an export copy from docs.google.com and stores it on your computer. Google may redirect the download to *.googleusercontent.com.</li>
 <li><strong>Link checks</strong>: CrewZero opens external links that Zero cites over HTTPS to check that they work. During a red-versus-blue debate it also reads the public pages Zero cites and stores their text on your own computer to check the citations.</li>
 <li><strong>Connection test</strong>: while certifying an AI tool, CrewZero connects to https://example.com/ to confirm that the computer is online.</li>

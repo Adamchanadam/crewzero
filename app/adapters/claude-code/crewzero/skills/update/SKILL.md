@@ -5,26 +5,36 @@ description: "把項目內已安裝的 CrewZero 程式更新到插件的新版�
 
 <!--
 CrewZero 插件入面嘅更新指令（只係轉接層，核心係程式資料夾入面嘅 update.mjs）。
-第一版只支援 Claude Code（2026-12-02 收起 Codex 及 Antigravity）；程式隨插件附帶，喺插件資料夾入面嘅 program/（由開發會話用 build-plugin.mjs 生成）。呢個檔唔寫任何本機絕對路徑。
+Claude Code、Codex、Antigravity 共用呢份說明（需求 P18）；程式隨插件附帶，喺插件資料夾入面嘅 program/（由開發會話用 build-plugin.mjs 生成）。呢個檔唔寫任何本機絕對路徑。
 -->
 
 更新 CrewZero 只會換項目入面安裝資料夾（`crewzero/`）嘅程式檔：先問創辦人，舊版先備份，換入後逐檔核對；`<安裝>/data/`（公司概覽、決定紀錄、Zero 工作紀錄）一個檔都唔郁。出咗問題可以還原上一個版本。0.50.0 之前嘅舊版（包括改名前嘅 `startup-os/`）唔會被更新：新版由空白開始、唔讀舊資料，舊版照舊運作（需求第五節第 1、6 點）。
 
 ## 指令叫法
 
-第一版只支援 Claude Code：安裝 `/crewzero:install`；打開 CrewZero（每日入口）`/crewzero:dashboard`；和 Zero 討論 `/crewzero:discuss`；轉會議紀錄 `/crewzero:minutes`；更新 `/crewzero:update`。
+先認出你係邊款 AI 工具（下面寫做 `<工具>`）：Claude Code 寫 `claude`；Codex 寫 `codex`；Antigravity 寫 `agy`。凡係叫創辦人「輸入」指令，照佢用緊嘅工具講：
+
+| 指令 | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| 安裝 | `/crewzero:install` | `$crewzero:install` | `/install` |
+| 打開 CrewZero（每日入口） | `/crewzero:dashboard` | `$crewzero:dashboard` | `/dashboard` |
+| 和 Zero 討論 | `/crewzero:discuss` | `$crewzero:discuss` | `/discuss` |
+| 轉會議紀錄 | `/crewzero:minutes` | `$crewzero:minutes` | `/minutes` |
+| 更新 | `/crewzero:update` | `$crewzero:update` | `/update` |
+
+呢份說明嘅例子用 Claude Code 嘅叫法；你係其他工具就換成上表同一行。亦可以叫創辦人直接講「打開 CrewZero」「和 Zero 討論」。
 
 相關插件指令只供 Zero 使用，不交給創辦人；只有代做失敗時，才請創辦人到 AI 工具的插件設定更新 CrewZero，完成後再說「更新 CrewZero」。
 
 ## 先搵三個位置
 
-- **程式來源（下面寫做 `<程式>`）**：呢份 SKILL.md 喺插件資料夾嘅 `skills/update/` 入面；由呢份 SKILL.md 所在嘅資料夾向上兩層就係插件資料夾，入面嘅 `program` 資料夾就係 `<程式>`。Claude Code 載入技能時講「Base directory for this skill」（即 `skills/update/`）。冇講路徑先用後備：檢查 `~/.claude/plugins/cache/crewzero/crewzero/<版本>/program`（`~` 係而家登入用戶嘅個人資料夾；有幾個 `<版本>` 資料夾就用版本號最大嗰個），用第一個有 `update.mjs` 嘅。除此之外唔好用任何寫死嘅路徑；搵唔到 `<程式>/update.mjs` 就話畀創辦人知插件唔完整，請佢重新安裝插件，然後停。
+- **程式來源（下面寫做 `<程式>`）**：呢份 SKILL.md 喺插件資料夾嘅 `skills/update/` 入面；由呢份 SKILL.md 所在嘅資料夾向上兩層就係插件資料夾，入面嘅 `program` 資料夾就係 `<程式>`。Claude Code 載入技能時講「Base directory for this skill」，Codex 列技能時附 SKILL.md 位置（即 `skills/update/`）。冇講路徑先用後備，依次檢查：`~/.claude/plugins/cache/crewzero/crewzero/<版本>/program`（Claude Code）、`~/.codex/plugins/cache/crewzero/crewzero/<版本>/program`（Codex）、`~/.gemini/config/plugins/crewzero/program`（Antigravity）（`~` 係而家登入用戶嘅個人資料夾；有幾個 `<版本>` 資料夾就用版本號最大嗰個），用第一個有 `update.mjs` 嘅。除此之外唔好用任何寫死嘅路徑；搵唔到 `<程式>/update.mjs` 就話畀創辦人知插件唔完整，請佢重新安裝插件，然後停。
 - **安裝資料夾（下面寫做 `<安裝>`）**：由你而家對話嘅工作資料夾開始，逐層向上搵：先搵 `crewzero/ask.mjs`，搵唔到再搵 `startup-os/ask.mjs`（改名前裝嘅舊版安裝）。用搵到嗰個；佢所在嘅資料夾（`crewzero` 或 `startup-os`）就係 `<安裝>`。
 - **項目根（下面寫做 `<項目根>`）**：`<安裝>` 嘅上一層。兩個都搵唔到：講「這個項目未安裝 CrewZero」，請創辦人輸入安裝指令 `/crewzero:install`，然後停。
 
 ## 創辦人想更新（`/crewzero:update`、「有冇新版本」）
 
-1. 先檢查，唔寫任何嘢：`node "<程式>/update.mjs" "<項目根>"`
+1. 先檢查，唔寫任何嘢：`node "<程式>/update.mjs" "<項目根>" --host <工具>`
     - 結束碼 0：項目已與目前的插件版本相同。先問「要檢查有沒有新版插件嗎？」；答「好」才跟「換入新版插件」處理，否則停。
    - 結束碼 5：舊版（0.50.0 之前或 `startup-os/`），命令冇改任何檔。照命令印出嘅一句講（舊版照舊運作；新版不讀舊資料，要用新版請在新的資料夾安裝），然後停；唔好提議更新或者換插件，唔好再試其他方法。
    - 結束碼 2：未安裝。請創辦人輸入安裝指令 `/crewzero:install`，然後停。
@@ -34,7 +44,7 @@ CrewZero 插件入面嘅更新指令（只係轉接層，核心係程式資料�
    - 即使版本相同，如有程式檔與插件不同或缺失，也會以結束碼 3 提議換回插件版本；按命令印出的修復內容及備份位置詢問，公司資料不會改動。
 
 2. **寫入之前一定要停**：用白話講版本會更新、舊版會先備份（只保留最近兩個版本的備份，較舊的會清走）、公司資料不會改動，再問「好嗎？」。然後停，等創辦人答。冇答「好」（或者同樣明確嘅同意）就唔好做任何寫入。
-3. 創辦人答「好」之後執行：`node "<程式>/update.mjs" "<項目根>" --apply`
+3. 創辦人答「好」之後執行：`node "<程式>/update.mjs" "<項目根>" --host <工具> --apply`
    - 結束碼 0：更新完成，照命令印出嘅結果用一兩句話講（新版本號、公司資料沒有改動），再講下一步係打開 CrewZero（`/crewzero:dashboard`）；舊版嘅 `desk` 指令已經取消，之後只用呢個入口，想傾生意問題就講「和 Zero 討論」；有會議逐字稿要整理成會議紀錄，輸入 `/crewzero:minutes`。
    - 結束碼 4：Zero 啱啱開始咗工作，命令冇改任何檔；講一句，請創辦人遲啲再試。
    - 其他：更新未完成。命令會自己由備份還原，照佢印出嘅內容用白話講清楚：係咪已經還原、公司資料冇改動、原因係乜同下一步點做（見「命令出錯時點講」）。唔好自己改檔或者刪嘢。
@@ -44,7 +54,7 @@ CrewZero 插件入面嘅更新指令（只係轉接層，核心係程式資料�
 只在項目與目前插件版本相同，而創辦人答應檢查新版插件時使用。
 
 1. 先問一句：「將檢查並換入 CrewZero 新版插件，好嗎？」然後停。未答「好」不可執行任何插件指令。
-2. 創辦人答「好」後代為執行：`claude plugin update crewzero`（第一版只支援 Claude Code）。
+2. 創辦人答「好」後照 `<工具>` 代為執行：Claude Code `claude plugin update crewzero`；Codex 先 `codex plugin marketplace upgrade crewzero`，再 `codex plugin add crewzero@crewzero`；Antigravity `agy plugin install https://github.com/Adamchanadam/crewzero/tree/main/app/adapters/claude-code/crewzero`（重跑同一句即換入新版）。
 3. 指令完成後，比較更新前後讀取到的插件版本號：
    - 版本有變：只告訴創辦人：「新版插件已換入。請重新開啟你的 AI 工具，再說「更新 CrewZero」。」然後停。重新開啟後，才按上面的「創辦人想更新」流程更新項目內的程式。
    - 版本沒有變：只告訴創辦人：「已是最新版本。」然後停，不要求重新開啟。
@@ -52,12 +62,12 @@ CrewZero 插件入面嘅更新指令（只係轉接層，核心係程式資料�
 
 ## 創辦人想還原上一個版本（「還原上一個版本」）
 
-1. 先檢查，唔寫任何嘢：`node "<程式>/update.mjs" "<項目根>" --rollback`
+1. 先檢查，唔寫任何嘢：`node "<程式>/update.mjs" "<項目根>" --host <工具> --rollback`
    - 結束碼 5：舊版，同上面一樣照講，然後停。
    - 結束碼 3：有備份。將命令印出嘅嗰句「將把 … 還原到版本 …」原文俾創辦人睇，再問「好嗎？」。然後停，等創辦人答。
    - 結束碼 1：冇可以還原嘅備份，照印出嘅一句話講，然後停。
    - 結束碼 4：Zero 工作進行中，完成後再試，然後停。
-2. 創辦人答「好」之後執行：`node "<程式>/update.mjs" "<項目根>" --rollback --apply`
+2. 創辦人答「好」之後執行：`node "<程式>/update.mjs" "<項目根>" --host <工具> --rollback --apply`
    - 結束碼 0：照命令印出嘅結果講（還原到邊個版本、`data/` 冇改動），再講下一步係打開 CrewZero。
    - 其他：照印出嘅原因講（用白話講原因同點做，見「命令出錯時點講」），然後停。
 

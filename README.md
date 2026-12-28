@@ -2,22 +2,24 @@
 
 CrewZero 是陪 startup founder 一起闖關的 AI。Zero 是你的軍師，由一句構思開始，陪你一關一關走。
 
-CrewZero 在你的電腦上運行，給已在用 Claude Code 的創辦人與小團隊。Zero 團隊先替你整理資料、上網查證，並把要你決定的事列成題目；見客、收款、簽約仍由你決定和去做。
+CrewZero 在你的電腦上運行，給已在用 Claude Code、Codex 或 Antigravity 的創辦人與小團隊。Zero 團隊先替你整理資料、上網查證，並把要你決定的事列成題目；見客、收款、簽約仍由你決定和去做。
 
 - 介紹頁：https://adamchanadam.github.io/crewzero/
 - 每個版本改了甚麼：[版本說明](https://github.com/Adamchanadam/crewzero/releases)
 
 ## 你需要
 
-Windows 電腦、[Node.js](https://nodejs.org)（免費程式），以及已安裝並登入的 Claude Code。第一版只支援 Claude Code：Zero 的背景工作要擋住讀取工作資料夾以外的檔，暫時只有 Claude Code 經實測做得到。
+Windows 電腦、[Node.js](https://nodejs.org)（免費程式），以及已安裝並登入的 Claude Code、Codex 或 Antigravity 其中一款（用你自己的訂閱額度）。
 
 ## 安裝（每部電腦一次）
 
-| 工具 | 在已登入的 AI 對話交給它 |
+| 工具 | 怎樣安裝 |
 |---|---|
-| Claude Code | 在對話輸入 `/plugin marketplace add Adamchanadam/crewzero`，再輸入 `/plugin install crewzero@crewzero` |
+| Claude Code | 在 Claude Code 對話輸入 `/plugin marketplace add Adamchanadam/crewzero`，再輸入 `/plugin install crewzero@crewzero` |
+| Codex | 在終端機輸入 `codex plugin marketplace add Adamchanadam/crewzero`，再輸入 `codex plugin add crewzero@crewzero` |
+| Antigravity | 在終端機輸入 `agy plugin install https://github.com/Adamchanadam/crewzero/tree/main/app/adapters/claude-code/crewzero` |
 
-你不用自己開命令列；AI 工具會先問過你才執行。如 AI 工具要求重新開啟，請照做。
+之後的安裝到生意資料夾、打開及更新都在 AI 對話進行，AI 工具會先問過你才執行。如 AI 工具要求重新開啟，請照做。
 
 ## 開始
 
@@ -28,13 +30,13 @@ Windows 電腦、[Node.js](https://nodejs.org)（免費程式），以及已安�
 
 想先傾一傾、想一個問題或請 Zero 研究，說「和 Zero 討論」：Zero 先讀公司現況，傾完把結論交給 Zero 跟進，你同意才會交。
 
-| 指令 | Claude Code |
-|---|---|
-| 安裝 | `/crewzero:install` |
-| 打開 CrewZero | `/crewzero:dashboard` |
-| 和 Zero 討論 | `/crewzero:discuss` |
-| 轉會議紀錄 | `/crewzero:minutes` |
-| 更新 | `/crewzero:update` |
+| 指令 | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| 安裝 | `/crewzero:install` | `$crewzero:install` | `/install` |
+| 打開 CrewZero | `/crewzero:dashboard` | `$crewzero:dashboard` | `/dashboard` |
+| 和 Zero 討論 | `/crewzero:discuss` | `$crewzero:discuss` | `/discuss` |
+| 轉會議紀錄 | `/crewzero:minutes` | `$crewzero:minutes` | `/minutes` |
+| 更新 | `/crewzero:update` | `$crewzero:update` | `/update` |
 
 ## 取得新版
 
@@ -55,8 +57,8 @@ Windows 電腦、[Node.js](https://nodejs.org)（免費程式），以及已安�
 1. 執行 `node crewzero/stop.mjs . --where`：關閉 CrewZero，並列出第 3、4 項在這部電腦的實際位置及數目（這個命令本身不刪任何檔案）。
 2. 執行 `node crewzero/adapters/scheduler/install-schedule.mjs --remove`：收回每日自動開工的批准，並清走舊版可能登記過的「登入電腦時自動打開」。
 3. 生意資料夾內的 `crewzero` 資料夾：程式、公司資料（`crewzero/data/`）及更新備份都在這裏。想保留公司資料，先把 `crewzero/data/` 複製到別處。
-4. 這部電腦的瀏覽器配對資料（`%LOCALAPPDATA%\crewzero\` 內屬這份安裝的資料夾），及 Claude Code 為 Zero 每次工作留下的資料夾（`%USERPROFILE%\.claude\projects\` 內，名稱由生意資料夾路徑轉成〔中文、空格及符號都變成「-」〕並包含 `crewzero-data-sandbox`，第 1 步會列出名稱開頭及數目；存放 Zero 上網研究時下載的網頁等）。
-5. 所有生意資料夾都不再用 CrewZero，才在 Claude Code 輸入 `/plugin uninstall crewzero@crewzero` 移除插件。
+4. 這部電腦的瀏覽器配對資料，及用 Codex 或 Antigravity 時留下的工作夾（都在 `%LOCALAPPDATA%\crewzero\` 內屬這份安裝的資料夾）；Antigravity 讀相片用的圖片區（`%ProgramData%\CrewZero\` 內屬這份安裝的資料夾）；以及 Claude Code 為 Zero 每次工作留下的資料夾（`%USERPROFILE%\.claude\projects\` 內，名稱由生意資料夾路徑轉成〔中文、空格及符號都變成「-」〕並包含 `crewzero-data-sandbox`，第 1 步會列出名稱開頭及數目；存放 Zero 上網研究時下載的網頁等）。
+5. 所有生意資料夾都不再用 CrewZero，才移除插件：Claude Code 輸入 `/plugin uninstall crewzero@crewzero`；Codex 在終端機輸入 `codex plugin remove crewzero@crewzero`；Antigravity 在終端機輸入 `agy plugin uninstall crewzero`。
 
 會留下的：你請 AI 對話轉成的會議紀錄檔（在生意資料夾，檔名以「會議紀錄.md」結尾）是你的文件，不會刪；另有瀏覽器內一個只對這部電腦本機網頁有效的配對紀錄，30 日後失效；可在瀏覽器清除 127.0.0.1 的 Cookie。
 

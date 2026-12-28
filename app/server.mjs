@@ -1,4 +1,4 @@
-// CrewZero：本機伺服器。由 AI 對話打開 CrewZero（Claude Code /crewzero:dashboard，即 ask.mjs --dashboard；第一版只支援 Claude Code）或者 AI 出題時自動喺背景起，創辦人唔使理；「開始.cmd」只係技術後備。
+// CrewZero：本機伺服器。由 AI 對話打開 CrewZero（例如 Claude Code /crewzero:dashboard，即 ask.mjs --dashboard；三款 AI 工具叫法見 names.js TOOLS）或者 AI 出題時自動喺背景起，創辦人唔使理；「開始.cmd」只係技術後備。
 // 只聽 127.0.0.1；只接受本頁送出嘅回覆（公司概覽、問題包），寫入 data/founder/replies/；收到即排隊叫外殼（run.mjs）。
 // 伺服器唔直接開 AI；AI 一律由外殼（run.mjs、certify.mjs）按已認證嘅 AI 工具設定開。AI 寫唔到 founder 資料夾，所以叫唔醒自己。
 // 裝置通行證（設計 2026-10-31 第 3 節）：所有讀公司資料同寫入嘅路由都要「通行證」cookie（HttpOnly、SameSite=Strict）；
@@ -23,10 +23,10 @@ import { PACE_KEYS, fuseOf, startsOnDay, runSkipReason } from './pace-lib.mjs';
 import { applyActorOp, ACTOR_OPS, hasContactInfo, ownerKind, resolveActorId, norm, isLive, prospectStartBlock, duplicateActor, liveActors, ROLE_MAX, NAME_MAX, TEAM_TYPES, pickList } from './people-ops.mjs';
 import { applyTermOp } from './terms-ops.mjs';
 import { parseGoogleLink } from './link-fetch.mjs';
-import { hosts,version, clearCliTrust, certified, certCurrent, cleanEnv, resolveCommand, preparedAdapter, restrictions, webAccess } from './host-lib.mjs';
+import { certImages, hosts,version, clearCliTrust, certified, certCurrent, cleanEnv, resolveCommand, preparedAdapter, restrictions, webAccess } from './host-lib.mjs';
 import { rhythmOf, nextRunAt, ymd, scheduleEligibility, slotClosed, slotSkippedOnly, isMissed, isSlotRun } from './rhythm-lib.mjs';
 import { provenanceOf, provenanceLine, unconfirmed, loadPrefills } from './prefill-lib.mjs';
-import { isOutputMd, isInboxNote, isInboxNoteOf, isInboxIntake, isInboxPrefill, confirmedDigest, confirmedSnapshot, NAMES, localIso, clockNow, isSim, writeJSON, readJSON, readListStrict, packHash, dataDirs, listPacks, loadPack, loadAnswers, readLog, logTotal, rootId, legacyRootId, ownsServerPort as ownsPort, serverOwnership, INTAKE_QUESTIONS, BIZ_TYPES, intakeQuestions, bizTypeLabel, SERVER_VERSION, BASE_PORT as DEFAULT_PORT, passFilePath, parseFounderReply, validateAskReply, fnv } from './ask-lib.mjs';
+import { isOutputMd, isInboxNote, isInboxNoteOf, isInboxIntake, isInboxPrefill, confirmedDigest, confirmedSnapshot, NAMES, currentTool, localIso, clockNow, isSim, writeJSON, readJSON, readListStrict, packHash, dataDirs, listPacks, loadPack, loadAnswers, readLog, logTotal, rootId, legacyRootId, ownsServerPort as ownsPort, serverOwnership, INTAKE_QUESTIONS, BIZ_TYPES, intakeQuestions, bizTypeLabel, SERVER_VERSION, BASE_PORT as DEFAULT_PORT, passFilePath, parseFounderReply, validateAskReply, fnv } from './ask-lib.mjs';
 import { listActions, preparing } from './line-actions.mjs';
 import { stationPickOf, freeWaitPreview, freeDoneToday, boardFirstCount, taskUnderInactiveMilestone, milestoneInactive } from './dash-lib.mjs';
 import { orderBasis, routeEdit, routeRevert, routeEntries, routeProblemText, waitingOn, ROUTE_FIELDS } from './route-rules.mjs';   // 乙2 單元 5
@@ -398,8 +398,11 @@ function loginState(h) {
 function hostList() {
   const list = hostCache && Date.now() - hostCache.at < 60000 ? hostCache.list : hosts(ROOT).map(h => ({ h, version: version(h) }));
   if (!hostCache || list !== hostCache.list) hostCache = { at: Date.now(), list };
+  // 登入只查認證紀錄所屬及正在認證的工具（P18-b 第 7 批：不碰用戶沒有揀的工具的登入資料）
+  const cert = certCurrent(ROOT, DIR.ledger) ? readJSON(path.join(DIR.ledger, 'adapter-cert.json'), null) : null, cs = certifyState();   // 只認仍然有效的認證（Sol 第 7 至 8 批閱碼應改 9）
+  const loginFor = new Set([cert?.host, cs?.state === 'running' ? cs.host : ''].filter(Boolean));
   return list.map(({ h, version: v }) => {
-    const loggedIn = v ? loginState(h) : null;
+    const loggedIn = v && (loginFor.has(h.id) || (h.file && loginFor.has(h.file))) ? loginState(h) : null;
     return { id: h.id, label: h.label || h.name || h.id, installed: !!v, version: v, loggedIn, why: v ? (loggedIn === false ? (h.loginHint ? NAMES.t('hostLoginHint', { tool: h.label || h.name || h.id, hint: h.loginHint }) : NAMES.ui.hostNotLoggedIn) : '') :resolveCommand(h.command).why || '' };
   });
 }
@@ -426,7 +429,9 @@ const certInfo = () => {
   if (!c || !certCurrent(ROOT, DIR.ledger)) return null;
   probeCertVersion();
   const v = certVer.host === c.host ? certVer.value : undefined;
-  return v === undefined || v === c.version ? { host: c.host, label: c.label, certifiedAt: c.certifiedAt } : null;
+  // imgs：交入卡「會不會看這張圖」按現用工具（P18-b；各工具的判定只在 host-lib.mjs certImages）
+  const imgs = certImages(c, ROOT);
+  return v === undefined || v === c.version ? { host: c.host, label: c.label, certifiedAt: c.certifiedAt, imgs } : null;
 };
 // J8（需求 L07）：最近一次認證失敗（通過會改寫同一份狀態檔）：頁面寫明幾時、原因、原有認證是否仍有效。認證進行中不報
 const certFailure = () => {
@@ -1696,7 +1701,8 @@ process.on('exit', () => practiceStop());
 const FEEDBACK_FORM = NAMES.feedback.response;
 // J8（需求 L05）：手機通行證打開的頁面由伺服器標明 on-phone，頁面照此收起只可在電腦上做的按鈕（樣式在 desk.js 一處列明）
 // 頁殼在 <html> 加類名：手機通行證加 on-phone；CZ_NO_WELCOME=1（測試世界）加 no-intro，生意大腦首次介紹不出（需求 P09）
-const pageShell = (res, file, pass) => { const raw = fs.readFileSync(file, 'utf8'), cls = [pass && pass.kind === 'phone' ? 'on-phone' : '', process.env.CZ_NO_WELCOME === '1' ? 'no-intro' : ''].filter(Boolean).join(' '), html = cls ? raw.replace('<html ', '<html class="' + cls + '" ') : raw; return send(res, 200, html, TYPES['.html'], FEEDBACK_FORM); };
+// 另標明叫法所用的工具 data-cz-tool（不用 data-tool：歡迎頁以 [data-tool] 選取元素改寫文字）（需求 P18）：未配對的瀏覽器讀不到 /api/status，名稱表載入時即照它寫指令叫法；值只會是 TOOL_IDS 之一
+const pageShell = (res, file, pass) => { const raw = fs.readFileSync(file, 'utf8'), cls = [pass && pass.kind === 'phone' ? 'on-phone' : '', process.env.CZ_NO_WELCOME === '1' ? 'no-intro' : ''].filter(Boolean).join(' '), html = raw.replace('<html ', '<html data-cz-tool="' + currentTool(DIR.ledger) + '" ' + (cls ? 'class="' + cls + '" ' : '')); return send(res, 200, html, TYPES['.html'], FEEDBACK_FORM); };
 // J8（需求 L05）：手機通行證可送的操作只在這裏列明；未列明的（包括日後新增的入口）一律拒絕。
 // 答案內夾帶的權限、經營節奏另由 changesLocalOnly 擋；開局、預填、紅藍對打等與「交給 Zero」同一入口的其他種類不准。
 const PHONE_NOTE_TYPES = [undefined, 'event', 'order', 'help'];
@@ -1820,7 +1826,7 @@ function statusPayload() {
   const lastOverviewRun = lastOverview && !runs.some(r => r && r.id === lastOverview.id) ? (({ result, ...rest }) => rest)(lastOverview) : null;
   return {
     ok: true, version: SERVER_VERSION, root: ROOT_ID, ledger: ledgerHealth(DIR.ledger), sim: simInfo(), sample: (readJSON(path.join(DIR.ledger, 'state.json'), null) || {}).demo === true, today: localIso().slice(0, 10), instance: INSTANCE, pid: process.pid, celebrations: (() => { const { entries, seen } = celebrationState(); return entries.filter(e => !seen.has(e.id)).slice(-5).reverse(); })(), ai: (() => { const c = certInfo(); return { name: c ? c.label : 'AI 工具', ready: !!c }; })(), busy: !!child,
-    features: { changeList: true, whatNext: true }, cert: certInfo(), aiStale: certStale(), certify: (() => { const c = certifyState(); return c ? { state: c.state } : null; })(), pending: pendingFiles(), runs, lastOverviewRun, work, openAsks: todo.filter(t => t.kind === 'ask').length, pendingCount: pendingSummary(DIR).pendingCount, company: { ...companyStatus(), confirmedSnapshot: confirmedSnapshotNow() }, helpInFlight: helpInFlight(st), intake: (() => { const r = st.runs.find(r => r.kind === 'intake'); const f = fs.readdirSync(DIR.inbox).filter(isInboxIntake).sort().at(-1); if (f && (!r || f.slice(0, -10) > r.ref)) return { id: f.slice(0, -10), state: 'pending', runId: null }; return r ? { id: r.ref, state: r.state, runId: r.id } : null; })()
+    features: { changeList: true, whatNext: true }, tool: currentTool(DIR.ledger), cert: certInfo(), aiStale: certStale(), certify: (() => { const c = certifyState(); return c ? { state: c.state } : null; })(), pending: pendingFiles(), runs, lastOverviewRun, work, openAsks: todo.filter(t => t.kind === 'ask').length, pendingCount: pendingSummary(DIR).pendingCount, company: { ...companyStatus(), confirmedSnapshot: confirmedSnapshotNow() }, helpInFlight: helpInFlight(st), intake: (() => { const r = st.runs.find(r => r.kind === 'intake'); const f = fs.readdirSync(DIR.inbox).filter(isInboxIntake).sort().at(-1); if (f && (!r || f.slice(0, -10) > r.ref)) return { id: f.slice(0, -10), state: 'pending', runId: null }; return r ? { id: r.ref, state: r.state, runId: r.id } : null; })()
   };
 }
 // 公司標誌（創辦人喺頁頭自己上載）：只收 PNG、JPG、WebP，1MB 以內，按檔頭認格式（唔信檔名或者頁面講嘅類型；SVG 一律唔收）。
@@ -3050,7 +3056,7 @@ const handler = async (req, res) => {
       // J10 段二：公司概覽已確認版面的總頁及「目標及下一步」（唯讀；與公司現況同用 dashboardState，已套用未合併的單項修改）
       if (p === '/api/overview-master') return send(res, 200, { ok: true, ...overviewMaster(DIR), ...overviewRouteNow() });
       if (p === '/api/prefill') { const r = prefillStatus(url.searchParams.get('id')); return r ? send(res, 200, { ok: true, ...r }) : send(res, 404, { error: 'not found' }); }
-       if (p === '/api/setup') return send(res, 200, { ok: true, hosts: hostList(), cert: certInfo(), aiStale: certStale(), certFailure: certFailure(), certify: certifyState(), devices: deviceList(pass), phone: phoneInfo() });
+       if (p === '/api/setup') return send(res, 200, { ok: true, tool: currentTool(DIR.ledger), hosts: hostList(), cert: certInfo(), aiStale: certStale(), certFailure: certFailure(), certify: certifyState(), devices: deviceList(pass), phone: phoneInfo() });
       if (p === '/api/status') return send(res, 200, { ...statusPayload(), ...(url.searchParams.get('reply') ? { track: trackReply(url.searchParams.get('reply')) } : {}) });
       // J1 F12：「交給 Zero」框按 @ 揀人的名單（只讀）
       if (req.method === 'GET' && p === '/api/people-pick') return send(res, 200, { people: pickList(readJSON(path.join(DIR.ledger, 'state.json'), {})) });

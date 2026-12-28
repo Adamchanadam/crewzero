@@ -1635,7 +1635,9 @@ export function inputFiles(DIR, input) {
     const fi = info.find(x => x && x.file === f) || {};
     // J1 單元 14（SYN-G6-1）：PDF 未能讀出的頁，回饋卡照列
     const unreadPages = (Array.isArray(fi.unreadPages) ? fi.unreadPages : []).filter(p => Number.isInteger(p) && p > 0).slice(0, 200);
-    return { n, name: fileLabel(f), openable: !!inside(DIR.data, f), hasText: !!(fi.text && inside(DIR.data, fi.text)), url: fi.url || '', readOn: fi.readOn || '', gkind: fi.kind || '', convert: fi.convert || '', ...(unreadPages.length ? { unreadPages } : {}) };
+    // P18c：讀不出文字而轉成圖片交到 AI 的頁，及未交到的頁（run.mjs 完成時寫入）
+    const pages = k => (Array.isArray(fi[k]) ? fi[k] : []).filter(p => Number.isInteger(p) && p > 0).slice(0, 200), imagePages = pages('imagePages'), imagePagesLeft = pages('imagePagesLeft');
+    return { n, name: fileLabel(f), openable: !!inside(DIR.data, f), hasText: !!(fi.text && inside(DIR.data, fi.text)), url: fi.url || '', readOn: fi.readOn || '', gkind: fi.kind || '', convert: fi.convert || '', ...(unreadPages.length ? { unreadPages } : {}), ...(imagePages.length ? { imagePages } : {}), ...(imagePagesLeft.length ? { imagePagesLeft } : {}) };
   });
 }
 const effectView = e => ({ how: String(e.how || ''), text: String(e.change || ''), before: e.before || '', after: e.after || '', targetKind: e.targetKind || '', targetId: e.targetId || '', dueAt: e.dueAt || '',

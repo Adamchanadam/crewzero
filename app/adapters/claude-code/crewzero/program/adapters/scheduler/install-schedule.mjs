@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { rhythmOf, nextRunAt, runUnfinished, isSlotRun } from '../../rhythm-lib.mjs';
-import { rootId, BASE_PORT } from '../../ask-lib.mjs';
+import { rootId, BASE_PORT, winPsEnv } from '../../ask-lib.mjs';
 import { overviewIsCurrent } from '../../dash-lib.mjs';
 
 const PROTO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -35,7 +35,7 @@ const markNow = readJSON(MARK);
 function runNative(command, args) {
   const fake = process.env.SOS_SCHED_CMD;
   const res = fake ? spawnSync(process.execPath, [fake, command, ...args], { encoding: 'utf8', windowsHide: true })
-    : spawnSync(command, args, { encoding: 'utf8', windowsHide: true });
+    : spawnSync(command, args, { encoding: 'utf8', windowsHide: true, env: winPsEnv() });   // powershell.exe 不承繼 PowerShell 7 的模組路徑（ask-lib winPsEnv）
   return { ok: res.status === 0, out: String(res.stdout || '').trim(), err: String(res.stderr || res.error || '').trim().slice(0, 400) };
 }
 // 逐個名稱：移走，再查一次確實沒有；只有「找不到」才算沒有，查不到（例如存取被拒）當作未清走

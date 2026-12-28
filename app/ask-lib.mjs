@@ -229,12 +229,14 @@ export function confirmedDigest(c, page) {
 export const rootId = root => crypto.createHash('sha256').update(String(root).toLowerCase()).digest('hex').slice(0, 24);
 // 0.33 或更舊版本嘅算法：只用嚟認出仲開緊嘅舊伺服器（要同時核對到程序屬同一資料夾先算）
 export const legacyRootId = root => Buffer.from(String(root).toLowerCase()).toString('base64url').slice(-24);
+// 叫 Windows PowerShell（5.1）的子程序環境（唯一定義）：拿走 PSModulePath。由 PowerShell 7 開出的程序（例如 AI 工具用 pwsh 執行「打開 CrewZero」）承繼它的模組路徑，5.1 會先找到 7 的同名模組而載入失敗（Get-Acl、Get-CimInstance、排程指令都「無法載入模組」）；拿走後 5.1 用自己的預設（P18-b 第 11 批全套查到）
+export function winPsEnv(extra = {}) { const out = { ...process.env, ...extra }; for (const k of Object.keys(out)) if (k.toUpperCase() === 'PSMODULEPATH') delete out[k]; return out; }
 // 由作業系統核對開緊嘅伺服器屬唔屬 <programRoot>：回傳 'same'（同一程式資料夾）、'other'（確定係其他程序或程式資料夾）、'unknown'（核對唔到，例如冇 lsof）
 // Windows：netstat 本機位址＝127.0.0.1:<埠> 嘅任何一行（部分版本監聽行狀態欄唔可靠或唔列出）＋Win32_Process；macOS／Linux：lsof＋ps
 export function serverOwnership(port, reportedPid, programRoot) {
   const pid = Number(reportedPid);
   if (!Number.isInteger(pid) || pid <= 0) return 'unknown';
-  const run = (cmd, args, timeout) => { const r = spawnSync(cmd, args, { encoding: 'utf8', windowsHide: true, timeout }); return r.error || r.status === null ? null : String(r.stdout || ''); };
+  const run = (cmd, args, timeout) => { const r = spawnSync(cmd, args, { encoding: 'utf8', windowsHide: true, timeout, env: winPsEnv() }); return r.error || r.status === null ? null : String(r.stdout || ''); };
   let owners, command;
   if (process.platform === 'win32') {
     const netstat = run('netstat.exe', ['-ano', '-p', 'tcp'], 5000);
@@ -256,7 +258,7 @@ export function serverOwnership(port, reportedPid, programRoot) {
   const norm = s => process.platform === 'win32' ? String(s).replaceAll('/', '\\').toLocaleLowerCase('en-US') : String(s);
   return norm(command).includes(norm(path.join(programRoot, 'server.mjs'))) ? 'same' : 'other';
 }
-export const ownsServerPort = (port, reportedPid, programRoot) => serverOwnership(port, reportedPid, programRoot) === 'same';export const SERVER_VERSION = 'proofread-chain-0.62.0';
+export const ownsServerPort = (port, reportedPid, programRoot) => serverOwnership(port, reportedPid, programRoot) === 'same';export const SERVER_VERSION = 'proofread-chain-0.63.0';
 // 新版預設由 4400 開始（需求第五節第 4 點：避開 0.45.0 的 4380–4389，兩份可同時開）；SOS_PORT 可以改（測試用）
 export const BASE_PORT = Number(process.env.SOS_PORT) || 4400;
 // 正實例的通行證檔（需求第五節第 5 點：放 crewzero，不與 0.45.0 的 startup-os 混在一起）
@@ -418,6 +420,39 @@ const KINDS = ['choice', 'multi', 'date', 'text'];
 export const MAX_PER_PACK = 12;
 // 所有畫面名稱（書面語）；問題包標題要過同一條口語字檢查
 export const NAMES = createRequire(import.meta.url)('./names.js');
+// 叫法所用的工具（需求 P18，計劃附錄乙「安裝工具」）：安裝所用工具（data/ledger/install-host.json，install.mjs、update.mjs、ask.mjs --dashboard 收到 --host 時寫）；
+// 沒有照 Claude Code。插件裝在哪款工具，指令就要在哪款輸入，所以不看認證；費用及登入探測另看認證所屬工具（server.mjs certInfo、hostList）。
+// 同時設定名稱表的叫法（NAMES.setTool），頁面經 /api/status 的 tool 同樣設定
+export const TOOL_IDS = ['claude', 'codex', 'agy'];
+export function currentTool(ledger) {
+  const ih = readJSON(path.join(ledger, 'install-host.json'), null);
+  const id = TOOL_IDS.includes(ih?.host) ? ih.host : 'claude';
+  NAMES.setTool(id); return id;
+}
+// 命令列 --host <工具>：沒有即 { id: '' }；值不在 TOOL_IDS 即 bad（呼叫者照「不認得這個 AI 工具」回覆，不寫任何檔）
+export function hostArg(argv) {
+  const i = argv.indexOf('--host');
+  if (i < 0) return { id: '', skip: -1 };
+  const v = argv[i + 1] || '';
+  return TOOL_IDS.includes(v) ? { id: v, skip: i + 1 } : { id: '', bad: true, value: v, skip: i + 1 };
+}
+export const hostUnknownText = v => `不認得這個 AI 工具：${v || '（未有填）'}。可用的是 claude、codex、agy。`;
+// 未能交到 AI 手上的附件併入讀不到清單（R4；Sol 第 7 至 8 批閱碼必改 6、7）：notes 是執行層交回的 files/ 相對路徑；原檔已有文字稿 <名>.md 而文字稿交到了，即不列
+// 同一工作夾多次開 AI（主步驟後改寫或修正）的未交入清單只加不減：第一次讀圖出錯的相片其後照列（Fable 窄審必改 1）
+export function addUndelivered(prev, list) { return [...new Set([...(Array.isArray(prev) ? prev : []), ...(Array.isArray(list) ? list : [])])]; }
+export function mergeUndelivered(notes, list, hasFile) {
+  const out = [...(list || [])];
+  for (const p of Array.isArray(notes) ? notes : []) {
+    const m = /^files\/(.+)$/.exec(String(p));
+    if (!m || out.some(u => u.file === m[1])) continue;
+    if (hasFile(m[1] + '.md') && !notes.includes('files/' + m[1] + '.md')) continue;
+    out.push({ file: m[1], reason: NAMES.ui.undeliveredReason });
+  }
+  return out;
+}
+export function writeInstallHost(ledger, id) { if (!TOOL_IDS.includes(id)) return false; fs.mkdirSync(ledger, { recursive: true }); writeJSON(path.join(ledger, 'install-host.json'), { host: id }); return true; }
+// START-HERE.md 的叫法（bundle-rules.mjs writeGenerated 用；那邊不載入名稱表）
+export const startHereTool = id => ({ label: NAMES.toolLabel(id), cmd: s => NAMES.cmd(s, id), id });
 // strictTitle：命令入口（AI 可以即刻改）用 true，標題有口語字就退回；AI 流程入面用 false，只記警告照樣放上去，免得創辦人睇唔到問題
 export function preparePacks(raw, { dirs, askedBy = 'AI', fromRun = null, strictTitle = true, system = false, noDedupe = false } = {}) {
   const errors = [], warnings = [];

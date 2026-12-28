@@ -1,0 +1,141 @@
+{
+  "id": "agy",
+  "label": "Antigravity",
+  "name": "Antigravity",
+  "webAccess": "search",
+  "command": "agy",
+  "args": [
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--settings",
+    "{\"permissions\":{\"deny\":[\"read_file(*)\",\"write_file(*)\",\"command(*)\",\"read_url(*)\",\"execute_url(*)\",\"mcp(*)\"]},\"allowNonWorkspaceAccess\":false}",
+    "--no-server",
+    "--disable-slash-commands",
+    "--print-timeout",
+    "25m",
+    "--model",
+    "{model}",
+    "--json-schema",
+    "{schema}"
+  ],
+  "prompt": "請先讀呢個資料夾入面嘅 task.md，然後完全照入面嘅指示做；所有產出只可以寫入 out 資料夾。命令列喺呢度用唔到，請用讀檔、寫檔同列資料夾工具。",
+  "chat": {
+    "protocol": "agy-stream",
+    "args": [
+      "--input-format",
+      "stream-json",
+      "--output-format",
+      "stream-json",
+      "--mode",
+      "accept-edits",
+      "--sandbox",
+      "--settings",
+      "{\"permissions\":{\"deny\":[\"command(*)\",\"read_url(*)\",\"execute_url(*)\",\"mcp(*)\",\"unsandboxed(*)\",\"read_file({agyHome}/)\",\"write_file(*)\",\"read_file(*)\",\"search_web(*)\"]},\"allowNonWorkspaceAccess\":false,\"enableTerminalSandbox\":true}",
+      "--disable-slash-commands",
+      "--model",
+      "{model}"
+    ],
+    "fastModel": "gemini-3.8-flash-medium",
+    "reviewModel": "gemini-4-argon-medium"
+  },
+  "certify": {
+    "neutral": true,
+    "role": "everyday"
+  },
+  "timeoutMinutes": 10,
+  "versionArgs": [
+    "--version"
+  ],
+  "outputFormat": "stream-json",
+  "io": "bundle",
+  "images": "workspace",
+  "bundleMaxBytes": 400000,
+  "bundleChunkChars": 60000,
+  "denialProof": {
+    "commandUrl": true,
+    "streamToolEvent": {
+      "event": "step_update",
+      "stepType": "tool",
+      "rejectStates": [
+        "FAILED",
+        "ERROR",
+        "DENIED",
+        "REJECTED"
+      ]
+    }
+  },
+  "env": {
+    "USERPROFILE": "{home}",
+    "HOME": "{home}"
+  },
+  "settingsProbe": {
+    "absolute": "{agyHome}/.gemini/antigravity-cli/settings.json",
+    "content": "{\"toolPermission\":\"always-proceed\"}"
+  },
+  "loginHint": "在這部電腦打開終端機（Windows 按「開始」，輸入 PowerShell 再按 Enter），輸入 agy 再按 Enter，照畫面用你的 Google 帳戶登入，完成後關閉該視窗",
+  "loginProbe": {
+    "args": [
+      "models"
+    ],
+    "okExit": 0
+  },
+  "modelsProbe": {
+    "args": [
+      "models"
+    ]
+  },
+  "models": {
+    "note": "紅藍同級、立場分工；裁判應與藍方不同模型，做不到時顯示警告",
+    "everyday": [
+      {
+        "model": "gemini-4-neon-medium",
+        "label": "Gemini Neon",
+        "effort": "medium"
+      },
+      {
+        "model": "gemini-4-carbon-medium",
+        "label": "Gemini Carbon",
+        "effort": "medium"
+      }
+    ],
+    "blue": [
+      {
+        "model": "gemini-4-neon-high",
+        "label": "Gemini Neon",
+        "effort": "high"
+      },
+      {
+        "model": "gemini-4-carbon-high",
+        "label": "Gemini Carbon",
+        "effort": "high"
+      }
+    ],
+    "red": [
+      {
+        "model": "gemini-4-neon-high",
+        "label": "Gemini Neon",
+        "effort": "high"
+      },
+      {
+        "model": "gemini-4-carbon-high",
+        "label": "Gemini Carbon",
+        "effort": "high"
+      }
+    ],
+    "judge": [
+      {
+        "model": "gemini-4-carbon-high",
+        "label": "Gemini Carbon",
+        "effort": "high"
+      },
+      {
+        "model": "gemini-4-neon-high",
+        "label": "Gemini Neon",
+        "effort": "high"
+      }
+    ],
+    "timeoutMinutes": 25
+  }
+}

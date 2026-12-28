@@ -7,14 +7,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { NAMES, hostArg, hostUnknownText, writeInstallHost, startHereTool } from './ask-lib.mjs';
 import { programFiles, pluginVersion, INSTALL_SKIP, compareVersions, writeGenerated, INSTALL_DIR, findInstall, oldInstall, oldInstallText, notInstallText, stageDir, sweepStages } from './bundle-rules.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const say = s => console.log('[CrewZero] ' + s);
-// 第一版只支援 Claude Code（2026-12-02 收起 Codex 及 Antigravity）
-const UPDATE_CMD = '/crewzero:update';
-const arg = process.argv[2];
-if (!arg) { say('用法：node install.mjs <項目根>'); process.exit(1); }
+// --host <claude|codex|agy>：安裝所用的 AI 工具（技能傳入），寫入 data/ledger/install-host.json，叫法照它印；沒有照 Claude Code（需求 P18）
+const argv = process.argv.slice(2), HOST_OPT = hostArg(argv);
+if (HOST_OPT.bad) { say(hostUnknownText(HOST_OPT.value) + '今次沒有改動任何檔案。'); process.exit(1); }
+const HOST = HOST_OPT.id || 'claude', UPDATE_CMD = NAMES.cmd('update', HOST);
+const arg = argv.find((a, i) => !a.startsWith('--') && i !== HOST_OPT.skip);
+if (!arg) { say('用法：node install.mjs <項目根> [--host claude|codex|agy]'); process.exit(1); }
 const proj = path.resolve(arg);
 let isDir = false; try { isDir = fs.statSync(proj).isDirectory(); } catch { }
 if (!isDir) { say('找不到項目資料夾：' + proj); process.exit(1); }
@@ -53,8 +56,9 @@ try {
     fs.copyFileSync(path.join(ROOT, ...f.split('/')), dst);
   }
   fs.mkdirSync(path.join(tmp, 'data'));
+  if (HOST_OPT.id) writeInstallHost(path.join(tmp, 'data', 'ledger'), HOST);
   // VERSION、START-HERE.md（同更新命令共用同一個生成函數）
-  writeGenerated(tmp, target, ROOT, version);
+  writeGenerated(tmp, target, ROOT, version, startHereTool(HOST));
   fs.renameSync(tmp, target);
 } catch (e) {
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { }

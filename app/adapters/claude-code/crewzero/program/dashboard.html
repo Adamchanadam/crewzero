@@ -2987,7 +2987,7 @@ body[data-tab="overview"] #orbit-head.ph{display:flex;flex-wrap:wrap;gap:6px 16p
       h('p', { class: 'small muted', id: 'usage-scope' }, U.usageScope),
       h('dl', { class: 'kv usage', style: 'margin-top:10px' },
         h('dt', null, U.pace_timeLabel), h('dd', null, N.t('pace_minutes', { n: u.minutes })),
-        u.usd != null ? [h('dt', null, U.pace_costLabel), h('dd', null, N.t('pace_cost', { n: u.usd.toFixed(2) }))] : null,
+        ['codex', 'agy'].indexOf(CERT_HOST) >= 0 ? [h('dt', null, U.pace_costLabel), h('dd', null, U.pace_costNone)] : u.usd != null ? [h('dt', null, U.pace_costLabel), h('dd', null, N.t('pace_cost', { n: u.usd.toFixed(2) }))] : null,   // Codex、Antigravity 不回報金額：寫「未能取得」，不寫 0（需求 P18）
         h('dt', null, U.pace_fuseLabel), h('dd', null, N.t('pace_fuseAll', { a: f.standard, b: f.fast, c: f.sprint }), '；', U.pace_fuseNote)));
   }
   /* ---------- 0.41.0 回饋卡（R4、R6）及今日 Zero 交付（R7） ---------- */
@@ -3056,8 +3056,8 @@ body[data-tab="overview"] #orbit-head.ph{display:flex;flex-wrap:wrap;gap:6px 16p
         x.ai.ready ? h('p', null, h('b', null, x.ai.label), ' ', tag(U.certPass, 'mint'), ' ', h('span', { class: 'small muted' }, md(x.ai.certifiedAt) + ' ' + U.setupCertified)) : DESK.note('warn', x.aiStale ? U.aiStaleNote : U.sysUnset),
         DESK.certFailNote(x.certFailure),
         x.ai.models ? h('p', { class: 'small muted' }, x.ai.models) : null,
-        // 2026-12-02 收起決定稿第 11 項：系統頁寫明背景工作只支援 Claude Code 及原因
-        h('p', { class: 'small muted', id: 'sys-ai-only' }, U.sysAiOnlyClaude),
+        // 需求 P18：系統頁寫明背景工作可用三款工具
+        h('p', { class: 'small muted', id: 'sys-ai-only' }, U.sysAiTools),
         (x.ai.modelWarnings || []).map(function (w) { return DESK.note('warn', w); }),
         h('p', null, h('a', { class: 'btn' + (x.ai.ready ? '' : ' primary'), href: '/#/setup', id: 'sys-setup' }, D.goSetup), ' ', h('span', { class: 'small muted' }, U.sysLocal)),
         h('h4', null, D.sysNow),
@@ -4824,9 +4824,12 @@ body[data-tab="overview"] #orbit-head.ph{display:flex;flex-wrap:wrap;gap:6px 16p
     else if (tab === 'system') { var so = $('#sys-observe'), re = $('#rh-editor'), pc = $('#sys-pace'); if (so && so.contains(document.activeElement) || re && re.contains(document.activeElement) || pc && pc.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; render(true); }
     else if (tab === 'team') render(true);
   }
+  var CERT_HOST = '';   // 認證所屬工具（費用一行用；叫法另照安裝所用工具）
   function load() {
     return Promise.all([get('/api/dashboard' + (tab === 'overview' ? '?here=1' : '')), get('/api/status').catch(function () { return null; })]).then(function (pair) {
       var j = pair[0], status = pair[1];
+      if (status && status.tool && N.setTool) N.setTool(status.tool);   // 叫法照安裝所用工具（需求 P18）
+      CERT_HOST = status && status.cert ? String(status.cert.host || '') : '';
       if (status) j.celebrations = status.celebrations || [];
       if (!j || !j.ok || !Array.isArray(j.milestones)) throw new Error('bad');
       // 規劃書 4.9：內容（帳本、問題包、run 狀態）變咗先整頁重畫；observed／work 變咗只重畫作業網、事件流、分類索引同系統頁清單

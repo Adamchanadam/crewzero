@@ -5,6 +5,12 @@
 // 名稱全部由 names.js 嚟；呢個檔要喺 names.js 之後載入。
 (function (g) {
   var N = g.SOS_NAMES, D = N.dash, U = N.ui;
+  // P18-b：現用 AI 工具讀圖的能力（伺服器 /api/status 的 cert.imgs）；未讀到前照 Claude Code（all）
+  var IMGS = 'all';
+  // 每次讀到 /api/status 都對一次（載入、每 15 秒、頁面讀回、交入檔案時）：換工具或認證後，交入卡及交給 Zero 表單的字句不用重新載入頁面即更新（2026-12-27 根修）
+  function applyImgs(s) { if (s && s.tool && g.SOS_NAMES && g.SOS_NAMES.setTool) g.SOS_NAMES.setTool(s.tool); if (!s || !s.cert || !s.cert.imgs || s.cert.imgs === IMGS) return; IMGS = s.cert.imgs; if (g.document) g.document.querySelectorAll('li[data-file] .att-note').forEach(function (n) { var li = n.closest('li[data-file]'); if (li) n.textContent = N.fileJudge(li.getAttribute('data-file'), IMGS); }); }
+  function syncImgs() { if (g.fetch && /^https?:$/.test(g.location && g.location.protocol)) g.fetch('/api/status', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(applyImgs).catch(function () { }); }
+  syncImgs();
   var CSS = `
 .zwait{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--mint);border-radius:14px;padding:22px;display:grid;grid-template-columns:180px minmax(0,1fr);gap:22px}.zwait:not(:has(.zwait-zero)){display:block}.zwait[data-tone="you"]{border-left-color:var(--amber)}.zwait[data-tone="wait"]{border-left-color:var(--muted)}.zwait-go{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0 0}.zwait-art{position:relative;width:180px;height:180px;border-radius:14px;overflow:hidden;background:rgba(255,255,255,.04)}.zwait-zero{width:100%;height:100%;object-fit:cover;animation:zwait-bob 2.4s ease-in-out infinite}.zwait-dots{position:absolute;right:10px;top:10px;background:#f3ece2;color:#2a221b;border-radius:14px;padding:2px 9px}.zwait-dots span{animation:zwait-dot 1.2s infinite;opacity:.25}.zwait-dots span:nth-child(2){animation-delay:.2s}.zwait-dots span:nth-child(3){animation-delay:.4s}@keyframes zwait-bob{50%{transform:translateY(-4px) rotate(-1deg)}}@keyframes zwait-dot{40%{opacity:1}}@keyframes zwait-cell{50%{opacity:.5}}.zwait-state{font-weight:700;margin:0 0 12px}.zwait-time{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:var(--muted)}.zwait-elapsed{font-variant-numeric:tabular-nums}.zwait-bar{height:8px;margin:8px 0 14px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden}.zwait-bar i{display:block;height:100%;border-radius:99px;background:var(--amber)}.zwait-long{color:var(--amber)}.zwait-basis,.zwait-next{padding:12px 14px;margin:12px 0 0;border:1px solid var(--line);border-radius:10px}.zwait-basis h3,.zwait-next h3{font-size:var(--fs-sub);margin:0 0 6px}.zwait-basis ul{margin:0;padding-left:18px}.zwait-next p{margin:0}.jr-mini .zwait-cell-now{border:1px dashed var(--amber)!important;animation:zwait-cell 1.6s ease-in-out infinite}@media(max-width:600px){.zwait{grid-template-columns:1fr;padding:16px;gap:14px}.zwait-art{width:100%;height:150px}.zwait-zero{object-fit:contain}}
 
@@ -1186,7 +1192,7 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
       el('ol', { cls: 'nx-msteps', start: '2' }, steps.map(function (s, i) {
         return el('li', { cls: s[0] === 'zero' ? 'zero' : 'you' }, el('span', { cls: 'nx-mnum' }, String(i + 2)), el('b', null, s[1]), el('span', { cls: 'nx-mtx' }, s[2]));
       })),
-      el('p', { cls: 'nx-mnote' }, U.intro_minutes_note, el('br'), alt[0], alt.length > 1 ? el('code', null, U.discussClaude) : null, alt.length > 1 ? alt[1] : null));
+      el('p', { cls: 'nx-mnote' }, U.intro_minutes_note, el('br'), alt[0], alt.length > 1 ? el('code', null, N.cmd ? N.cmd('discuss') : U.discussClaude) : null, alt.length > 1 ? alt[1] : null));
   }
   function openMinutesHelp() {
     var back = intro('minutes', { eyebrow: U.intro_minutes_eyebrow, hero: '/assets/crew-nx-log.webp', card: minutesHelpCard() }, true), box = back && back.querySelector('#intro');
@@ -1366,9 +1372,8 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
   var TELL_SHOWN = ['order'];   // 交給 Zero 可揀的類型；adhoc「請 Zero 做一件事」第一版收起（創辦人 2026-12-01 20:5x 照停止條件揀 A）
   var GOOGLE_LINK = /^https:\/\/(?:docs|drive)\.google\.com\/[^\s]+$/i;
   function discussCmd(st) {
-    var c = st && st.cert;
-    function pick(s) { s = String(s || '').toLowerCase(); return /claude/.test(s) ? U.discussClaude : /codex/.test(s) ? U.discussCodex : /agy|antigravity/.test(s) ? U.discussAgy : ''; }
-    return (c && (pick(c.label) || pick(c.host))) || U.discussAll;
+    // 叫法照安裝所用工具（插件裝在哪款就在哪款輸入；需求 P18）；名稱表未設定即照 Claude Code
+    return N.cmd ? N.cmd('discuss') : U.discussAll;
   }
   function giveBox(st, c) {
     var h = el, T = N.t, V = GIVE_STATE;
@@ -1553,7 +1558,8 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
     }
     function drawFiles() {
       fileList.replaceChildren();
-      files.forEach(function (f, k) { fileList.append(h('li', null, h('span', { class: 'attach' }, f.name), ' ', h('button', { type: 'button', class: 'btn link', onclick: function () { files.splice(k, 1); drawFiles(); dirty(); minutePreflight(); } }, U.tellRemove), h('span', { class: 'att-note' }, N.fileJudge(f.name)))); });
+      files.forEach(function (f, k) { fileList.append(h('li', { 'data-file': f.name }, h('span', { class: 'attach' }, f.name), ' ', h('button', { type: 'button', class: 'btn link', onclick: function () { files.splice(k, 1); drawFiles(); dirty(); minutePreflight(); } }, U.tellRemove), h('span', { class: 'att-note' }, N.fileJudge(f.name, IMGS)))); });
+      if (files.length) syncImgs();
     }
     function drawLinks() {
       linkList.replaceChildren();
@@ -1642,10 +1648,10 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
     var moreButton = h('button', { type:'button', class:'btn link small', id:'give-more', 'aria-expanded':String(!moreOptions.hidden), onclick:function () { moreOptions.hidden = !moreOptions.hidden; moreButton.setAttribute('aria-expanded', String(!moreOptions.hidden)); } }, U.giveMore);
     function showMore() { moreOptions.hidden = false; moreButton.setAttribute('aria-expanded', 'true'); }
     picker.hidden = true;
-    form.append(h('div', { class: 'give-heading' }, h('h2', null, U.giveTitle), minutesHelpBtn(), h('button', { type: 'button', class: 'btn small', onclick: function () { form.hidden = true; bar.hidden = false; syncCompact(); } }, U.giveClose)),   // 需求 P14：逐字稿入口放標題列「收起」旁，不插入表單中間
+    form.append(h('div', { class: 'give-heading' }, h('div', { class: 'give-title' }, h('img', { class: 'give-zhead', src: '/assets/crew-nx-zhead.webp', alt: '', 'aria-hidden': 'true', width: '40', height: '40' }), h('h2', null, U.giveTitle)), minutesHelpBtn(), h('button', { type: 'button', class: 'btn small', onclick: function () { form.hidden = true; bar.hidden = false; syncCompact(); } }, U.giveClose)),   // 需求 P14：逐字稿入口放標題列「收起」旁，不插入表單中間
       h('p', { id: 'tell-intro' }, U.giveLead), text, mentionList, aboutBox,
-      h('div', { class: 'give-row' }, h('span', null, U.giveFiles), fileList, fileButton, picker, h('span', { class: 'small muted' }, U.giveFileHint + '；' + U.photoShrinkNote)),
-      h('p', { class: 'small muted', 'data-receipt-hint': '1' }, U.giveReceiptHint), minutesSlot, minutesActorNote, linkFields, linkList,
+      h('div', { class: 'give-row give-files' }, fileList, fileButton, picker, h('span', { class: 'small muted' }, U.giveFileHint + '；' + U.photoShrinkNote)),
+      h('p', { class: 'small give-receipt-hint', 'data-receipt-hint': '1' }, h('b', null, U.giveReceiptLead), U.giveReceiptHint), minutesSlot, minutesActorNote, linkFields, linkList,
       dateRow, moreButton, moreOptions,
       h('div', { class: 'give-foot' }, after, cancel, submit), note, queueNote, actorError, h('p', { class: 'small muted', id: 'tell-discuss' }));
     drawDiscuss(form.querySelector('#tell-discuss'));
@@ -1794,6 +1800,7 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
     if (!/^https?:$/.test(location.protocol) || !document.getElementById('desk-head') || document.hidden) return;
     var generation = ++pendingStatusGeneration;
     fetch('/api/status', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (st) {
+      applyImgs(st);
       if (!st || generation !== pendingStatusGeneration || st.pendingCount == null) return;
       ST.pendingCount = st.pendingCount; var n = st.pendingCount;
       setCount('pending', n); setOdo('pending', String(n));
@@ -1824,6 +1831,7 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
     ST.data = d; noteWork(d.workStatus || d.work || null); ST.conn = 'live'; ST.readAt = Date.now();
     var generation = ++pendingStatusGeneration;
     if (ST.provider && /^https?:$/.test(location.protocol)) fetch('/api/status', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (st) {
+      applyImgs(st);
       if (!st || generation !== pendingStatusGeneration) return;
       ST.pendingCount = st.pendingCount != null ? st.pendingCount : null;
       var n = st.pendingCount != null ? st.pendingCount : ((ST.data || {}).metrics || {}).pending || 0; setCount('pending', n); setOdo('pending', String(n));
@@ -2127,7 +2135,7 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
         li.append(el('span', { cls: 'attach' }, f.name),
           el('span', { cls: 'att-acts' }, f.openable ? el('a', { href: fileHref(v, f), target: '_blank', rel: 'noopener noreferrer', 'data-open': f.n }, U.attOpen) : null,
             f.hasText ? el('a', { href: fileHref(v, f, true), target: '_blank', rel: 'noopener noreferrer' }, U.attOpenText) : null),
-          el('span', { cls: 'att-note' }, N.fileJudge(f.name)));
+          el('span', { cls: 'att-note' }, N.fileJudge(f.name, IMGS)));
       }
       ul.append(li);
     });

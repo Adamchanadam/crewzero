@@ -51,5 +51,6 @@
 ```
 
 `out/sources.json`：每個用得上的來源一項（有效 JSON 陣列）：`[{ "title": "來源名稱", "url": "https://…", "readOn": "YYYY-MM-DD", "fullText": true, "facts": "從這頁逐字抄下所用的句子（一段文字）" }]`。
+- 用 Antigravity 時，`web/`（如有）是 CrewZero 代你開啟並讀過全文的網頁：照本說明開頭的上網一句引用。
 
 做完就停。

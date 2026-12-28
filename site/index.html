@@ -351,8 +351,8 @@ footer p { margin: 0; }
         <div class="cta"><a class="btn primary" href="#start">開始第一關</a><a class="btn" href="#gates">先看怎樣闖關</a></div>
       </div>
       <div class="needbar">
-        <p class="need">你需要：一部 Windows 電腦、Node.js（免費的程式執行環境），以及已安裝並登入的 Claude Code。</p>
-        <div class="hero-meta"><span>不限行業</span><span>配合 Claude Code</span><span>公司紀錄留在你的電腦</span></div>
+        <p class="need">你需要：一部 Windows 電腦、Node.js（免費的程式執行環境），以及已安裝並登入的 Claude Code、Codex 或 Antigravity 其中一款。</p>
+        <div class="hero-meta"><span>不限行業</span><span>配合 Claude Code、Codex 或 Antigravity</span><span>公司紀錄留在你的電腦</span></div>
       </div>
   </section>
 
@@ -574,7 +574,7 @@ footer p { margin: 0; }
           <p class="next"><b>下一步</b>按「開始設定」</p></div>
         <div class="card phase"><span class="pn">第 2 步 · 約 3 分鐘</span>
           <button class="thumb" type="button" data-lb="assets/step-setup.webp" data-cap="AI 工具設定：按「認證並使用」" aria-label="放大：AI 工具設定"><img src="assets/step-setup.webp" alt="" loading="lazy"></button>
-          <h3>設定 AI 工具</h3><p>選擇電腦上已登入的 Claude Code，按「認證並使用」；系統逐項檢查，全部通過就可以告訴 Zero。</p>
+          <h3>設定 AI 工具</h3><p>選擇電腦上已登入的 AI 工具（Claude Code、Codex 或 Antigravity），按「認證並使用」；系統逐項檢查，全部通過就可以告訴 Zero。</p>
           <p class="next"><b>下一步</b>按「告訴 Zero」</p></div>
         <div class="card phase"><span class="pn">第 3 步 · 第一日</span>
           <button class="thumb" type="button" data-lb="assets/step-intake.webp" data-cap="告訴 Zero：和 Zero 一起想，由一句構思開始，分五步填好生意模式圖" aria-label="放大：告訴 Zero 畫面"><img src="assets/step-intake.webp" alt="" loading="lazy"></button>
@@ -589,6 +589,12 @@ footer p { margin: 0; }
         <div class="card"><h3>Claude Code</h3><p>已安裝並登入的 Claude Code。</p>
           <span class="k">安裝插件（在對話輸入）</span><p><code>/plugin marketplace add Adamchanadam/crewzero</code> 再 <code>/plugin install crewzero@crewzero</code></p>
           <span class="k">指令叫法</span><p><code>/crewzero:install</code> <code>/crewzero:dashboard</code> <code>/crewzero:discuss</code> <code>/crewzero:minutes</code> <code>/crewzero:update</code></p></div>
+        <div class="card"><h3>Codex</h3><p>已安裝並登入的 Codex。</p>
+          <span class="k">安裝插件（在終端機輸入）</span><p><code>codex plugin marketplace add Adamchanadam/crewzero</code> 再 <code>codex plugin add crewzero@crewzero</code></p>
+          <span class="k">指令叫法</span><p><code>$crewzero:install</code> <code>$crewzero:dashboard</code> <code>$crewzero:discuss</code> <code>$crewzero:minutes</code> <code>$crewzero:update</code></p></div>
+        <div class="card"><h3>Antigravity</h3><p>已安裝並登入的 Antigravity。</p>
+          <span class="k">安裝插件（在終端機輸入）</span><p><code>agy plugin install https://github.com/Adamchanadam/crewzero/tree/main/app/adapters/claude-code/crewzero</code></p>
+          <span class="k">指令叫法</span><p><code>/install</code> <code>/dashboard</code> <code>/discuss</code> <code>/minutes</code> <code>/update</code></p></div>
       </div>
     </div>
   </section>
@@ -600,8 +606,8 @@ footer p { margin: 0; }
         <h2 id="h-faq">用之前，你可能想知道。</h2>
       </div>
       <div class="facts">
-        <div class="card"><h3>AI 工具用量</h3><ul><li>Zero 工作用你自己的 Claude Code 帳戶額度。</li><li>標準每日最多做 3 件，可在系統分頁改為加速或衝刺；每日啟動 AI 工具的次數另設保險絲（標準 40 次、加速 50 次、衝刺 80 次），只用來防止失控，每件工作都有時限。</li><li>今日用量會顯示 Zero 今日工作了多少次，其中另核對幾次。</li><li>系統分頁列出最近十次工作的時間與結果。</li></ul></div>
-        <div class="card"><h3>資料去了哪裏</h3><ul><li>公司紀錄存放在你項目內的 crewzero 資料夾。</li><li>Zero 工作時，相關內容經 Claude Code 送到其服務供應商 Anthropic 處理；商機掃描等工作會上網讀取公開資料。</li><li>CrewZero 不會把你的資料發送給其他人。</li></ul></div>
+        <div class="card"><h3>AI 工具用量</h3><ul><li>Zero 工作用你自己的 AI 工具訂閱額度。</li><li>標準每日最多做 3 件，可在系統分頁改為加速或衝刺；每日啟動 AI 工具的次數另設保險絲（標準 40 次、加速 50 次、衝刺 80 次），只用來防止失控，每件工作都有時限。</li><li>今日用量會顯示 Zero 今日工作了多少次，其中另核對幾次。</li><li>系統分頁列出最近十次工作的時間與結果。</li></ul></div>
+        <div class="card"><h3>資料去了哪裏</h3><ul><li>公司紀錄存放在你項目內的 crewzero 資料夾。</li><li>Zero 工作時，相關內容經你用的 AI 工具送到其服務供應商處理（Claude Code 是 Anthropic，Codex 是 OpenAI，Antigravity 是 Google）；商機掃描等工作會上網讀取公開資料。</li><li>CrewZero 不會把你的資料發送給其他人。</li></ul></div>
         <div class="card"><h3>想停下來，或者出錯</h3><ul><li>連續兩個工作日沒有你的輸入，也沒有新進展，Zero 會暫停，問你要不要繼續。</li><li>不想 Zero 自動開工：到系統分頁按「停止自動開工」，隨時可以再開啟；系統分頁也可以暫停或恢復 Zero。</li><li>工作出錯會寫明原因，可按「重試」。完全移除：在生意資料夾的 AI 對話說「照 crewzero/START-HERE.md 移除 CrewZero」，AI 工具會逐項列出要移除的東西，你答「好」才做；想保留公司資料，先把 crewzero/data/ 複製到別處。詳細步驟見 <a href="https://github.com/Adamchanadam/crewzero#關閉及移除">GitHub 說明頁</a>。</li></ul></div>
       </div>
     </div>

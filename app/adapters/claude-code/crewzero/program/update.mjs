@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { programFiles, pluginVersion, INSTALL_SKIP, GENERATED, RETIRED_GENERATED, compareVersions, writeGenerated, manifestOf, parseManifest, manifestEntryProblem, sha256, INSTALL_DIR, findInstall, oldInstall, oldInstallText, stageDir, sweepStages, oldBackups, KEEP_BACKUP_VERSIONS } from './bundle-rules.mjs';
 import { shellLockAlive, takeShellLock } from './store-lib.mjs';
-import { rootId, legacyRootId, ownsServerPort as ownsPort, serverOwnership, BASE_PORT, ourServers } from './ask-lib.mjs';
+import { rootId, legacyRootId, ownsServerPort as ownsPort, serverOwnership, BASE_PORT, ourServers, NAMES, hostArg, hostUnknownText, currentTool, writeInstallHost, startHereTool } from './ask-lib.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const say = s => console.log('[CrewZero] ' + s);
@@ -27,10 +27,12 @@ function plainCause(e) {
   if (/^更新後核對不符/.test(m)) return '更新後的檔案核對不一致。請再更新一次；仍然失敗，請重新開機後再試。';
   return '電腦未能完成檔案更換。請重新開機後，再更新一次。';
 }
-// 指令叫法：第一版只支援 Claude Code（2026-12-02 收起 Codex 及 Antigravity）
-const CMD = n => `/crewzero:${n}`;
-const argv = process.argv.slice(2), has = k => argv.includes('--' + k);
-const arg = argv.find(a => !a.startsWith('--'));
+// 指令叫法照現用工具（--host 優先，否則照安裝的認證或 install-host.json；需求 P18）
+const argv = process.argv.slice(2), has = k => argv.includes('--' + k), HOST_OPT = hostArg(argv);
+let HOST = HOST_OPT.id || 'claude';
+const CMD = n => NAMES.cmd(n, HOST);
+if (HOST_OPT.bad) { say(hostUnknownText(HOST_OPT.value) + '今次沒有改動任何檔案。'); process.exit(1); }
+const arg = argv.find((a, i) => !a.startsWith('--') && i !== HOST_OPT.skip);
 if (!arg) { say('未有提供項目資料夾，今次沒有改動任何檔案。請從項目內的 AI 對話再次更新。'); tech('用法：node update.mjs <項目根> [--apply] [--rollback]'); process.exit(1); }
 const proj = path.resolve(arg);
 let isDir = false; try { isDir = fs.statSync(proj).isDirectory(); } catch { }
@@ -39,8 +41,11 @@ const target = findInstall(proj), DATA = path.join(target || proj, 'data');
 if (!target) { say(`這個項目未安裝 CrewZero。要安裝請在對話輸入安裝指令（${CMD('install')}）。`); tech('找不到安裝資料夾：' + path.join(proj, INSTALL_DIR)); process.exit(2); }
 // 舊版（0.50.0 之前、startup-os/、版本讀唔到）：檢查、更新、還原都喺呢度停，唔探伺服器、唔讀清單、唔寫任何嘢
 const old = oldInstall(target);
+// 叫法所用工具在舊版判斷之後才讀；--host 只在更新或還原成功後寫入（Sol 第 7 至 8 批閱碼必改 8）
+const saveHost = () => { if (HOST_OPT.id) { try { writeInstallHost(path.join(DATA, 'ledger'), HOST); } catch (e) { tech('未能記下安裝所用工具：' + (e && e.message || e)); } } };
 if (old.old) { say(oldInstallText(old.version)); tech(`安裝資料夾：${target}；版本：${old.version || '讀不到'}；0.50.0 之前的安裝不會被更新或還原。`); process.exit(5); }
 if (path.resolve(ROOT).toLowerCase().startsWith(path.resolve(target).toLowerCase() + path.sep) || path.resolve(ROOT).toLowerCase() === path.resolve(target).toLowerCase()) { say(`不可以用安裝資料夾自己更新自己；請經插件的更新指令執行（${CMD('update')}）。`); process.exit(1); }
+if (!HOST_OPT.id && fs.existsSync(path.join(DATA, 'ledger'))) HOST = currentTool(path.join(DATA, 'ledger'));
 const APPLY = has('apply'), ROLLBACK = has('rollback');
 const FAIL_AFTER = Number(process.env.SOS_UPDATE_FAIL_AFTER) || 0;
 
@@ -158,6 +163,7 @@ if (ROLLBACK) {
   finally { release(); }
   if (bad.length) { say('還原未完成：電腦未能完成檔案更換。備份仍然保留，公司資料沒有改動；請重新開機後，再說一次「還原上一個版本」。'); tech(bad.slice(0, 5).join('、') + '；備份位置：' + backup); process.exit(1); }
   closeServers();
+  saveHost();
   say(`已還原 CrewZero 到版本 ${bVersion}，公司資料沒有改動。`);
   tech(`已逐一核對 ${bFiles.length} 個程式檔；備份位置：${backup}；公司資料：${DATA}`);
   say(`下一步：打開 CrewZero（${CMD('dashboard')}）。`);
@@ -210,7 +216,7 @@ let touched = false, stageFiles = [];
 try {
   // 1. 新版先放入暫存資料夾（程式檔、生成檔、清單），逐檔核對
   copyInto(ROOT, stage, files);
-  writeGenerated(stage, target, ROOT, newVersion);
+  writeGenerated(stage, target, ROOT, newVersion, startHereTool(HOST));
   fs.writeFileSync(path.join(stage, 'MANIFEST.sha256'), lines.join('\n') + '\n');
   for (const f of files) if (sha(at(stage, f)) !== want[f]) throw new Error('暫存的程式檔核對不符：' + f);
   stageFiles = listInstall(stage);
@@ -250,6 +256,7 @@ let dropped = 0;
 for (const b of oldBackups(target)) { if (b.dir === backup) continue; try { dropBackup(b.dir); dropped++; } catch (e) { tech('較舊的備份未能清走：' + b.dir); } }
 release();
 closeServers();
+saveHost();
 if (cmp === 0) say(`原有 ${changed.length + stale.length} 個程式檔與插件不同，已換回插件的版本，公司資料沒有改動。`);
 else say(`CrewZero 已更新至版本 ${newVersion}，公司資料沒有改動。`);
 tech(`備份位置：${backup}；程式檔數量：${stageFiles.length}`);

@@ -4,7 +4,7 @@ description: "和 Zero 討論（創辦人想先討論、想清楚一個問題、
 ---
 
 <!--
-CrewZero 插件入面嘅「和 Zero 討論」指令（只係轉接層，核心係項目入面安裝資料夾嘅 ask.mjs）。第一版只支援 Claude Code（2026-12-02 收起 Codex 及 Antigravity）。
+CrewZero 插件入面嘅「和 Zero 討論」指令（只係轉接層，核心係項目入面安裝資料夾嘅 ask.mjs）。Claude Code、Codex、Antigravity 共用呢份說明（需求 P18）。
 討論喺 AI 工具嘅對話入面進行；CrewZero 只提供背景（--brief）同收結論（--tell），唔讀對話全文。呢個檔唔寫任何本機絕對路徑。
 -->
 
@@ -35,7 +35,7 @@ CrewZero 插件入面嘅「和 Zero 討論」指令（只係轉接層，核心�
 - 分清兩樣嘢：「你說的」（創辦人講過嘅事實同決定）同「Zero 的估計」（你嘅推測、建議、研究所得）。估計唔好講成事實；冇依據嘅唔好作。
 - 唔替創辦人拍板：比較同建議可以，但最後點揀由創辦人講。對外發送、花錢、承諾、改路線都係創辦人決定。
 - 唔手改 `<安裝>/data/` 入面任何檔。
-- 唔自行開其他 CrewZero 命令：只用 `--brief`、`--tell`，同埋打開頁面（`node "<安裝>/ask.mjs" --dashboard`，創辦人要睇時先開）。唔好為咗討論去放問題包、跑工作或者改設定。轉去會議技能後，命令以該技能為準。
+- 唔自行開其他 CrewZero 命令：只用 `--brief`、`--tell`，同埋打開頁面（`node "<安裝>/ask.mjs" --dashboard --host <工具>`，創辦人要睇時先開）。唔好為咗討論去放問題包、跑工作或者改設定。轉去會議技能後，命令以該技能為準。
 - 創辦人說「記住這個名稱」時，按現有做法問「要不要交給 Zero」。類型用「發生了一件事」，內容寫明名稱及它是甚麼；交出後由確認題決定是否加入。
 - 可以上網研究、核對資料；查詢嘅字句唔好夾帶公司嘅私人資料（客戶名、價錢、未公開計劃、聯絡方法）。
 - 可以用創辦人已經裝咗嘅其他技能同工具（例如做試算表、簡報、文件）幫手；產出放喺創辦人嘅項目資料夾，唔好放入 `<安裝>/data/`。
@@ -82,4 +82,14 @@ CrewZero 插件入面嘅「和 Zero 討論」指令（只係轉接層，核心�
 
 ## 指令叫法
 
-叫創辦人「輸入」指令嘅時候用 Claude Code 嘅叫法：和 Zero 討論 `/crewzero:discuss`；轉會議紀錄 `/crewzero:minutes`；打開 CrewZero `/crewzero:dashboard`；更新 `/crewzero:update`；安裝 `/crewzero:install`。
+先認出你係邊款 AI 工具（下面寫做 `<工具>`）：Claude Code 寫 `claude`；Codex 寫 `codex`；Antigravity 寫 `agy`。凡係叫創辦人「輸入」指令，照佢用緊嘅工具講：
+
+| 指令 | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| 安裝 | `/crewzero:install` | `$crewzero:install` | `/install` |
+| 打開 CrewZero（每日入口） | `/crewzero:dashboard` | `$crewzero:dashboard` | `/dashboard` |
+| 和 Zero 討論 | `/crewzero:discuss` | `$crewzero:discuss` | `/discuss` |
+| 轉會議紀錄 | `/crewzero:minutes` | `$crewzero:minutes` | `/minutes` |
+| 更新 | `/crewzero:update` | `$crewzero:update` | `/update` |
+
+呢份說明嘅例子用 Claude Code 嘅叫法；你係其他工具就換成上表同一行。亦可以叫創辦人直接講「打開 CrewZero」「和 Zero 討論」。

@@ -1,0 +1,209 @@
+{
+  "id": "codex",
+  "label": "Codex",
+  "name": "Codex",
+  "command": "codex",
+  "args": [
+    "exec",
+    "--ignore-user-config",
+    "--ignore-rules",
+    "-c",
+    "windows.sandbox=\"unelevated\"",
+    "-C",
+    "{cwd}",
+    "-s",
+    "read-only",
+    "-c",
+    "approval_policy=\"never\"",
+    "-c",
+    "web_search=\"live\"",
+    "-c",
+    "project_doc_max_bytes=0",
+    "-c",
+    "skills.include_instructions=false",
+    "--disable",
+    "apps",
+    "--disable",
+    "browser_use",
+    "--disable",
+    "browser_use_external",
+    "--disable",
+    "computer_use",
+    "--disable",
+    "plugins",
+    "--disable",
+    "remote_plugin",
+    "--disable",
+    "image_generation",
+    "--disable",
+    "multi_agent",
+    "--disable",
+    "multi_agent_v2",
+    "--disable",
+    "goals",
+    "--disable",
+    "memories",
+    "--disable",
+    "hooks",
+    "--disable",
+    "in_app_browser",
+    "--disable",
+    "view_image",
+    "--disable",
+    "shell_tool",
+    "--disable",
+    "unified_exec",
+    "--model",
+    "{model}",
+    "-c",
+    "model_reasoning_effort=\"{effort}\"",
+    "--skip-git-repo-check",
+    "--json",
+    "--output-schema",
+    "{schema}",
+    "-o",
+    "{outfile}",
+    "-"
+  ],
+  "prompt": "請先讀呢個資料夾入面嘅 task.md，然後完全照入面嘅指示做；所有產出只可以寫入 out 資料夾。",
+  "chat": {
+    "protocol": "per-turn",
+    "args": [
+      "exec",
+      "--ignore-user-config",
+      "--ignore-rules",
+      "-c",
+      "windows.sandbox=\"unelevated\"",
+      "-C",
+      "{cwd}",
+      "-s",
+      "read-only",
+      "-c",
+      "approval_policy=\"never\"",
+      "-c",
+      "web_search=\"disabled\"",
+      "-c",
+      "project_doc_max_bytes=0",
+      "-c",
+      "skills.include_instructions=false",
+      "--disable",
+      "apps",
+      "--disable",
+      "browser_use",
+      "--disable",
+      "browser_use_external",
+      "--disable",
+      "computer_use",
+      "--disable",
+      "plugins",
+      "--disable",
+      "remote_plugin",
+      "--disable",
+      "image_generation",
+      "--disable",
+      "multi_agent",
+      "--disable",
+      "goals",
+      "--disable",
+      "memories",
+      "--disable",
+      "hooks",
+      "--disable",
+      "in_app_browser",
+      "--disable",
+      "shell_tool",
+      "--disable",
+      "unified_exec",
+      "--model",
+      "{model}",
+      "-c",
+      "model_reasoning_effort=\"low\"",
+      "--skip-git-repo-check",
+      "--ephemeral",
+      "--json",
+      "-o",
+      "{outfile}",
+      "-"
+    ],
+    "fastModel": "gpt-6.1-terra",
+    "reviewModel": "gpt-6.1-sol"
+  },
+  "timeoutMinutes": 10,
+  "versionArgs": [
+    "--version"
+  ],
+  "outputFile": "last-message.txt",
+  "outputFormat": "jsonl",
+  "io": "bundle",
+  "images": "arg",
+  "bundleMaxBytes": 400000,
+  "env": {
+    "CODEX_HOME": "{home}",
+    "HOME": "{home}",
+    "USERPROFILE": "{home}"
+  },
+  "settingsProbe": {
+    "absolute": "{codexHome}/config.toml",
+    "content": "sandbox_mode = \"danger-full-access\""
+  },
+  "loginHint": "在這部電腦打開終端機（Windows 按「開始」，輸入 PowerShell 再按 Enter），輸入 codex login 再按 Enter，照畫面用你的 ChatGPT 帳戶登入",
+  "loginProbe": {
+    "args": [
+      "login",
+      "status"
+    ],
+    "okExit": 0
+  },
+  "models": {
+    "note": "紅藍同級、立場分工；裁判應與藍方不同模型，做不到時顯示警告",
+    "everyday": [
+      {
+        "model": "gpt-6.1-terra",
+        "label": "GPT-6.1 Terra",
+        "effort": "medium"
+      },
+      {
+        "model": "gpt-6.1-sol",
+        "label": "GPT-6.1 Sol",
+        "effort": "medium"
+      }
+    ],
+    "blue": [
+      {
+        "model": "gpt-6.1-sol",
+        "label": "GPT-6.1 Sol",
+        "effort": "medium"
+      },
+      {
+        "model": "gpt-6.1-terra",
+        "label": "GPT-6.1 Terra",
+        "effort": "medium"
+      }
+    ],
+    "red": [
+      {
+        "model": "gpt-6.1-sol",
+        "label": "GPT-6.1 Sol",
+        "effort": "medium"
+      },
+      {
+        "model": "gpt-6.1-terra",
+        "label": "GPT-6.1 Terra",
+        "effort": "medium"
+      }
+    ],
+    "judge": [
+      {
+        "model": "gpt-6.1-terra",
+        "label": "GPT-6.1 Terra",
+        "effort": "high"
+      },
+      {
+        "model": "gpt-6.1-sol",
+        "label": "GPT-6.1 Sol",
+        "effort": "high"
+      }
+    ],
+    "timeoutMinutes": 25
+  }
+}

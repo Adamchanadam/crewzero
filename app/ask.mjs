@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { dataDirs, preparePacks, listPacks, readJSON, rootId, legacyRootId, SERVER_VERSION, BASE_PORT, NAMES } from './ask-lib.mjs';
+import { dataDirs, preparePacks, listPacks, readJSON, rootId, legacyRootId, SERVER_VERSION, BASE_PORT, NAMES, hostArg, hostUnknownText, currentTool, writeInstallHost } from './ask-lib.mjs';
 import { placePack } from './store-lib.mjs';
 import { rhythmOf } from './rhythm-lib.mjs';
 import { fuseOf, startsOnDay } from './pace-lib.mjs';
@@ -61,7 +61,11 @@ if (si >= 0) {
 }
 // 示範（虛構公司「月月鮮烘」）：用另一個資料夾，唔會郁真實資料；未有就建
 if (args.includes('--demo')) process.env.SOS_DATA = DEMO_DIR;
+const HOST_OPT = hostArg(args);   // --host：打開 CrewZero 所用的 AI 工具（技能傳入）；只在打開頁面（--dashboard）時寫 install-host.json（需求 P18）
+if (HOST_OPT.bad) { console.log('[CrewZero] ' + hostUnknownText(HOST_OPT.value) + '今次沒有改動任何檔案。'); process.exit(1); }   // 先驗參數，未寫任何檔（Sol 第 7 至 8 批閱碼應改 11）
 const DIR = dataDirs(ROOT, { create: !STATUS_ONLY && !BRIEF && !RECORDS && CHECK_EXTENSION_AT < 0 && CHECK_MINUTES_AT < 0 && READ_AT < 0 });
+if (HOST_OPT.id && args.includes('--dashboard') && fs.existsSync(DIR.ledger)) writeInstallHost(DIR.ledger, HOST_OPT.id);
+if (fs.existsSync(DIR.ledger)) currentTool(DIR.ledger);
 if (STATUS_ONLY) {
   if (!fs.existsSync(DIR.data)) {
     console.log('未能讀取目前安排：尚未找到 CrewZero 資料。');
@@ -72,7 +76,8 @@ if (STATUS_ONLY) {
     const c = readJSON(path.join(DIR.ledger, 'adapter-cert.json'), null);
     card = guideCard(firstWeek, dashboardState(DIR, { cert: c && c.host ? { host: c.host, label: c.label, certifiedAt: c.certifiedAt } : null }));
   } catch {
-    if (!fs.existsSync(DIR.ledger)) card = guideCard(firstWeek, { guide: 'noAI', todo: [] });
+    // 剛安裝（未打開過頁面）：帶 --host 安裝會先建 ledger\install-host.json，其餘資料夾未建；照未設定 AI 指引（驗收例 9）
+    if (!fs.existsSync(DIR.ledger) || (!fs.existsSync(DIR.asks) && !readJSON(path.join(DIR.ledger, 'adapter-cert.json'), null))) card = guideCard(firstWeek, { guide: 'noAI', todo: [] });
   }
   if (!card || !card.today || !card.button) {
     console.log('未能讀取目前安排：目前沒有可顯示的下一步。');
@@ -80,7 +85,7 @@ if (STATUS_ONLY) {
   }
   console.log('目前：' + card.today);
   console.log('下一步：' + card.button + '（在 CrewZero 按此按鈕）');
-  console.log('重新打開：在 AI 對話輸入 /crewzero:dashboard（或說「打開 CrewZero」）');
+  console.log('重新打開：在 AI 對話輸入 ' + NAMES.cmd('dashboard') + '（或說「打開 CrewZero」）');
   process.exit(0);
 }
 // 會議逐字稿及會議紀錄共用的只讀讀檔方式；不建立資料夾、不寫旁檔。
@@ -413,7 +418,7 @@ if (args.includes('--list')) {
 }
 // 只係改設定（--brain）冇開頁面：做完就停，唔好將資料夾當問題包
 if (bi >= 0) process.exit(0);
-const file = args.find(a => !a.startsWith('--'));
+const file = args.find((a, i) => !a.startsWith('--') && i !== HOST_OPT.skip);
 if (!file) { console.log('用法：node ask.mjs <問題包.json>'); process.exit(1); }
 let raw;
 try { raw = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, '')); }

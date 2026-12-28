@@ -879,11 +879,9 @@ details.calm summary .lead{margin:0}
         openDate, reschedule, saveDate, h('button', { type: 'button', class: 'btn link', id: 'next-cancel', onclick: function () { var b = this; b.disabled = true; post('/api/founder-op', { op: 'cancelNext', target: 'nextAction', value: here }).then(function (j) { V.cancelledNext = { opId: j.op && j.op.id || null, station: here.station, name: pick ? pick.main.name : '' }; showHub(); }, function (e) { b.disabled = false; toast(why(e)); }); } }, N.ui.nextCancelBtn)), sx && sx.notes);
   }
   /* ---------- 告訴 Zero 一件事（0.40.0）：首頁一個盒，三個選項；取代「寫下新情況」及三個交要求表格 ---------- */
-  // 按目前認證的 AI 工具顯示「和 Zero 討論」的正確打法；未能判斷就三種都列出
-  function discussCmd(st) {
-    var c = st && st.cert;
-    function pick(s) { s = String(s || '').toLowerCase(); return /claude/.test(s) ? N.ui.discussClaude : /codex/.test(s) ? N.ui.discussCodex : /agy|antigravity/.test(s) ? N.ui.discussAgy : ''; }
-    return (c && (pick(c.label) || pick(c.host))) || N.ui.discussAll;
+  // 「和 Zero 討論」的打法照安裝所用工具（需求 P18；插件裝在哪款就在哪款輸入）；名稱表未設定即照 Claude Code
+  function discussCmd() {
+    return N.cmd ? N.cmd('discuss') : N.ui.discussAll;
   }
   // 由首頁以外的地方（例如「已完成」）打開盒並選好類型、預填內容
   function openTell(kind, preset) {
@@ -1566,6 +1564,8 @@ details.calm summary .lead{margin:0}
         if (sum && s.legacy) body.push(h('p', { class: 'small', id: 'fb-old-note' }, U.inOldNote));
         if (v.read && v.read.highlights.length) body.push(h('p', { class: 'q' }, h('b', null, U.fbHighlights)), h('ul', { id: 'fb-highlights' }, v.read.highlights.map(function (x) { return h('li', null, x.text, x.page !== '' ? T('fbPage', { p: x.page }) : ''); })));
         if (v.files.length) body.push(h('ul', { id: 'fb-file-read', class: 'small' }, v.files.map(function (f) {
+          // P18c：讀不出文字的頁已轉成圖片交給 Zero 的 PDF，照實寫哪幾頁交到、哪幾頁未交到（不按收件時的轉文字結果寫整份未能讀取）
+          if (f.imagePages && f.imagePages.length) return h('li', null, T(f.imagePagesLeft && f.imagePagesLeft.length ? 'fbAttPagesImagesLeft' : 'fbAttPagesImages', { f: f.name, p: N.pageRanges(f.imagePages), q: N.pageRanges(f.imagePagesLeft || []) }));
           var un = v.unreadable.filter(function (u) { return u.file === f.name; })[0] || (f.convert && f.convert !== 'ok' && f.convert !== 'legacy' ? { file: f.name } : null) || (f.convert === 'legacy' ? { file: f.name } : null);
           // J1 單元 14（SYN-G6-1）：有頁未能讀出的 PDF 不寫「已讀」，照列哪幾頁
           return h('li', null, un ? T('unreadFileLine', { f: f.name, r: N.unreadReason(f.name, convertCode(f)) }) : f.unreadPages && f.unreadPages.length ? T('fbAttPagesUnread', { f: f.name, p: f.unreadPages.join('、') }) : f.name + '：' + U.fbAttRead);
@@ -3450,7 +3450,8 @@ details.calm summary .lead{margin:0}
       V.status = st; checkInstance(st);
       var running = c && c.state === 'running';
       if (!pickHost(hosts)) {
-        var def = (s.cert && hosts.filter(function (x) { return x.id === s.cert.host || x.label === s.cert.label; })[0]) || hosts.filter(function (x) { return x.installed; })[0] || hosts[0];
+        // 預選：已認證的工具 → 現用（安裝所用）工具 → 第一款已安裝（需求 P18）
+        var def = (s.cert && hosts.filter(function (x) { return x.id === s.cert.host || x.label === s.cert.label; })[0]) || hosts.filter(function (x) { return x.id === s.tool && x.installed; })[0] || hosts.filter(function (x) { return x.installed; })[0] || hosts[0];
         SET.pick = def ? def.id : null;
       }
       var current = h('section', { class: 'layer' + (s.cert ? ' accent ok' : ' block') }, h('span', { class: 'eyebrow' }, N.ui.currentAI),

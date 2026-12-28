@@ -6,8 +6,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 // adapters/claude-code/retired-skills：第一版收起的技能（R-1 ⑤ 2026-12-03 延伸功能），留在原型作撤回用，不隨插件程式及安裝發出
-// adapters/hosts/codex.json、agy.json：第一版只支援 Claude Code（收起決定稿第 11 項），留在原型待根修讀出界後再開放，不隨插件程式及安裝發出（R-2 2026-12-03）
-export const EXCLUDE_PATHS = ['adapters/claude-code/crewzero', 'adapters/claude-code/.claude-plugin', 'adapters/claude-code/retired-skills', 'adapters/hosts/codex.json', 'adapters/hosts/agy.json'];
+// adapters/hosts/codex.json、agy.json：P18-b 開放，隨插件程式及安裝發出
+export const EXCLUDE_PATHS = ['adapters/claude-code/crewzero', 'adapters/claude-code/.claude-plugin', 'adapters/claude-code/retired-skills'];
 
 // 項目入面嘅安裝資料夾：新安裝叫 crewzero/；改名前（startup-os 年代）裝嘅叫 startup-os/，原位沿用，兩個名都要認得。
 export const INSTALL_DIR = 'crewzero', LEGACY_INSTALL_DIR = 'startup-os';
@@ -99,10 +99,13 @@ export const GENERATED = ['VERSION', 'START-HERE.md', 'MANIFEST.sha256'];
 export const RETIRED_GENERATED = ['run-schedule.cmd', 'run-schedule.sh', 'start-crewzero.cmd', 'start-crewzero.sh'];
 
 // 寫生成檔去 dir（安裝時係臨時資料夾，更新時係暫存資料夾）；target 係最終嘅安裝資料夾（crewzero/，或者舊版嘅 startup-os/）絕對路徑（START-HERE.md 嘅 {dir} 填資料夾名）
-export function writeGenerated(dir, target, root, version) {
+// 移除插件的最後一步（按安裝所用工具；三款官方插件指令）
+const UNINSTALL = { claude: '在 Claude Code 輸入 `/plugin uninstall crewzero@crewzero` 移除插件', codex: '在終端機輸入 `codex plugin remove crewzero@crewzero` 移除插件', agy: '在終端機輸入 `agy plugin uninstall crewzero` 移除插件' };
+// tool：{ label, cmd(技能), id }（ask-lib.mjs startHereTool）；沒有照 Claude Code
+export function writeGenerated(dir, target, root, version, tool = { label: 'Claude Code', cmd: s => '/crewzero:' + s, id: 'claude' }) {
   fs.writeFileSync(path.join(dir, 'VERSION'), (version || '0.0.0') + '\n');
   const d = new Date(), date = `${d.getFullYear()} 年 ${d.getMonth() + 1} 月 ${d.getDate()} 日`;
-  fs.writeFileSync(path.join(dir, 'START-HERE.md'), fs.readFileSync(path.join(root, 'start-here-template.md'), 'utf8').replace('{version}', version || '未知').replace('{date}', date).replaceAll('{dir}', path.basename(target)));
+  fs.writeFileSync(path.join(dir, 'START-HERE.md'), fs.readFileSync(path.join(root, 'start-here-template.md'), 'utf8').replace('{version}', version || '未知').replace('{date}', date).replaceAll('{dir}', path.basename(target)).replaceAll('{tool}', tool.label).replace(/\{cmd:(\w+)\}/g, (m, s) => tool.cmd(s)).replace('{uninstall}', UNINSTALL[tool.id] || UNINSTALL.claude));
 }
 
 // 檔案雜湊清單（同 build-plugin.mjs 嘅 MANIFEST.sha256 同一格式：「<sha256>  <相對路徑>」每行一個）

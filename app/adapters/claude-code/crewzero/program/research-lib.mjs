@@ -2,10 +2,10 @@
 // 做法及驗收：evidence/J2/W1/根修-做法及驗收.md P1；需求規則 R16。
 export const RESEARCH_HEADING = '## 先研究，才問、才交';
 // 每日工作（連其重寫）、臨時工作及答題後續附研究說明。
+// 研究入口（附「先研究，才問、才交」的工作；P18c 代讀網頁亦照此定要研究的工作）：唯一定義
+export const isResearchEntry = job => { const j = job || {}; return ['rhythm', 'qa-rewrite', 'ask-continue'].includes(j.type) || (j.type === 'note' && j.noteType === 'adhoc'); };
 export function needsResearchRules(job, taskText = '') {
-  const j = job || {};
-  const hit = ['rhythm', 'qa-rewrite', 'ask-continue'].includes(j.type) || (j.type === 'note' && j.noteType === 'adhoc');
-  return hit && !String(taskText || '').includes(RESEARCH_HEADING);
+  return isResearchEntry(job) && !String(taskText || '').includes(RESEARCH_HEADING);
 }
 // 外殼只在會收問題包的入口核對（qa-rewrite 是重寫產出，不收題）
 export const gatesQuestions = job => !!job && (['rhythm', 'ask-continue'].includes(job.type) || (job.type === 'note' && job.noteType === 'adhoc'));
