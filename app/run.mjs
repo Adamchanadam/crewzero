@@ -29,7 +29,7 @@ import { htmlToText, dateTable, isDate } from './page-text.mjs';
 import { ownerKind, taskForActor, checkNewActorItem, applyNewActor, applyPeopleAnswer, ownershipOf, applyActorOp, nameKeys, norm as pnorm, resolveActorId, kindOf, founderNamesIn, checkPeopleSync, applyKindFix, peopleSyncDue, nextActorId, duplicateActor, matchActorName, mixSpace, isLive, actorsForAI, AI_ACTORS_MAX, hasContactInfo, prospectStartBlock, isFounderName, canOwnTask } from './people-ops.mjs';
 import { checkNewTermItem, applyNewTerm } from './terms-ops.mjs';
 import { buildMeetingContext, contextQuoteSources, contextTasks } from './context-lib.mjs';
-import { currentTool, addUndelivered, mergeUndelivered, isOutputMd, pad, localIso, stamp, readJSON, readListStrict, packHash, writeJSON, fnv, proofreadHash, proofreadHashMatches, isInboxNote, isInboxIntake, isInboxPrefill, dataDirs, appendLog, preparePacks, loadPack, loadAnswers, listPacks, readLog, businessAnswers, isBusinessAnswer, openUnknowns, sameThing, UNKNOWN_DAYS, MAX_PER_PACK, clockNow, isSim, INTAKE_QUESTIONS, BIZ_TYPES, intakeQuestions, NAMES, parseFounderReply, splitTrailingJson, validateAskReply, requiresFounder } from './ask-lib.mjs';
+import { currentTool, addUndelivered, mergeUndelivered, isOutputMd, pad, localIso, stamp, readJSON, readListStrict, readListResult, BUSY_CODES, packHash, writeJSON, fnv, proofreadHash, proofreadHashMatches, isInboxNote, isInboxIntake, isInboxPrefill, dataDirs, appendLog, preparePacks, loadPack, loadAnswers, listPacks, readLog, businessAnswers, isBusinessAnswer, openUnknowns, sameThing, UNKNOWN_DAYS, MAX_PER_PACK, clockNow, isSim, INTAKE_QUESTIONS, BIZ_TYPES, intakeQuestions, NAMES, parseFounderReply, splitTrailingJson, validateAskReply, requiresFounder } from './ask-lib.mjs';
 import { factMergeOn, JIA_IN_RELEASE } from './features.mjs';
 import { rowsFromItems, rowsFromNotes, mergeAcrossSheets, findSheetHolder, buildSheet, autoConfirmable, decidedKey, confirmTitle } from './sheet-build.mjs';
 import { sheetPlan, sheetEarlierCount } from './sheet-confirm.mjs';
@@ -63,7 +63,7 @@ import { buildBrief, checkBrief, briefFailStreak } from './brief-lib.mjs';
 import { readMinutes, patchMinutes, minutesFilePath, fileNameFor, cleanTitle, sha256, sourceDir, overviewLines, termLines, isRealInstance } from './minutes-lib.mjs';
 import { parseTurns, applyMap, unmappedIn, marks, detect as detectTranscript } from './transcript-lib.mjs';
 import { checkMinutes, fixMinutes, isMinutesFileName, matchTodos, minuteBodyText, minuteOpenItems } from './minutes-check.mjs';
-import { moneyPaths, readMoney, readImportBatch, listImportBatches, dupPool } from './money-store.mjs';
+import { moneyPaths, readMoney, readImportBatch, listImportBatches, dupPool, withdrawnMoneyLive } from './money-store.mjs';
 import { cashRunway, duplicateHints, duplicateSourceOf, eventMoneyItem, textMoneyItem, TEXT_MONEY_FIELDS, formatMoney, mergeMoney, receiptRecord, linkReceiptCounterpart, planVoid, monthMetrics, newMoneyId, payerKeyOf, toCents, validateRecord } from './money-lib.mjs';
 import { checkRevision, validate as validateExtension } from './ext-lib.mjs';
 import { extOverview, patchDraft, readDraft } from './ext-store.mjs';
@@ -269,9 +269,65 @@ function queueFounderOp(entry) {
   return !!withFounderOpsLock(() => {
     const list = readListStrict(FOUNDER_OPS); if (!list) return false;
     if (!list.some(op => op && op.id === entry.id)) list.push(entry);
-    writeJSON(FOUNDER_OPS, list);
+    try { writeJSON(FOUNDER_OPS, list); } catch (error) { if (BUSY_CODES.has(error?.code)) return false; throw error; }   // K-16：只准別人讀的佔用要到寫入才發現，同樣留待重試
     return true;
   });
+}
+// 搬到 ledger/held/ 另存（只搬不刪、不改內容；同名已在就加時間前綴；唯一定義處），回傳另存的檔名
+function moveToHeld(from, file) {
+  const dest = path.join(DIR.ledger, 'held');
+  fs.mkdirSync(dest, { recursive: true });
+  const name = fs.existsSync(path.join(dest, file)) ? Date.now() + '-' + file : file;
+  fs.renameSync(from, path.join(dest, name));
+  return name;
+}
+// K-16：操作紀錄主檔或批次檔內容損壞（讀得到而不是清單）時，只把那一份另存到 ledger/held/，其後的批次、主檔及撤回照常。
+// 一時被佔用的檔不搬、不當空。呼叫者須已持有操作短鎖（主檔與伺服器追加共用同一把鎖）。回傳另存的檔名。
+function holdBrokenOpsLocked() {
+  const moved = [];
+  for (const file of [...founderOpsBatches(), FOUNDER_OPS]) {
+    if (readListResult(file, { tries: 1 }).state !== 'broken') continue;
+    try { moved.push(moveToHeld(file, path.basename(file))); }
+    catch (error) { log('操作紀錄有一份損壞，暫時未能另存，留待下次：' + path.basename(file) + '（' + String(error?.code || error?.message || error) + '）'); }
+  }
+  if (moved.length) log('操作紀錄有檔案損壞，已另存到 ledger/held/：' + moved.join('、'));
+  return moved;
+}
+// K-16（#32）：清單內認不得的項目（不是物件、缺操作名、未在登記表）不當作已處理，原樣另存一份到 ledger/held/。
+// 檔名由批次名而來：同一批中斷後重做，不會另存第二份。
+function holdUnknownOps(items, batchName) {
+  const dest = path.join(DIR.ledger, 'held'), file = 'founder-ops-unknown' + batchName.replace(/^\.founder-ops/, '');
+  fs.mkdirSync(dest, { recursive: true });
+  if (!fs.existsSync(path.join(dest, file))) writeJSON(path.join(dest, file), items);
+  log(`操作紀錄有 ${items.length} 項認不得，已原樣另存到 ledger/held/：${file}`);
+  return file;
+}
+// K-16：ledger/held/ 內的操作紀錄另存檔（損壞的整份、認不得的項目）在帳本記一次，時間線寫一句提示（不保證任何一項已生效）。
+// 由資料夾掃出而不是在搬檔時記：搬了而未記（中斷）下次照補，同一份只記一次。另存後比對已撤回的輸入與它的收支：
+// 收支仍未作廢即在該輸入標「待核實」（判法只在 money-store 的 withdrawnMoneyLive）。少見例外：撤回後創辦人自己還原了那筆收支，同樣會標，只是請他核對，不改資料。
+let NOTED_HELD = '';   // 本程序已核對過的另存檔名單；名單不變即不再讀帳本
+function noteHeldOps() {
+  let names = [];
+  try { names = fs.readdirSync(path.join(DIR.ledger, 'held')).filter(f => /^(?:\d+-)?\.?founder-ops/.test(f) && f.endsWith('.json')).sort(); } catch { return false; }
+  if (!names.length || names.join('|') === NOTED_HELD) return false;
+  const s = loadState();
+  NOTED_HELD = names.join('|');
+  if (s.demo === true) return false;
+  const h = healthOf(s), had = new Set((Array.isArray(h.opsHeld) ? h.opsHeld : []).map(x => x && x.file));
+  const fresh = names.filter(f => !had.has(f));
+  if (!fresh.length) return false;
+  h.opsHeld = [...(Array.isArray(h.opsHeld) ? h.opsHeld : []), ...fresh.map(file => ({ file, at: localIso() }))];   // 不設上限：由資料夾掃出時，被擠出名單的檔會再當新的
+  const money = readMoney(DIR), unvoided = [];
+  for (const input of Array.isArray(s.inputs) ? s.inputs : []) {
+    if (input?.verify || !withdrawnMoneyLive(input, money.records)) continue;
+    input.verify = { why: 'moneyNotVoided', at: localIso() };
+    unvoided.push(input.title || input.id);
+  }
+  const title = NAMES.t('opsHeldNote', { f: fresh.join('、') }) + (unvoided.length ? NAMES.t('opsHeldVerify', { t: unvoided.join('、') }) : '');
+  pushEvent(s, { actor: 'shell', type: 'health', title, relatedIds: [], moduleIds: ['system', 'inputs'] });
+  saveState(s);
+  log('已記下另存的操作紀錄：' + fresh.join('、') + (unvoided.length ? '；待核實 ' + unvoided.length + ' 件' : ''));
+  return true;
 }
 function founderOpsLockCanRecover() {
   try {
@@ -750,7 +806,11 @@ export function mergeFounderOpsBatch(batch) {
   if (before.demo === true) return false;
   const done = Array.isArray(before.founderOpsDone) ? before.founderOpsDone.filter(id => typeof id === 'string') : [];
   const doneSet = new Set(done);
-  let pending = ops.filter(op => op && typeof op === 'object' && (!op.id || !doneSet.has(op.id)));
+  const registry = createRequire(import.meta.url)('./schema.js').FOUNDER_OPS;
+  // K-16（#32）：認不得的項目（不是物件、缺操作名、未在登記表）不記為已處理、不寫事件，原樣另存（holdUnknownOps）；其餘照常
+  const unknown = ops.filter(op => !(op && typeof op === 'object' && !Array.isArray(op) && typeof op.op === 'string' && registry.some(item => item.name === op.op)));
+  if (unknown.length) holdUnknownOps(unknown, path.basename(batch));
+  let pending = ops.filter(op => !unknown.includes(op) && (!op.id || !doneSet.has(op.id)));
   // J1 單元 4（SYN-L-4、OD-57）：業績帳本讀不到時，只把收支類操作留在批次檔，其他照常套用；帳本恢復後由伺服器叫外殼補入
   let held = [];
   const hadMoney = pending.some(op => MONEY_OPS.has(op.op));
@@ -813,13 +873,11 @@ export function mergeFounderOpsBatch(batch) {
     pushEvent(next, { at: op.at || localIso(), actor: 'founder', type: 'founder-op', title, relatedIds: [], moduleIds: ['now', 'inputs'], ...(prior ? { before: String(previousText) } : {}), ...(corrections.includes(op.op) || op.op === 'cancelNext' ? { opId: op.id } : {}), ...(['cancelNext', 'setGoal', 'setOneLiner', 'setInfo'].includes(op.op) ? { founderOp: op.op } : {}), ...(op.op === 'setInfo' ? { target: op.target, pageId: op.pageId } : {}), ...(affected.length ? { affected } : {}) });
   }
   next.founderOpsDone = [...new Set(done.concat(pending.map(op => typeof op.id === 'string' ? op.id : '').filter(Boolean)))].slice(-Math.max(200, ops.length));
-  const registry = createRequire(import.meta.url)('./schema.js').FOUNDER_OPS;
   let hadFounderInput = false;
   for (const op of pending) {
-    const row = registry.find(item => item.name === op.op);
-    if (!row) log('創辦人操作未在登記表中：' + String(op.op));
+    const row = registry.find(item => item.name === op.op);   // 未登記的已在上面另存，不會到這裏
     // 還原是更正創辦人自己的操作，算作輸入；登記表的 kind 為 null 是為符合種類表。
-    else if (row.kind !== null || op.op === 'restore') hadFounderInput = true;
+    if (row && (row.kind !== null || op.op === 'restore')) hadFounderInput = true;
   }
   if (hadFounderInput) { next = applyFounderInput(next); healthOf(next).pageInputAt = localIso(); }
   if (held.some(op => MONEY_OPS.has(op.op))) healthOf(next).moneyHeldAt = localIso(); else if (hadMoney && next.health) delete next.health.moneyHeldAt;
@@ -830,14 +888,22 @@ export function mergeFounderOpsBatch(batch) {
   return true;
 }
 function mergeFounderOps() {
+  const merged = mergeFounderOpsQueue();
+  // K-16：合併之後才記另存（作廢收支等有效操作先生效，才比對「待核實」）；帳本讀不到時留待下次
+  try { noteHeldOps(); } catch (error) { log('另存的操作紀錄未能記入帳本，留待下次：' + String(error?.message || error)); }
+  return merged;
+}
+function mergeFounderOpsQueue() {
   let merged = false;
-  // 一批真的未能合併（例如批次檔讀不到）時，其後的批次要等，以保住創辦人操作的先後次序；業績帳本讀不到不算失敗（只留下收支類，見 mergeFounderOpsBatch）
+  withFounderOpsLock(() => holdBrokenOpsLocked());   // K-16：內容損壞的一份先另存，不再擋住其後的批次及主檔
+  // 一批真的未能合併（例如批次檔一時被佔用）時，其後的批次要等，以保住創辦人操作的先後次序；業績帳本讀不到不算失敗（只留下收支類，見 mergeFounderOpsBatch）
   for (const batch of founderOpsBatches()) { if (!mergeFounderOpsBatch(batch)) return merged; merged = true; }
   let staged = '';
   const moved = withFounderOpsLock(() => {
     if (!fs.existsSync(FOUNDER_OPS)) return false;
     staged = path.join(DIR.ledger, `.founder-ops-${process.pid}-${Date.now()}.json`);
-    fs.renameSync(FOUNDER_OPS, staged);
+    // K-16：主檔被其他程式佔用時改名會被拒；照留待下次，不當作整次工作出錯
+    try { fs.renameSync(FOUNDER_OPS, staged); } catch (error) { if (!BUSY_CODES.has(error?.code)) throw error; log('創辦人操作紀錄暫時被其他程式佔用，留待下次合併'); staged = ''; return false; }
     return true;
   });
   if (!moved || !staged) return merged;
@@ -3543,7 +3609,7 @@ function eventTask(sb, s, ev) {
   const aboutLines = about.map(id => ((s.company || {}).actors || []).find(a => a && a.id === id)).filter(Boolean).map(a => `- 這次輸入關於：${a.name}（${a.id}）；這次交回的 ` + '`actors`' + ` 用這個編號，不要以名稱另找。`);
   const typeLine = sourceInput?.formTypeBy === 'zero' ? ['- 類型：創辦人沒有選擇，請按內容判斷，在交回頂層寫 formType。'] : [];
   const eventDateLine = ev.dateAssumed ? `- 事件日期：沒有提供（今次以收到當日 ${ev.date} 暫代，不可用作換算相對日期，亦不可據此填 asOf）` : `- 事件日期：${ev.date}`;
-  fs.writeFileSync(path.join(sb, 'event.md'), [ev.heading || '# 創辦人記錄的真實事件', '', eventDateLine, ...typeLine, ...aboutLines, `- 證明文件：${rows.length ? rows.length + ' 份（在 files/）' : '沒有'}`, ...(hasMinutes ? ['- 會議紀錄：`files/會議紀錄.md` 是主要來源；其中 ⚠️ 內容只可成為確認題，✏️ 欄位必須當作未知。'] : []), ...minuteRevisionLines(ev, rows), ...listing, ...(Array.isArray(ev.context) && ev.context.length ? ['', '## Zero 問的題目（不是創辦人原話，只用來理解下面的答案；原話段按題目次序列出答案，答案之間以「——」分隔）', '', ...ev.context] : []), '', '## 創辦人原話', '', ev.text].join('\n') + '\n');
+  fs.writeFileSync(path.join(sb, 'event.md'), [ev.heading || '# 創辦人記錄的真實事件', '', eventDateLine, ...typeLine, ...aboutLines, `- 證明文件：${rows.length ? rows.length + ' 份（在 files/）' : '沒有'}`, ...(hasMinutes ? ['- 會議紀錄：`files/會議紀錄.md` 是主要來源；其中 ⚠️ 內容只可成為確認題，✏️ 欄位必須當作未知。'] : []), ...minuteRevisionLines(ev, rows), ...listing, ...pdfReadOriginalLine(rows), ...(Array.isArray(ev.context) && ev.context.length ? ['', '## Zero 問的題目（不是創辦人原話，只用來理解下面的答案；原話段按題目次序列出答案，答案之間以「——」分隔）', '', ...ev.context] : []), '', '## 創辦人原話', '', ev.text].join('\n') + '\n');
   const packs = factPacks();
   writeJSON(path.join(sb, 'ledger.json'), {
     asOf: zeroAsOf(allItems, { now: localIso() }),
@@ -3566,6 +3632,18 @@ function eventTask(sb, s, ev) {
   }
   fs.writeFileSync(path.join(sb, 'task.md'), renderEventInstructions(fs.readFileSync(path.join(ROOT, 'ai-event.md'), 'utf8'), { FORM_TYPES: SCHEMA.FORM_TYPES, names: NAMES }));
   writeJSON(path.join(sb, 'job.json'), { type: 'event', ...(ev.minutes ? { minutes: ev.minutes } : {}) });
+}
+// K-22（藍圖 K22 第 3 版）：現用工具直接讀檔（Claude Code；不是整包工具）時，5 頁內而有文字版的 PDF 加一行，叫 Zero 讀原檔按頁面位置對照欄名
+// （文字版會把多欄版面的欄名同數值分開排）。頁數數文字版內 pdf-text.mjs 每頁一行的「（第 N 頁」（讀不出文字的頁亦計）；先看有沒有合條件的 PDF 才讀現用工具，讀不到即不加
+// （免得工作夾其後交給整包工具續做時帶着這句；整包工具只收到 PDF 的佔位字，讀不到原檔）。先查 PDF 亦令沒有附件時不查工具（certified 會即場查版本；
+// j3-interview-source-test 以 vm 抽出 eventTask 一段，沒有 certified、DIR）。只用於事件一路（eventTask）
+const PDF_ORIGINAL_MAX_PAGES = 5;
+function pdfReadOriginalLine(rows) {
+  const pages = r => { try { return (fs.readFileSync(r.textAbs, 'utf8').match(/^（第 \d+ 頁[）：]/gm) || []).length; } catch { return 0; } };
+  const names = [...new Set(rows.filter(r => /\.pdf$/i.test(r.name || '') && r.textName && r.textAbs).map(r => ({ r, n: pages(r) })).filter(x => x.n >= 1 && x.n <= PDF_ORIGINAL_MAX_PAGES).map(x => 'files/' + x.r.name))];
+  if (!names.length) return [];
+  const h = certified(ROOT, DIR.ledger).host;
+  return h && h.io !== 'bundle' ? ['- ' + NAMES.t('pdfReadOriginal', { files: names.join('、') })] : [];
 }
 // J7：會議紀錄待辦的負責人照紀錄定。創辦人本人交空物件；在職同事交其編號；聯絡人或同一張單新加入的人交 by: 'other' 及姓名；
 // 沒有寫明或認不出是誰的交 ownerUnsure，確認單必須由創辦人決定（不可寫錯誰去做）
@@ -5128,8 +5206,9 @@ function handleInputFix(run, data, raw) {
         if (!lockedInput || JSON.stringify(lockedInput) !== JSON.stringify(input)) return false;
         s = current; input = lockedInput;
       }
+      holdBrokenOpsLocked();   // K-16：同一次工作內先把內容損壞的操作紀錄另存，再讀；撤回不再因此被擋
       const money = readMoney(DIR), queue = readListStrict(FOUNDER_OPS);
-      // J5 單元 E（SYN-G2-3）：業績檔有問題、待辦操作檔讀不到，各自寫明原因，不再一律當作「正在記錄另一項操作」
+      // J5 單元 E（SYN-G2-3）：業績檔有問題、待辦操作檔讀不到，各自寫明原因，不再一律當作「正在記錄另一項操作」；損壞的已另存，餘下的讀不到是一時被佔用
       if (!queue || money.problems.some(p => /founder-ops/.test(String(p?.file || '')))) return 'queue';
       if (money.problems.length) return 'money';
       moneyRecords = money.records;
@@ -5185,7 +5264,11 @@ function handleInputFix(run, data, raw) {
         restoredFields.push({ kind, id: change.id, fields: [...new Set([...Object.keys(change.set), ...Object.keys(change.after?.set || {}), ...(change.after?.unset || []), ...(Array.isArray(change.fields) ? change.fields : [])])] });
         restored.push({ kind, id: change.id, title, action: Object.hasOwn(change.set, 'status') && ['cancelled', 'inactive', 'dismissed'].includes(change.set.status) ? 'cancel' : 'restore', ...(Object.hasOwn(change.set, 'period') ? { period: change.period } : {}) });
       }
-      if (ops.length) { queue.push(...ops.filter(op => !queue.some(x => x && x.id === op.id))); writeJSON(FOUNDER_OPS, queue); }
+      if (ops.length) {
+        queue.push(...ops.filter(op => !queue.some(x => x && x.id === op.id)));
+        // K-16：只准別人讀的佔用要到寫入才發現；未寫任何檔，照「暫時讀不到」退回，輸入及收支都不改
+        try { writeJSON(FOUNDER_OPS, queue); } catch (error) { if (BUSY_CODES.has(error?.code)) return 'queue'; throw error; }
+      }
       for (const closure of plan.closeQuestions) {
         let pack = loadPack(DIR, closure.packId); if (!pack) continue;
         const answers = loadAnswers(DIR, pack.id)?.answers || {};
@@ -9147,18 +9230,15 @@ function recordInboxRun(run, hadInput) {
   if (hadInput && run.state !== 'waiting' && !appliedOnly) countStreak(true);
 }
 
-// J1 單元 2：出錯時把仍在原處的交入移到 ledger/held/（只搬不刪；同名已在就加時間前綴），回傳移走的清單供失敗紀錄及重試用
+// J1 單元 2：出錯時把仍在原處的交入移到 ledger/held/（搬法見 moveToHeld），回傳移走的清單供失敗紀錄及重試用
 function holdFailed(current) {
   if (!current) return [];
-  const dest = path.join(DIR.ledger, 'held'), out = [];
+  const out = [];
   for (const f of current.files || []) {
     const from = path.join(current.dir, f);
     if (!f || !fs.existsSync(from)) continue;
     try {
-      fs.mkdirSync(dest, { recursive: true });
-      const name = fs.existsSync(path.join(dest, f)) ? Date.now() + '-' + f : f;
-      fs.renameSync(from, path.join(dest, name));
-      out.push({ from: current.dir === DIR.replies ? 'replies' : 'inbox', file: name });
+      out.push({ from: current.dir === DIR.replies ? 'replies' : 'inbox', file: moveToHeld(from, f) });
     } catch (e) { log('另放出錯：' + (e && e.message || e)); }
   }
   if (out.length) log('出錯的交入已移到 ledger/held/：' + out.map(h => h.file).join('、'));

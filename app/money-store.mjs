@@ -1,7 +1,7 @@
 // 業績檔案位置及唯一的容錯讀取入口；只讀檔案。
 import fs from 'node:fs';
 import path from 'node:path';
-import { listPacks, loadAnswers, loadPack } from './ask-lib.mjs';
+import { listPacks, loadAnswers, loadPack, readListResult } from './ask-lib.mjs';
 import { duplicateSourceOf, mergeMoney, validateBalance, validateRecord } from './money-lib.mjs';
 
 const plain = value => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -54,16 +54,23 @@ export function listImportBatches(DIR) {
   return { batches, problems };
 }
 
+// K-16 例 8（唯一定義處）：已撤回、撤回時已排作廢的收支卻仍未作廢（作廢指示在另存了的檔內，或其後被還原）的輸入，即「待核實」。
+// 只看撤回時標為已還原（revertedBy）的收支；撤回時留給創辦人決定的收支不算。
+export function withdrawnMoneyLive(input, records) {
+  if (!input || input.status !== 'withdrawn') return false;
+  const ids = (Array.isArray(input.effects) ? input.effects : []).filter(e => e && e.targetKind === 'money' && e.targetId && e.revertedBy).map(e => e.targetId);
+  return ids.some(id => (Array.isArray(records) ? records : []).some(r => r && r.id === id && r.status !== 'void'));
+}
 // 按固定次序讀取所有業績來源，再交給純合併函數處理。
 export function readMoney(DIR) {
   const paths = moneyPaths(DIR), problems = [], ops = [], seenOps = new Set();
+  // K-16：創辦人操作檔與外殼、伺服器用同一讀法（readListResult：開頭 BOM 照讀；一時被佔用與內容損壞分開寫）
   const takeOps = file => {
-    if (!fs.existsSync(file)) return;
-    let raw;
-    try { raw = JSON.parse(fs.readFileSync(file, 'utf8')); }
-    catch { problem(problems, file, 'JSON 格式不符'); return; }
-    if (!Array.isArray(raw)) { problem(problems, file, '格式不是操作陣列'); return; }
-    for (const op of raw) if (plain(op) && !(op.id && seenOps.has(op.id))) { ops.push(op); if (op.id) seenOps.add(op.id); }
+    const read = readListResult(file, { tries: 1 });
+    if (read.state === 'missing') return;
+    if (read.state === 'busy') { problem(problems, file, '暫時讀不到'); return; }
+    if (read.state === 'broken') { problem(problems, file, '格式不是操作陣列'); return; }
+    for (const op of read.list) if (plain(op) && !(op.id && seenOps.has(op.id))) { ops.push(op); if (op.id) seenOps.add(op.id); }
   };
   takeOps(paths.founderOps); for (const file of founderBatchFiles(DIR, problems)) takeOps(file);
 

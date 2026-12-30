@@ -840,7 +840,8 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
     var note = el('p', { id: 'feedback-required', cls: 'small muted' });
     // J8（需求 L08、W1-19）：以表單內容（POST）在新分頁送出，意見原文及使用情況不出現在網址或瀏覽紀錄；不收電郵
     var submit = el('button', { id: 'feedback-send', type: 'submit', cls: 'btn primary', disabled: 'disabled' }, f.send), data = el('span', { hidden: 'hidden' });
-    var form = el('form', { id: 'feedback-form', method: 'post', action: f.response, target: '_blank', rel: 'noopener noreferrer', 'accept-charset': 'UTF-8' }, data, submit);
+    // 送出前先開具名分頁：開不到（瀏覽器擋了新分頁）即寫明未送出，不送；開到即切斷該分頁回到本頁的 opener 再送入（伺服器回應已帶 Referrer-Policy: no-referrer）
+    var form = el('form', { id: 'feedback-form', method: 'post', action: f.response, target: '_blank', 'accept-charset': 'UTF-8' }, data, submit);
     function updateFeedback() {
       var fields = f.fields, rows = [], text = message.value.trim();
       data.replaceChildren();
@@ -855,7 +856,14 @@ body:not([data-tab="overview"]) #quick-input .give-bar{flex-wrap:nowrap;gap:6px;
       submit.disabled = !enabled;
     }
     [message, quote].forEach(function (x) { x.addEventListener('input', updateFeedback); x.addEventListener('change', updateFeedback); });
-    form.addEventListener('submit', function (e) { if (submit.disabled) { e.preventDefault(); return; } setTimeout(function () { card.replaceChildren(el('p', null, f.sent), el('button', { type: 'button', cls: 'btn', onclick: close }, f.close)); card.querySelector('button').focus(); }, 0); });
+    form.addEventListener('submit', function (e) {
+      if (submit.disabled) { e.preventDefault(); return; }
+      var name = 'crewzero-feedback-' + Date.now(), tab = null;
+      try { tab = window.open('', name); } catch (x) { tab = null; }
+      if (!tab) { e.preventDefault(); note.textContent = f.blocked; return; }
+      try { tab.opener = null; } catch (x) { }
+      form.target = name;
+      setTimeout(function () { card.replaceChildren(el('p', null, f.sent), el('button', { type: 'button', cls: 'btn', onclick: close }, f.close)); card.querySelector('button').focus(); }, 0); });
     card.append(el('h2', { id: 'feedback-title' }, f.open), el('p', null, f.question), el('div', { cls: 'pair-actions' }, buttons), el('p', null, el('label', { for: 'feedback-text' }, f.text)), message,
       el('p', null, el('label', null, quote, ' ', f.quote)),
       el('h3', null, f.preview), preview, note, el('div', { cls: 'pair-actions' }, form, el('button', { type: 'button', cls: 'btn', onclick: close }, f.close)));

@@ -36,15 +36,27 @@ export function packHash(pack) {
   if (!qs || !qs.some(q => q && typeof q === 'object' && ('closed' in q || 'reopened' in q))) return fnv(JSON.stringify(pack));
   return fnv(JSON.stringify({ ...pack, questions: qs.map(q => { if (!q || typeof q !== 'object') return q; const { closed, reopened, ...rest } = q; return rest; }) }));
 }
-export function readListStrict(f) {
-  for (let i = 0; i < 10; i++) {
+export function readListStrict(f) { return readListResult(f).list; }
+// K-16：清單檔的四種結果（唯一定義處）：missing（不存在，當空清單）、ok、busy（一時被其他程式佔用，讀檔帶系統錯誤碼；重試後仍讀不到）、
+// broken（讀得到而內容不是清單，例如斷電後的半截或零位元組；等多久都不會好）。開頭的 BOM 照讀。tries 是讀檔次數，最後一次失敗不再等。
+export function readListResult(f, { tries = 10 } = {}) {
+  let code = '';
+  for (let i = 0; i < tries; i++) {
     let raw;
     try { raw = fs.readFileSync(f, 'utf8'); }
-    catch (e) { if (e && e.code === 'ENOENT') return []; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); continue; }
-    try { const v = JSON.parse(raw); return Array.isArray(v) ? v : null; } catch { return null; }
+    catch (e) {
+      if (e && e.code === 'ENOENT') return { list: [], state: 'missing' };
+      code = String(e?.code || '');
+      if (i < tries - 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+      continue;
+    }
+    try { const v = JSON.parse(raw.replace(/^\uFEFF/, '')); return Array.isArray(v) ? { list: v, state: 'ok' } : { list: null, state: 'broken' }; }
+    catch { return { list: null, state: 'broken' }; }
   }
-  return null;
+  return { list: null, state: 'busy', code };
 }
+// 一時被佔用（獨佔讀檔，或只准別人讀時改名、覆寫）的系統錯誤碼：不當壞檔、不改名、不出錯，留待下次
+export const BUSY_CODES = new Set(['EBUSY', 'EPERM', 'EACCES']);
 // 只取筆記末尾的系統資料區塊，保留創辦人原文中的區塊。
 export function splitTrailingJson(text, { kind } = {}) {
   const match = /```json[ \t]*\r?\n((?:(?!```)[\s\S])*)```\s*$/.exec(text);
@@ -149,7 +161,7 @@ export function writeJSON(f, obj, { flush = false } = {}) {
   fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), { flush });
   for (let i = 0; ; i++) {
     try { fs.renameSync(tmp, f); return; }
-    catch (e) { if (i >= 40 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25); }
+    catch (e) { if (i >= 40 || !BUSY_CODES.has(e.code)) { try { fs.rmSync(tmp, { force: true }); } catch { } throw e; } Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25); }
   }
 }
 export function fnv(str) {
@@ -258,7 +270,7 @@ export function serverOwnership(port, reportedPid, programRoot) {
   const norm = s => process.platform === 'win32' ? String(s).replaceAll('/', '\\').toLocaleLowerCase('en-US') : String(s);
   return norm(command).includes(norm(path.join(programRoot, 'server.mjs'))) ? 'same' : 'other';
 }
-export const ownsServerPort = (port, reportedPid, programRoot) => serverOwnership(port, reportedPid, programRoot) === 'same';export const SERVER_VERSION = 'proofread-chain-0.63.0';
+export const ownsServerPort = (port, reportedPid, programRoot) => serverOwnership(port, reportedPid, programRoot) === 'same';export const SERVER_VERSION = 'proofread-chain-0.63.1';
 // 新版預設由 4400 開始（需求第五節第 4 點：避開 0.45.0 的 4380–4389，兩份可同時開）；SOS_PORT 可以改（測試用）
 export const BASE_PORT = Number(process.env.SOS_PORT) || 4400;
 // 正實例的通行證檔（需求第五節第 5 點：放 crewzero，不與 0.45.0 的 startup-os 混在一起）

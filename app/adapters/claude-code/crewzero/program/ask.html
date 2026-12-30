@@ -1525,7 +1525,7 @@ details.calm summary .lead{margin:0}
     else if (s.code === 'awaiting') parts = ['fb-first-must', T('fbFirstAwaiting', { n: s.open }), T('fbFirstAwaitingTail', { m: 1 * 2 })];
     else if (s.code === 'noeffect') parts = ['fb-first-plain', N.ui.fbFirstNoEffect, N.ui.fbFirstNoEffectTail];
     else if (s.code === 'failed') parts = ['fb-first-bad', N.ui.fbFirstFailed, N.ui.fbFirstFailedTail];
-    else if (s.code === 'withdrawn') parts = ['fb-first-plain', N.ui.fbFirstWithdrawn, N.ui.fbFirstWithdrawnTail];
+    else if (s.code === 'withdrawn') parts = v.verifyNote ? ['fb-first-must', N.ui.fbFirstWithdrawn, ' ・ ' + v.verifyNote] : ['fb-first-plain', N.ui.fbFirstWithdrawn, N.ui.fbFirstWithdrawnTail];   // K-16 例 8：收支未作廢即明示待核實
     else return null;
     return h('p', { class: 'fb-first', 'data-ux-new': '' }, h('span', { class: parts[0] }, parts[1]), h('span', null, parts[2]));
   }

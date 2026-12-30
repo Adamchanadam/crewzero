@@ -26,7 +26,7 @@ import { parseGoogleLink } from './link-fetch.mjs';
 import { certImages, hosts,version, clearCliTrust, certified, certCurrent, cleanEnv, resolveCommand, preparedAdapter, restrictions, webAccess } from './host-lib.mjs';
 import { rhythmOf, nextRunAt, ymd, scheduleEligibility, slotClosed, slotSkippedOnly, isMissed, isSlotRun } from './rhythm-lib.mjs';
 import { provenanceOf, provenanceLine, unconfirmed, loadPrefills } from './prefill-lib.mjs';
-import { isOutputMd, isInboxNote, isInboxNoteOf, isInboxIntake, isInboxPrefill, confirmedDigest, confirmedSnapshot, NAMES, currentTool, localIso, clockNow, isSim, writeJSON, readJSON, readListStrict, packHash, dataDirs, listPacks, loadPack, loadAnswers, readLog, logTotal, rootId, legacyRootId, ownsServerPort as ownsPort, serverOwnership, INTAKE_QUESTIONS, BIZ_TYPES, intakeQuestions, bizTypeLabel, SERVER_VERSION, BASE_PORT as DEFAULT_PORT, passFilePath, parseFounderReply, validateAskReply, fnv } from './ask-lib.mjs';
+import { isOutputMd, isInboxNote, isInboxNoteOf, isInboxIntake, isInboxPrefill, confirmedDigest, confirmedSnapshot, NAMES, currentTool, localIso, clockNow, isSim, writeJSON, readJSON, readListStrict, readListResult, packHash, dataDirs, listPacks, loadPack, loadAnswers, readLog, logTotal, rootId, legacyRootId, ownsServerPort as ownsPort, serverOwnership, INTAKE_QUESTIONS, BIZ_TYPES, intakeQuestions, bizTypeLabel, SERVER_VERSION, BASE_PORT as DEFAULT_PORT, passFilePath, parseFounderReply, validateAskReply, fnv } from './ask-lib.mjs';
 import { listActions, preparing } from './line-actions.mjs';
 import { stationPickOf, freeWaitPreview, freeDoneToday, boardFirstCount, taskUnderInactiveMilestone, milestoneInactive } from './dash-lib.mjs';
 import { orderBasis, routeEdit, routeRevert, routeEntries, routeProblemText, waitingOn, ROUTE_FIELDS } from './route-rules.mjs';   // 乙2 單元 5
@@ -485,11 +485,13 @@ let child = null, childArgs = [], again = false, timer = null, stalls = 0;
 // 辯論每做完一個回合，該場的下一個回合（next）會改變，所以按場次及下一個回合比較，不只數場數
 const retryRaw = () => { try { return fs.readFileSync(path.join(DIR.ledger, 'retry-requested'), 'utf8'); } catch { return ''; } };
 // 創辦人在各頁的操作（未取走的清單，及外殼中斷留下的批次）：同樣算有待處理（J9；OD-11、OD-28）。等業績帳本恢復的一批另有 rhythmTick 照顧；示範不合併
+// K-16：主檔或批次檔內容損壞同樣算有待處理（外殼會把它另存），不受等業績帳本恢復一句影響；這裏在計時路徑上，每個檔只讀一次、不重試
 const waitingOps = () => {
-  const list = readJSON(FOUNDER_OPS, []), left = fs.readdirSync(DIR.ledger).filter(f => /^\.founder-ops-\d+-\d+\.json$/.test(f));
-  if (!(Array.isArray(list) && list.length) && !left.length) return '';
+  const main = readListResult(FOUNDER_OPS, { tries: 1 }), list = main.list || [], left = fs.readdirSync(DIR.ledger).filter(f => /^\.founder-ops-\d+-\d+\.json$/.test(f));
+  const broken = main.state === 'broken' || left.some(f => readListResult(path.join(DIR.ledger, f), { tries: 1 }).state === 'broken');
+  if (!list.length && !left.length && !broken) return '';
   const s = readJSON(path.join(DIR.ledger, 'state.json'), null) || {};
-  return s.demo === true || !(Array.isArray(list) && list.length) && (s.health || {}).moneyHeldAt && !(s.health || {}).canvasHeldAt ? '' : (Array.isArray(list) ? list.length : 0) + ':' + left.join();
+  return s.demo === true || !list.length && !broken && (s.health || {}).moneyHeldAt && !(s.health || {}).canvasHeldAt ? '' : list.length + ':' + left.join() + (broken ? ':broken' : '');
 };
 const workSig = () => JSON.stringify([pendingFiles(), retryRaw(), pendingMatches(DIR).map(m => m.id + ':' + m.next + ':' + ((m.restep || {}).state || '')), waitingOps()]);
 // 有沒有待處理（唯一定義處）：收件、重試、辯論回合、未合併的操作
@@ -1707,7 +1709,15 @@ const pageShell = (res, file, pass) => { const raw = fs.readFileSync(file, 'utf8
 // 答案內夾帶的權限、經營節奏另由 changesLocalOnly 擋；開局、預填、紅藍對打等與「交給 Zero」同一入口的其他種類不准。
 const PHONE_NOTE_TYPES = [undefined, 'event', 'order', 'help'];
 const PHONE_POST = { '/api/submit': b => b.kind === 'ask-answer', '/api/intake': b => b.kind === 'note' && PHONE_NOTE_TYPES.includes(b.type), '/api/celebrations/seen': () => true };
+// K-16：各寫入口讀不到操作紀錄主檔時都不寫入、回「正在記錄另一項操作」；主檔其實是內容損壞時（唯一判斷處）改回壞檔一句，並叫外殼另存
+function opsBrokenReply(body) {
+  if (!body || typeof body !== 'object' || Buffer.isBuffer(body) || body.message !== NAMES.ui.founderOpBusy) return body;
+  if (readListResult(FOUNDER_OPS, { tries: 1 }).state !== 'broken') return body;
+  schedule(200);
+  return { ...body, message: NAMES.ui.founderOpsBroken };
+}
 function send(res, code, body, type = 'application/json; charset=utf-8', formAction = "'none'") {
+  body = opsBrokenReply(body);
   res.writeHead(code, {
     'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
@@ -2884,7 +2894,7 @@ function rhythmSetup(body) {
   const state = readJSON(path.join(DIR.ledger, 'state.json'), {}) || {};
   if (!state.company || !state.company.rhythm) return [409, { error: 'overview', message: NAMES.ui.rhythmNeedOverview }];
   const op = { id: newOpId(), at: localIso(), op: 'setRhythm', value: { runCadence: value.runCadence, runTime: value.runTime, interviewWeekday: value.interviewWeekday } };
-  if (!appendFounderOp(op)) return [409, { error: 'busy', message: NAMES.ui.rhythmBusy }];
+  if (!appendFounderOp(op)) return [409, { error: 'busy', message: NAMES.ui.founderOpBusy }];   // 與其他寫入口同一句，主檔損壞時由 opsBrokenReply 改回壞檔一句
   schedule(200);
   return [202, { ok: true, message: NAMES.ui.rhythmSaved }];
 }

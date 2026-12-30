@@ -1,4 +1,4 @@
-const LIMIT = 5_000_000;
+const LIMIT = 10_000_000;
 const GENERIC_SOURCE = String.raw`(?:Speaker[ \t]*\d+|Unknown[ \t]+Speaker|講者[ \t]*\d+|讲者[ \t]*\d+|發言人[ \t]*\d+|发言人[ \t]*\d+|說話者[ \t]*\d+|说话人[ \t]*\d+)`;
 
 export const GENERIC = new RegExp(`^${GENERIC_SOURCE}$`, 'iu');

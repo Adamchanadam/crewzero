@@ -596,6 +596,106 @@ function cmap(data) {
   };
 }
 
+// K-19：簡單字型（Type1、TrueType）沒有 ToUnicode 時，照 PDF 規格（ISO 32000-1）9.10.2 由編碼表及 Differences 的字形名稱得出字，
+// 但只補回白名單內的字：6 個貨幣符號及 74 個帶重音或擴展的拉丁字母（連 ﬁ、ﬂ）。金額少了貨幣會算錯價，人名公司名少了字母會寫錯。
+// 白名單以外的高位字（「•」、引號、破折號、一般標點、高位空格、上標、分數、× ÷ ˆ ª º µ 等符號）一律照舊不出字：
+// 逐字稿及其他讀這份文字的程式是照「沒有這些字」寫的，補回會令講者行等讀法改變。白名單逐個列明，不可改用「凡是字母」一類寬鬆寫法。
+const WHITELIST = new Set('¢£¤¥ƒ€ßıŁłŒœŠšŸŽžﬁﬂ');
+for (const [a, b] of [[0xC0, 0xD6], [0xD8, 0xDE], [0xE0, 0xF6], [0xF8, 0xFF]]) for (let c = a; c <= b; c++) WHITELIST.add(String.fromCharCode(c));   // À–Ö、Ø–Þ、à–ö、ø–ÿ（不包括 × ÷）
+// 三個編碼表的高位部分（附錄 D 表 D.2；空格＝沒有定義）。建表時只取白名單內的字，其餘的字留在這裏只為與規格逐格對照
+const WIN_80 = '€ ‚ƒ„…†‡ˆ‰Š‹Œ Ž  ‘’“”•–—˜™š›œ žŸ';
+// MacRomanEncoding：0xDB 規格註明仍是通用貨幣符號 ¤，不是 €（Mac 的 TrueType 字型可能畫成 €，不讀字型程式分不出，照規格出 ¤）
+const MAC_80 = 'ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨ ÆØ ±  ¥µ     ªº æø¿¡¬ ƒ  «»… ÀÃÕŒœ–—“”‘’÷ ÿŸ⁄¤‹›ﬁﬂ‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔ ÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ';
+const STD_A0 = ' ¡¢£⁄¥ƒ§¤\'“«‹›ﬁﬂ –†‡· ¶•‚„”»…‰ ¿ \u0060´ˆ˜¯˘˙¨ ˚¸ ˝˛ˇ—                Æ ª    ŁØŒº     æ   ı  łøœß    ';
+function baseTable(name) {
+  const t = new Array(256).fill('');
+  const put = (from, s) => { [...s].forEach((ch, i) => { if (WHITELIST.has(ch)) t[from + i] = ch; }); };
+  if (name === 'WinAnsiEncoding') {
+    put(0x80, WIN_80);
+    for (let c = 0xA1; c <= 0xFF; c++) put(c, String.fromCharCode(c));   // 0xA1–0xFF 與 Latin-1 相同
+  } else if (name === 'MacRomanEncoding') put(0x80, MAC_80);
+  else if (name === 'StandardEncoding') put(0xA0, STD_A0);
+  else return null;
+  return t;
+}
+// 字形名稱 → 字（值照 Adobe Glyph List）：只列白名單內的 80 個字。其他名稱（連數字、英文字母、「$」、標點）一律當作認不得：
+// 只補數字而補不到小數點，「$10.00」會讀成「$1000」；正文補回時間的數字，又會令該行被逐字稿程式當成講者行
+const GLYPHS = new Map(('AE C6 Aacute C1 Acircumflex C2 Adieresis C4 Agrave C0 Aring C5 Atilde C3 Ccedilla C7 Eacute C9 Ecircumflex CA Edieresis CB Egrave C8 Eth D0 Iacute CD ' +
+  'Icircumflex CE Idieresis CF Igrave CC Ntilde D1 Oacute D3 Ocircumflex D4 Odieresis D6 Ograve D2 Oslash D8 Otilde D5 Thorn DE Uacute DA Ucircumflex DB Udieresis DC Ugrave D9 Yacute DD ' +
+  'aacute E1 acircumflex E2 adieresis E4 ae E6 agrave E0 aring E5 atilde E3 ccedilla E7 eacute E9 ecircumflex EA edieresis EB egrave E8 eth F0 iacute ED icircumflex EE idieresis EF ' +
+  'igrave EC ntilde F1 oacute F3 ocircumflex F4 odieresis F6 ograve F2 oslash F8 otilde F5 thorn FE uacute FA ucircumflex FB udieresis FC ugrave F9 yacute FD ydieresis FF germandbls DF ' +
+  'dotlessi 131 Lslash 141 lslash 142 OE 152 oe 153 Scaron 160 scaron 161 Ydieresis 178 Zcaron 17D zcaron 17E fi FB01 fl FB02 cent A2 sterling A3 currency A4 yen A5 florin 192 Euro 20AC').split(' ').reduce((a, v, i, all) => { if (i % 2 === 0) a.push([v, String.fromCharCode(parseInt(all[i + 1], 16))]); return a; }, []));
+// Adobe Glyph List 規格的讀法：「.」之後的後綴不理；「_」分開各部分逐個對照；uniXXXX（每四位一個字）及 uXXXX–uXXXXXX 直接是字碼。
+// 得出的必須剛好是一個白名單字；認不得、多於一個字或不在白名單，整個名稱作廢（回空字串）
+function glyphText(name) {
+  const dot = name.indexOf('.'), core = dot < 0 ? name : name.slice(0, dot);
+  let out = '';
+  for (const part of core.split('_')) {
+    let m;
+    if (GLYPHS.has(part)) out += GLYPHS.get(part);
+    else if ((m = /^uni((?:[0-9A-F]{4})+)$/.exec(part))) {
+      for (let i = 0; i < m[1].length; i += 4) out += String.fromCharCode(parseInt(m[1].slice(i, i + 4), 16));
+    } else if ((m = /^u([0-9A-F]{4,6})$/.exec(part))) {
+      const u = parseInt(m[1], 16);
+      if (u > 0x10FFFF) return '';
+      out += String.fromCodePoint(u);
+    } else return '';
+  }
+  return WHITELIST.has(out) ? out : '';
+}
+const LATIN_14 = /^(?:Helvetica|Courier)(?:-(?:Bold|Oblique|BoldOblique))?$|^Times-(?:Roman|Bold|Italic|BoldItalic)$/;
+// 回傳 256 格的表（字碼 → 字；空字串＝不出字；0x20–0x7E 預設是 ASCII 原字），或 null（這個字型照舊只出 0x20–0x7E 的 ASCII）。
+// 不能確定的不猜：編碼名稱認不得、MacExpertEncoding、符號字型、基本編碼要讀字型程式才知道、Differences 讀不到或不合規
+function simpleEncoding(d, objects) {
+  try {
+    const subtype = asName(d.map.get('Subtype'));
+    if (subtype !== 'Type1' && subtype !== 'MMType1' && subtype !== 'TrueType') return null;
+    const baseFont = (asName(d.map.get('BaseFont')) || '').replace(/^[A-Z]{6}\+/, '');
+    // 符號字型畫的是自己的符號，即使寫明拉丁編碼亦不可照表出字
+    if (/^(?:Symbol|SymbolMT|ZapfDingbats|Wingdings|Webdings)/.test(baseFont)) return null;
+    const fdv = d.map.get('FontDescriptor'), fd = fdv ? directDict(fdv, objects) : null;
+    if (fdv && !fd) return null;
+    const flags = fd ? asNumber(fd.map.get('Flags')) : null;
+    if (Number.isInteger(flags) && (flags & 4) !== 0 && (flags & 32) === 0) return null;
+    const e = d.map.get('Encoding');
+    let baseName = null, diff = null;
+    if (e && e.type === 'name') baseName = e.value;
+    else if (e) {
+      const ed = directDict(e, objects);
+      if (!ed) return null;
+      const b = ed.map.get('BaseEncoding'), df = ed.map.get('Differences');
+      if (b) { if (b.type !== 'name') return null; baseName = b.value; }
+      if (df) { if (df.type !== 'array') return null; diff = df.value; }
+    }
+    let table;
+    if (baseName !== null) {
+      table = baseTable(baseName);
+      if (!table) return null;
+    } else {
+      // 沒有寫明基本編碼（規格 9.6.6.1 表 114）：沒有內嵌的非符號 Type1 字型是 StandardEncoding；其餘要讀字型程式才知道，只出 Differences 寫明的字
+      table = new Array(256).fill('');
+      if (subtype !== 'TrueType') {
+        const embedded = !!fd && ['FontFile', 'FontFile2', 'FontFile3'].some(k => fd.map.has(k));
+        const nonsymbolic = fd ? Number.isInteger(flags) && (flags & 32) !== 0 && (flags & 4) === 0 : LATIN_14.test(baseFont);
+        if (!embedded && nonsymbolic) table = baseTable('StandardEncoding');
+      }
+    }
+    for (let c = 32; c <= 126; c++) table[c] = String.fromCharCode(c);
+    if (diff) {
+      let code = -1;
+      for (const v of diff) {
+        if (v.type === 'num' && Number.isInteger(v.value) && v.value >= 0 && v.value <= 255) code = v.value;
+        else if (v.type === 'name' && code >= 0 && code <= 255) {
+          // 名稱作廢（認不得或不在准許範圍）：0x20–0x7E 的字碼保留原本的 ASCII 字（「-」不可因 /minus 而消失），其餘字碼不出字
+          table[code] = glyphText(v.value) || (code >= 32 && code <= 126 ? String.fromCharCode(code) : '');
+          code++;
+        } else return null;
+      }
+    }
+    return table;
+  } catch { return null; }
+}
+
 function fontInfo(fontObj, objects, lim, state) {
   const d = fontObj.dict;
   if (!d) return null;
@@ -627,7 +727,7 @@ function decodeText(bytes, font) {
   for (let i = 0; i + width <= bytes.length; i += width) {
     const part = bytes.subarray(i, i + width);
     if (font.map) out += font.map.code(part);
-    else if (!font.type0 && part[0] >= 32 && part[0] <= 126) out += String.fromCharCode(part[0]);
+    else if (!font.type0) out += font.enc ? font.enc[part[0]] : part[0] >= 32 && part[0] <= 126 ? String.fromCharCode(part[0]) : '';
   }
   return cleanText(out);
 }
@@ -640,7 +740,12 @@ function extractPage(page, objects, lim, state, fontCache) {
     const f = asRef(fonts.map.get(name));
     if (!f) return null;
     const k = objectKey(f);
-    if (!fontCache.has(k)) fontCache.set(k, fontInfo(getObject(objects, f), objects, lim, state));
+    if (!fontCache.has(k)) {
+      const fo = getObject(objects, f), info = fontInfo(fo, objects, lim, state);
+      // K-19：只有沒有 ToUnicode 的簡單字型才查編碼表；state.plain＝照 0.63.0 的讀法（超出字數上限後重讀時用）
+      if (info && !info.type0 && !info.map && !state.plain) { info.enc = simpleEncoding(fo.dict, objects); if (info.enc) state.used.enc = true; }
+      fontCache.set(k, info);
+    }
     return fontCache.get(k);
   };
   const lines = [], budget = { chars: 0 }, add = text => {
@@ -649,7 +754,15 @@ function extractPage(page, objects, lim, state, fontCache) {
     if (budget.chars > lim.maxOutputChars) throw fail('too-big');
     current += text;
   };
-  let current = '', inText = false, font = null, y = null, saw = false;
+  let current = '', inText = false, font = null, y = null, saw = false, had = false;
+  // K-19：had＝這一頁在 0.63.0 的讀法下有沒有讀得出的字（查編碼表的字型，0.63.0 只出 0x21–0x7E）。只有補回的字的一頁照舊算未讀，
+  // 不可因為補了一個「€」而令純圖頁不再轉圖
+  const show = v => {
+    const t = decodeText(v.value, font);
+    if (t) saw = true;
+    if (!had && (font && font.enc ? v.value.some(b => b >= 33 && b <= 126) : t.trim() !== '')) had = true;
+    add(t);
+  };
   const newline = () => { lines.push(current); current = ''; budget.chars++; if (budget.chars > lim.maxOutputChars) throw fail('too-big'); };
   const operands = [];
   function run(op) {
@@ -658,11 +771,11 @@ function extractPage(page, objects, lim, state, fontCache) {
     if (op === 'ET') { inText = false; operands.length = 0; return; }
     if (!inText) { operands.length = 0; return; }
     if (op === 'Tf') { const n = operands[operands.length - 2]; if (n?.type === 'name') font = lookup(n.value); operands.length = 0; return; }
-    if (op === 'Tj') { const v = last(); if (v?.type === 'str' || v?.type === 'hex') { const t = decodeText(v.value, font); if (t) saw = true; add(t); } operands.length = 0; return; }
+    if (op === 'Tj') { const v = last(); if (v?.type === 'str' || v?.type === 'hex') show(v); operands.length = 0; return; }
     if (op === 'TJ') {
       const a = last();
       if (a?.type === 'array') for (const v of a.value) {
-        if (v.type === 'str' || v.type === 'hex') { const t = decodeText(v.value, font); if (t) saw = true; add(t); }
+        if (v.type === 'str' || v.type === 'hex') show(v);
         else if (v.type === 'num' && v.value < -200) add(' ');
       }
       operands.length = 0; return;
@@ -670,7 +783,7 @@ function extractPage(page, objects, lim, state, fontCache) {
     if (op === "'" || op === '"') {
       newline();
       const v = last();
-      if (v?.type === 'str' || v?.type === 'hex') { const t = decodeText(v.value, font); if (t) saw = true; add(t); }
+      if (v?.type === 'str' || v?.type === 'hex') show(v);
       operands.length = 0; return;
     }
     if (op === 'T*') { newline(); operands.length = 0; return; }
@@ -712,7 +825,7 @@ function extractPage(page, objects, lim, state, fontCache) {
     if (data) content(data);
   }
   if (current || lines.length) lines.push(current);
-  if (!saw) return '';
+  if (!saw || !had) return '';
   const out = [];
   let blank = false;
   for (const raw of lines) {
@@ -723,14 +836,26 @@ function extractPage(page, objects, lim, state, fontCache) {
   return out.join('\n');
 }
 
+// K-19：補回的字計入字數上限。0.63.0 交得出的文件不可因為補字而變成交不出：超出上限而又用過編碼表的，照 0.63.0 的讀法重讀一次，
+// 回傳加 encodingFallback: true（這份文字沒有補回貨幣符號及重音字母）；字數有餘裕才在文末加一行註解提示，不夠位就不加
+const FALLBACK_NOTE = '<!-- 提示：此檔因貼近字數上限已退回基本文字模式，部分貨幣符號及重音字母可能遺漏，請核對原檔 -->\n';
 export function pdfToText(buf, name, opts = {}) {
+  const used = { enc: false }, r = convertPdf(buf, name, opts, false, used);
+  if (r.ok || r.reason !== 'too-big' || !used.enc) return r;
+  const plain = convertPdf(buf, name, opts, true, used);
+  if (!plain.ok) return plain;
+  const room = plain.text.length + FALLBACK_NOTE.length <= limitsOf(opts).maxOutputChars;
+  return { ...plain, text: room ? plain.text + FALLBACK_NOTE : plain.text, encodingFallback: true };
+}
+
+function convertPdf(buf, name, opts, plain, used) {
   const kind = 'pdf';
   try {
     if (!Buffer.isBuffer(buf)) buf = Buffer.from(buf);
     const lim = limitsOf(opts);
     if (buf.length > lim.maxFileBytes) return { ok: false, kind, reason: 'too-big' };
     const { source, objects } = scanObjects(buf, lim);
-    const state = { total: 0 };
+    const state = { total: 0, plain, used };
     const root = findRoot(source, objects);
     validateXrefStreams(objects, lim, state);
     materializeObjectStreams(objects, lim, state);

@@ -1303,6 +1303,10 @@
     founderDemoDenied: '示範資料不能修改。',
     founderOpInvalid: '這項操作已不適用，請重新讀取頁面。',
     founderOpBusy: '正在記錄另一項操作，請稍後再試。',
+    founderOpsBroken: '操作紀錄有一份損壞，正在處理，請再按一次。',
+    opsHeldNote: '有一份操作紀錄損壞，已另存為「{f}」。部分操作可能已生效，請到相關頁面核對實際結果；涉及收支，請一併核對業績頁。',
+    opsHeldVerify: '待核實：「{t}」已撤回，但收支未作廢，請到業績頁核對。',
+    opsVerifyMoney: '待核實：收支未作廢，請到業績頁核對',
     // J9 出錯及中斷
     inStQueued: '排隊中', inStRetryQueued: '已排隊重試', inStRetrying: '正在重試',
     inLineQueued: '已收到，正在排隊；Zero 做完手上的工作便會處理。', inLineRetryQueued: '已收到你的要求，排到便會重試。', inLineRetrying: 'Zero 正在重試。',
@@ -1326,7 +1330,7 @@
     f03ObjectValue: '（多項資料，請到該頁查看）',
     sheetInputWithdrawn: '這張確認單所屬的輸入已撤回，答案沒有寫入；如內容仍然正確，請在頁頂「交給 Zero」再交一次。',
     f03MoneyBroken: '業績紀錄有檔案讀不到或格式不對，所以未能撤回；請先到業績報告頁按提示處理，再撤回。',
-    f03QueueBroken: '你之前的操作紀錄有檔案讀不到，所以未能撤回，以免蓋掉未處理的操作；這個情況等待不會自行恢復，請按「需要幫助」處理該檔。',
+    f03QueueBroken: '你之前的操作紀錄暫時讀不到（可能正被其他程式使用），所以未能撤回，以免蓋掉未處理的操作；請稍後再試。',
     f03zQueued: '這次輸入已有一項更正正在處理，請稍後再看。',
     f03TypeDecided: '這張確認單已有行確認或不採用，不能再改類型；要改，請先按「確認」完成這張單（不想要的行按「不採用」），再在回饋卡按「更正這次輸入」→「撤回」，然後重新交給 Zero。',
     f03TypeClosedReason: '已改類型，Zero 按新類型重新整理，見新的一張確認單',
@@ -1638,6 +1642,7 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
     textSidecarNote: '文字版：{f}（圖片及版面不包括）',
     pdfUnreadNote: '第 {p} 頁未能讀出文字（可能只有圖片），文字版沒有這幾頁的內容；不要推測這幾頁寫了甚麼，其餘各頁照常使用。',
     pdfPagesAsImages: '第 {p} 頁讀不出文字，已轉成圖片附上（{files}）：這幾頁的內容照圖片讀，其餘各頁照文字版。',
+    pdfReadOriginal: '附件有 PDF 原檔（{files}）：寫單據號碼、客戶編號、日期、金額屬哪一個欄名之前，先用讀檔工具一次過讀這幾份原檔，按頁面上的位置對照（文字版會把多欄版面的欄名同數值分開排）；讀不到原檔就照文字版做，不要因此列入 `unreadable`；引句仍逐字抄自文字版，`file` 寫原 PDF 檔名。',
     pdfPageLabel: '{f}（第 {p} 頁）',
     fbAttPagesImages: '{f}：第 {p} 頁讀不出文字，已轉成圖片交給 Zero 看',
     fbAttPagesImagesLeft: '{f}：第 {p} 頁已轉成圖片交給 Zero 看；第 {q} 頁超出一次可交的圖片數，未交給 Zero，請分開再交',
@@ -2741,7 +2746,7 @@ fbTypeVoided: '已因改類型作廢：「{t}」',typeCarryReason: '改類型前
     fields: { rating: 'entry.1027496376', text: 'entry.1058314200', quote: 'entry.2002874024', email: 'entry.206807714', usage: 'entry.1048061819' },
     open: '給意見', supportText: '支持 CrewZero', question: 'CrewZero 對你有幫助嗎？', ratings: ['有幫助', '一般', '沒有幫助'],
     text: '想告訴我們的一句話（最有用的地方，或卡住的地方）', quote: '可以引用這句話（不具名）', quoteYes: '可以，不具名', quoteNo: '不可以', email: '電郵（如想我們回覆）',
-    preview: '會送出這些內容', usage: '使用情況', send: '送出', required: '選一個評分或寫一句話便可以送出。', sent: '已在新分頁送出。看到「已收到」便完成。', close: '關閉', dismiss: '不用了',
+    preview: '會送出這些內容', usage: '使用情況', send: '送出', required: '選一個評分或寫一句話便可以送出。', sent: '已在新分頁送出。看到「已收到」便完成。', blocked: '瀏覽器擋了新分頁，意見未送出。請容許這個網址開新分頁（彈出式視窗）後再按一次「送出」。', close: '關閉', dismiss: '不用了',
     stages: ['尚未開始', '已告訴 Zero', '公司概覽已確認', '示範資料'], tools: { claude: TOOLS.claude.label, codex: TOOLS.codex.label, agy: TOOLS.agy.label }, unset: '未設定', stageLabel: '階段', versionLabel: '版本', toolLabel: '工具',
     prompts: [{ key: 'overview', text: '第一份公司概覽已確認。給 Zero 一句意見？', days: 0 }, { key: 'fortnight', text: '用了兩星期。給 Zero 一句意見？', days: 14 }, { key: 'firstFlag', text: '你插下了第一面旗。給 Zero 一句意見？' }]
   };

@@ -25,7 +25,7 @@ import { applyActorOp, ACTOR_OPS, ownerKind, ownerView, peopleView, ownershipOf,
 import { applyTermOp } from './terms-ops.mjs';
 import { rhythmOf, nextRunAt, nextWeekday, isRunDay, scheduleEligibility, slotClosed, isSlotRun, runEnding, runUnfinished } from './rhythm-lib.mjs';
 import { PACES, PACE_KEYS, PACE_ESTIMATE, PACE_OPS, paceKey, fuseOf, itemsCapOf, countedItems, countStarts, runIdsOfDay, workDayOf, proofreadStarts, applyPaceOps, addDays, SPRINT_MAX_DAYS, sprintDefaultUntil, unreadCount, freePlan, orderCanDo, actionKeyOf, freeFailDays, FREE_RULE } from './pace-lib.mjs';
-import { readMoney, listImportBatches } from './money-store.mjs';
+import { readMoney, listImportBatches, withdrawnMoneyLive } from './money-store.mjs';
 import { samePeriodMetrics, monthCountedIds, compareMonths, cashRunway, goalProgress, trend as moneyTrend, topUnlistedPayers, payerStats, monthMetrics, liveRecords, hasEvidence, recordFlags, openImportBatches } from './money-lib.mjs';
 import { readCanvas } from './canvas-store.mjs';
 import { factMergeOn } from './features.mjs';
@@ -1683,6 +1683,8 @@ function correctedInputTitle(input) {
 }
 // 單件視圖：detail＝回饋卡（含原話、問題及答案）；否則列表（首頁、紀錄頁輸入清單）
 // ctx：{ packs（listPacks 結果）, runs（status.json runs）, state, loadPack, loadAnswers }
+// K-16 例 8：「待核實：收支未作廢」按收支現況即時判斷；該輸入的收支後來已作廢（例如創辦人在業績頁作廢）即不再顯示。只在有標記的輸入才讀業績
+const verifyMoneyLive = (DIR, input) => withdrawnMoneyLive(input, readMoney(DIR).records);   // 判法只在 money-store
 export function inputView(DIR, input, ctx = {}, { detail = false } = {}) {
   { const d = input && !input.sheetDate ? sheetChosenDay(DIR, input, ctx.loadAnswers) : ''; if (d) input = { ...input, sheetDate: d }; }
   const lp = input.packId ? (ctx.packs || []).find(p => p.id === input.packId) : null;
@@ -1712,7 +1714,7 @@ export function inputView(DIR, input, ctx = {}, { detail = false } = {}) {
     unreadable: Array.isArray(input.unreadable) ? input.unreadable.map(u => ({ file: String(u.file || ''), reason: String(u.reason || '') })) : [],
     read: input.read && typeof input.read === 'object' ? { summary: String(input.read.summary || ''), highlights: (Array.isArray(input.read.highlights) ? input.read.highlights : []).map(h => ({ text: String(h.text || ''), page: h.page == null ? '' : h.page, file: String(h.file || '') })) } : null,
     moneyIssues: Array.isArray(input.moneyIssues) ? input.moneyIssues.map(issue => Object.fromEntries(['file', 'files', 'fileOk', 'what', 'amountText', 'reasonKey'].filter(key => Object.hasOwn(issue ?? {}, key)).map(key => [key, issue[key]]))) : [],
-    reason: input.reason || '', ...(input.droppedNote ? { droppedNote: String(input.droppedNote) } : {}), ...(input.askHidden === true ? { askHidden: true } : {}), moneyNotRecorded: Number(input.moneyNotRecorded) > 0,
+    reason: input.reason || '', ...(input.droppedNote ? { droppedNote: String(input.droppedNote) } : {}), ...(input.verify && input.verify.why === 'moneyNotVoided' && verifyMoneyLive(DIR, input) ? { verifyNote: NAMES.ui.opsVerifyMoney } : {}), ...(input.askHidden === true ? { askHidden: true } : {}), moneyNotRecorded: Number(input.moneyNotRecorded) > 0,
     moneyMissing: Array.isArray(input.moneyMissing) ? input.moneyMissing.filter(key => ['amount', 'date', 'payer', 'method'].includes(key)) : [] };
   { const mt = meetingOf(input); if (mt) v.meeting = mt; }
   if (detail) {
